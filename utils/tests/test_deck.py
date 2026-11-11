@@ -8,7 +8,6 @@ Run from anywhere:
     python3 -m unittest discover -s tests -v
 """
 import pathlib
-import random
 import sys
 import unittest
 

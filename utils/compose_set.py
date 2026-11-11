@@ -27,7 +27,7 @@ import pathlib
 import random
 import re
 import sys
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from typing import Dict, List
 
 import numpy as np

@@ -107,15 +107,12 @@ Usage
 # Standard library
 # ---------------------------------------------------------------------------
 import sys
-import math
 import random
 import pathlib
 import json
-import argparse
-import subprocess
 from functools import partial
 from datetime import datetime
-from typing import List, Optional, Tuple
+from typing import List, Optional
 # ---------------------------------------------------------------------------
 # Third-party
 # ---------------------------------------------------------------------------
@@ -123,7 +120,7 @@ import numpy as np
 import tkinter as tk
 from tkinter import ttk
 from tkinter import filedialog
-from PIL import Image, ImageTk, ImageDraw, ImageFilter
+from PIL import Image, ImageTk, ImageDraw
 # ---------------------------------------------------------------------------
 # Local toolchain import shim
 # ---------------------------------------------------------------------------
@@ -141,7 +138,6 @@ from pasyans.deck import (
     CLR_BG,
     CLR_BORDER,
     CLR_GOLD,
-    CLR_GOLD_LT,
     CLR_MUTED,
     CLR_SURFACE,
     CLR_TEXT,
@@ -1051,7 +1047,7 @@ def load_session() -> None:
     highlights are recomputed afterwards.  A file whose grid or deck size
     does not match this build is refused with a status message.
     """
-    global card_list, spread, rots, org_rots, mystic_seed
+    global card_list, mystic_seed
     sessions_dir = pathlib.Path(__file__).resolve().parent / 'sessions'
     path = filedialog.askopenfilename(
         title='Open session',
@@ -1102,7 +1098,7 @@ def main() -> None:
     All state lives in module globals (declared below) because the Tk
     callbacks defined above reference them by name at call time.
     """
-    global _btn_row, _card_back_pil, _debug_text, _details_btn, _i, _ld_cx, _ld_cy, _ld_drw, _ld_r, _loading_overlay, _parser, _progress, _seed_var, _status_matches, _status_msg, _status_revealed, _style, args, bttn, bttn_spread, c, canvas, card, card_defs, card_defs_csv, card_dir, card_list, card_list_csv, card_size, cols, compositor, container, currs, deck, f, face, faces, flat, frm, gap, h, header_frm, i, ids, images, mat_border, mat_cnt, mat_rots, matches, nats, on_disk, org_rots, out, pimages, plan, pool, r, root, rots, rows, sec, sheet, spread, status_frm, t0, void_cells, w, wdir, x, x_scrollbar, y, y_scrollbar
+    global _btn_row, _card_back_pil, _debug_text, _details_btn, _ld_cx, _ld_cy, _ld_drw, _ld_r, _loading_overlay, _parser, _progress, _seed_var, _status_matches, _status_msg, _status_revealed, _style, args, bttn, bttn_spread, c, canvas, card_defs, card_defs_csv, card_dir, card_list, card_list_csv, card_size, cols, compositor, container, currs, deck, f, face, faces, flat, frm, gap, h, header_frm, i, ids, images, mat_border, mat_cnt, mat_rots, matches, nats, on_disk, org_rots, out, pimages, plan, pool, r, root, rots, rows, sec, sheet, spread, status_frm, t0, w, wdir, x, x_scrollbar, y, y_scrollbar
 
 
 

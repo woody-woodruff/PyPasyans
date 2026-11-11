@@ -39,9 +39,8 @@ import json
 import pathlib
 import random
 from dataclasses import dataclass, asdict
-from typing import Dict, List, Optional
+from typing import Dict, List
 
-import numpy as np
 from PIL import Image
 
 DECK_SIZE  = 25          # 5x5 board -- matches DECK_SIZE in pasyans-3.py

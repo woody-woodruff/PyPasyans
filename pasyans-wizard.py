@@ -29,13 +29,12 @@ you can see exactly what will run.
 
 from __future__ import annotations
 
-import csv
 import pathlib
 import subprocess
 import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
-from typing import Callable, Optional
+from typing import Optional
 
 # The engine this wizard drives, resolved next to this file (same convention as
 # pasyans-4-sources.py).

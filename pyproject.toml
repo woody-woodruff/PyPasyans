@@ -25,6 +25,12 @@ dependencies = [
     "Pillow>=10.0",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "pyflakes>=3.2",
+    "pytest>=8.0",
+]
+
 [tool.setuptools]
 packages = ["pasyans"]
 
