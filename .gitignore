@@ -3,6 +3,7 @@ __pycache__/
 .DS_Store
 .spyproject/
 .pytest_cache/
+.ruff_cache/
 *.egg-info/
 build/
 dist/

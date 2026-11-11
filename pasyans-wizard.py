@@ -4,7 +4,7 @@ A Tkinter front-end that builds the ``pasyans-4.py`` command line from form
 controls (dropdowns first, prompted text as a validated fallback) and launches
 the engine as a **child process**.
 
-Why a child process and not ``runpy`` (as ``pasyans-4-sources.py`` does): the
+Why a child process and not ``runpy``: the
 engine opens its own Tk ``mainloop``.  Running a second Tk mainloop inside this
 wizard's own mainloop is precisely the beachball problem ``--idle-safe`` exists
 to dodge, so the wizard hands off via ``subprocess`` instead.
@@ -35,8 +35,7 @@ import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-# The engine this wizard drives, resolved next to this file (same convention as
-# pasyans-4-sources.py).
+# The engine this wizard drives, resolved next to this file.
 _HERE = pathlib.Path(__file__).resolve().parent
 ENGINE = _HERE / "pasyans-4.py"
 

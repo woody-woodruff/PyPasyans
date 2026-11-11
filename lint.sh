@@ -18,3 +18,7 @@ echo "pyflakes: clean"
 python3 -m ruff check \
     pasyans/ utils/ pasyans-4.py pasyans-wizard.py
 echo "ruff: clean"
+
+python3 -m ruff format --check \
+    pasyans/ utils/ pasyans-4.py pasyans-wizard.py
+echo "ruff format: clean"

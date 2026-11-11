@@ -47,7 +47,6 @@ utils/              card-set generation / composition / export tools
 utils/tests/        pytest suite (fixtures in sessions/)
 docs/               design docs, spec, and archived early versions
 LoremIpsoCards/     sample card set (placeholder art, CC BY-NC — see below)
-BabaPetcaCardImages/  source imagery for the sample set
 ```
 
 ## Requirements
@@ -57,8 +56,7 @@ Python ≥ 3.12 · numpy ≥ 2.0 · Pillow ≥ 10.0 · Tkinter (stdlib).
 ## Licensing
 
 - **Code** is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
-- **Card art and card data** (images under `LoremIpsoCards/`,
-  `BabaPetcaCardImages/`, `docs/archive/LoremIpso2/`, and the card-definition
+- **Card art and card data** (images under `LoremIpsoCards/` and the card-definition
   CSVs) are licensed under [CC BY-NC 4.0](LICENSE-ASSETS), with attribution to
   **Baba Petca**, whose Pasyans deck and card definitions inspired and seed
   this project.
