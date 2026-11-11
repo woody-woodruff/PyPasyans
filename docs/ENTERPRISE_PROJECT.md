@@ -4,6 +4,14 @@
 **Document date:** 2026-10-27 · **Reviewed by:** automated full-repo review (all Python files read or structure-extracted; commands run on this machine)
 **Status legend:** ✅ verified by execution · 🔎 read in review · ⚠️ known issue
 
+> **Historical snapshot.** This is a point-in-time audit from 2026-10-27. The
+> tree and "no git / no pyproject" notes predate the project rename/restart:
+> since then the repo gained git history, `pyproject.toml`, `lint.sh`, and a
+> 33-test suite, and `LoremIpso2/`, `BabaPetcaCardImages/`,
+> `pasyans-4-sources.py`, and `test_wedge_compositor.py` have been removed or
+> archived. Read it for the domain model and conventions — not as a current
+> inventory.
+
 ---
 
 ## 1. Executive Summary

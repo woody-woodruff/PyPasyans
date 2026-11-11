@@ -21,14 +21,14 @@ card sets from numbered source images.
 - **Composition toolchain** (`utils/`) — scripts that generate card definitions
   (`make_set.py`), compose card faces (`compose_set.py`), and export sets
   (`export_set.py`).
-- **Tested** — `pytest` suite covering deck logic and session round-trips
-  (12 tests, all passing on Python 3.12).
+- **Tested** — `pytest` suite covering deck logic, the `compose_set` toolchain,
+  and session round-trips (33 tests, all passing on Python 3.12).
 
 ## Quick start
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -e ".[dev]"   # numpy, Pillow (+ pyflakes, pytest, ruff)
 
 # Run the GUI from a directory of numbered source images:
 PYTHONPATH=utils python3 pasyans-4.py --sources LoremIpsoCards --seed 7
@@ -44,7 +44,8 @@ pasyans/            core package: deck model + CLI argument parsing
 pasyans-4.py        main GUI engine
 pasyans-wizard.py   Tkinter launcher
 utils/              card-set generation / composition / export tools
-utils/tests/        pytest suite (fixtures in sessions/)
+utils/tests/        pytest suite (image fixtures in LoremIpsoCards/)
+lint.sh             pyflakes + ruff check + ruff format --check
 docs/               design docs, spec, and archived early versions
 LoremIpsoCards/     sample card set (placeholder art, CC BY-NC — see below)
 ```
