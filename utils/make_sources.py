@@ -60,7 +60,9 @@ def forward_coeffs(cid: int, slot: str):
 		coeffs, _ang, ok = cs.solve_rotation(base, pts)
 		if ok:
 			return coeffs
-	raise RuntimeError(f'slot {slot} id {cid}: no pure 90-deg rotation maps half->wedge')
+	raise RuntimeError(
+		f"slot {slot} id {cid}: no pure 90-deg rotation maps half->wedge"
+	)
 
 
 def invert_coeffs(coeffs):
@@ -75,8 +77,10 @@ def invert_coeffs(coeffs):
 
 def half_mask(cid: int) -> Image.Image:
 	"""Source-space mask for the half-triangle this cid occupies."""
-	m = Image.new('L', (S, S), 0)
-	ImageDraw.Draw(m).polygon([tuple(map(int, p)) for p in cs.half_triangle(cid)], fill=255)
+	m = Image.new("L", (S, S), 0)
+	ImageDraw.Draw(m).polygon(
+		[tuple(map(int, p)) for p in cs.half_triangle(cid)], fill=255
+	)
 	return m
 
 
@@ -90,9 +94,11 @@ def locate_halves(plan: list[list[int]]) -> dict[int, dict[int, tuple[int, str]]
 	return loc
 
 
-def reconstruct_source(n: int, loc: dict[int, tuple[int, str]], cards: dict[int, Image.Image]) -> Image.Image:
+def reconstruct_source(
+	n: int, loc: dict[int, tuple[int, str]], cards: dict[int, Image.Image]
+) -> Image.Image:
 	"""Stitch a source n's left/right halves back into its diamond (S x S)."""
-	canvas = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+	canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 	for sign, (card_i, slot) in loc.items():
 		cid = sign * n
 		card = cards[card_i].resize((S, S), Image.LANCZOS)
@@ -104,49 +110,53 @@ def reconstruct_source(n: int, loc: dict[int, tuple[int, str]], cards: dict[int,
 
 def load_cards(cards_dir: pathlib.Path) -> dict[int, Image.Image]:
 	out: dict[int, Image.Image] = {}
-	for p in sorted(cards_dir.glob('RGCard-*.tiff')):
-		idx = int(p.stem.split('-')[1])
-		out[idx] = Image.open(p).convert('RGBA')
+	for p in sorted(cards_dir.glob("RGCard-*.tiff")):
+		idx = int(p.stem.split("-")[1])
+		out[idx] = Image.open(p).convert("RGBA")
 	return out
 
 
 def main(argv: list[str] | None = None) -> int:
-	ap = argparse.ArgumentParser(description='reconstruct source images from cards + CardList.csv')
-	ap.add_argument('--cards', required=True, type=pathlib.Path, help='directory of RGCard-<i>.tiff')
-	ap.add_argument(
-		'--cardlist',
-		default=_HERE.parent / 'RGTCards' / 'CardList.csv',
-		type=pathlib.Path,
-		help='signed edge/wedge matrix (25x4)',
+	ap = argparse.ArgumentParser(
+		description="reconstruct source images from cards + CardList.csv"
 	)
 	ap.add_argument(
-		'--out',
-		default=pathlib.Path('/tmp/sources_recon'),
+		"--cards", required=True, type=pathlib.Path, help="directory of RGCard-<i>.tiff"
+	)
+	ap.add_argument(
+		"--cardlist",
+		default=_HERE.parent / "RGTCards" / "CardList.csv",
 		type=pathlib.Path,
-		help='output dir for reconstructed sources',
+		help="signed edge/wedge matrix (25x4)",
+	)
+	ap.add_argument(
+		"--out",
+		default=pathlib.Path("/tmp/sources_recon"),
+		type=pathlib.Path,
+		help="output dir for reconstructed sources",
 	)
 	args = ap.parse_args(argv)
 
 	plan = load_cardlist(args.cardlist)
 	cards = load_cards(args.cards)
-	print(f'[make_sources] {len(plan)} plan rows, {len(cards)} card images')
+	print(f"[make_sources] {len(plan)} plan rows, {len(cards)} card images")
 
 	loc = locate_halves(plan)
 	missing = [n for n, halves in loc.items() if len(halves) < 2]
 	if missing:
 		print(
-			f'  [warn] {len(missing)} sources have only one half present in the deck: '
-			f'{sorted(missing)[:10]}{"..." if len(missing) > 10 else ""}',
+			f"  [warn] {len(missing)} sources have only one half present in the deck: "
+			f"{sorted(missing)[:10]}{'...' if len(missing) > 10 else ''}",
 			file=sys.stderr,
 		)
 
 	args.out.mkdir(parents=True, exist_ok=True)
 	for n in sorted(loc):
 		src = reconstruct_source(n, loc[n], cards)
-		src.save(args.out / f'{n}-reconstructed.png')
-	print(f'[make_sources] reconstructed {len(loc)} source diamonds to {args.out}')
+		src.save(args.out / f"{n}-reconstructed.png")
+	print(f"[make_sources] reconstructed {len(loc)} source diamonds to {args.out}")
 	return 0
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
 	raise SystemExit(main())

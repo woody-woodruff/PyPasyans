@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 # ``compose_set`` lives in utils/ next to the package root.
-_UTILS_DIR = pathlib.Path(__file__).resolve().parent.parent / 'utils'
+_UTILS_DIR = pathlib.Path(__file__).resolve().parent.parent / "utils"
 if str(_UTILS_DIR) not in sys.path:
 	sys.path.insert(0, str(_UTILS_DIR))
 
@@ -52,7 +52,13 @@ class CardDataGenerator:
 	    card_list = gen.generate()   # shape (25, 4), dtype np.byte
 	"""
 
-	def __init__(self, deck_size: int, edge_range: int, allow_duplicates: bool, match_once: bool = False) -> None:
+	def __init__(
+		self,
+		deck_size: int,
+		edge_range: int,
+		allow_duplicates: bool,
+		match_once: bool = False,
+	) -> None:
 		self.deck_size = deck_size
 		self.edge_range = edge_range
 		self.allow_duplicates = allow_duplicates
@@ -86,9 +92,9 @@ class CardDataGenerator:
 		"""
 		if not self.allow_duplicates and len(self._pool) < 4:
 			raise ValueError(
-				f'edge_range={self.edge_range} provides only {len(self._pool)} '
-				'distinct values but each card needs 4 unique edges when '
-				'--no-duplicates is set.  Increase --edge-range to at least 4.'
+				f"edge_range={self.edge_range} provides only {len(self._pool)} "
+				"distinct values but each card needs 4 unique edges when "
+				"--no-duplicates is set.  Increase --edge-range to at least 4."
 			)
 
 		if self.match_once:
@@ -189,13 +195,13 @@ class ImageCompositor:
 	"""
 
 	#: Image file suffixes considered when scanning the source directory.
-	SUPPORTED_SUFFIXES: ClassVar[set[str]] = {'.png', '.tiff', '.tif', '.webp', '.bmp'}
+	SUPPORTED_SUFFIXES: ClassVar[set[str]] = {".png", ".tiff", ".tif", ".webp", ".bmp"}
 
 	def __init__(
 		self,
 		source_dir: pathlib.Path | None,
 		card_size: int,
-		split_axis: str = 'random',
+		split_axis: str = "random",
 		bg_colour: tuple[int, int, int] = (15, 10, 30),  # deep indigo
 	) -> None:
 		self.card_size = card_size
@@ -220,7 +226,7 @@ class ImageCompositor:
 		    PIL.Image.Image: ``card_size × card_size`` RGB image.
 		"""
 		sz = self.card_size
-		img = Image.new('RGB', (sz, sz), self.bg_colour)
+		img = Image.new("RGB", (sz, sz), self.bg_colour)
 		drw = ImageDraw.Draw(img)
 
 		# --- diamond lattice -------------------------------------------
@@ -245,10 +251,14 @@ class ImageCompositor:
 		pad = max(sz // 20, 6)
 		drw.rectangle([pad, pad, sz - pad - 1, sz - pad - 1], outline=colour, width=2)
 		inner = pad * 2
-		drw.rectangle([inner, inner, sz - inner - 1, sz - inner - 1], outline=(120, 95, 35), width=1)
+		drw.rectangle(
+			[inner, inner, sz - inner - 1, sz - inner - 1],
+			outline=(120, 95, 35),
+			width=1,
+		)
 
 		# --- radial vignette (darkens corners) -------------------------
-		vignette = Image.new('L', (sz, sz), 0)
+		vignette = Image.new("L", (sz, sz), 0)
 		vdrw = ImageDraw.Draw(vignette)
 		cx_f, cy_f = sz / 2, sz / 2
 		r_max = math.sqrt(cx_f**2 + cy_f**2)
@@ -261,13 +271,17 @@ class ImageCompositor:
 		vignette = vignette.filter(ImageFilter.GaussianBlur(radius=sz // 8))
 
 		# Blend the lattice darkened by the vignette mask
-		darkened = Image.new('RGB', (sz, sz), (0, 0, 0))
+		darkened = Image.new("RGB", (sz, sz), (0, 0, 0))
 		img = Image.composite(img, darkened, vignette)
 
 		# Re-draw the frame on top of the vignette so it stays sharp
 		drw2 = ImageDraw.Draw(img)
 		drw2.rectangle([pad, pad, sz - pad - 1, sz - pad - 1], outline=colour, width=2)
-		drw2.rectangle([inner, inner, sz - inner - 1, sz - inner - 1], outline=(120, 95, 35), width=1)
+		drw2.rectangle(
+			[inner, inner, sz - inner - 1, sz - inner - 1],
+			outline=(120, 95, 35),
+			width=1,
+		)
 
 		return img
 
@@ -307,20 +321,26 @@ class ImageCompositor:
 		Args:
 		    source_dir: Directory to scan.
 		"""
-		paths = sorted(p for p in source_dir.iterdir() if p.suffix.lower() in self.SUPPORTED_SUFFIXES)
+		paths = sorted(
+			p
+			for p in source_dir.iterdir()
+			if p.suffix.lower() in self.SUPPORTED_SUFFIXES
+		)
 		for path in paths:
 			try:
-				img = Image.open(path).convert('RGBA')
+				img = Image.open(path).convert("RGBA")
 				self.source_images.append(img)
 			except Exception as exc:  # noqa: BLE001 -- deliberate skip-with-warning
-				print(f'[ImageCompositor] skipping {path.name}: {exc}', file=sys.stderr)
+				print(f"[ImageCompositor] skipping {path.name}: {exc}", file=sys.stderr)
 
 		print(
-			f'[ImageCompositor] loaded {len(self.source_images)} source images from {source_dir}',
+			f"[ImageCompositor] loaded {len(self.source_images)} source images from {source_dir}",
 			file=sys.stderr,
 		)
 
-	def _split_and_pad(self, img: Image.Image, axis: str, keep_first: bool) -> Image.Image:
+	def _split_and_pad(
+		self, img: Image.Image, axis: str, keep_first: bool
+	) -> Image.Image:
 		"""Split *img* along *axis* and pad the kept half back to original size.
 
 		The discarded half is replaced with full transparency so alpha
@@ -352,7 +372,7 @@ class ImageCompositor:
 		sz = self.card_size
 		src = img.resize((sz, sz), Image.LANCZOS)
 
-		if axis == 'h':
+		if axis == "h":
 			mid = sz // 2
 			box = (0, 0, sz, mid) if keep_first else (0, mid, sz, sz)
 			offset = (0, 0) if keep_first else (0, mid)
@@ -362,7 +382,7 @@ class ImageCompositor:
 			offset = (0, 0) if keep_first else (mid, 0)
 
 		half = src.crop(box)
-		canvas = Image.new('RGBA', (sz, sz), (0, 0, 0, 0))
+		canvas = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
 		canvas.paste(half, offset)
 		return canvas
 
@@ -399,7 +419,11 @@ class ImageCompositor:
 		src_b = self.source_images[idx_b]
 
 		# Step 2 — split axis
-		axis = random.choice(['h', 'v']) if self.split_axis == 'random' else self.split_axis
+		axis = (
+			random.choice(["h", "v"])
+			if self.split_axis == "random"
+			else self.split_axis
+		)
 
 		# Step 3 — split, keep complementary halves, rotate
 		# TODO: when the visual style is finalised, consider exposing
@@ -415,12 +439,12 @@ class ImageCompositor:
 			layer_b = layer_b.rotate(rot_b)
 
 		# Step 4 — composite B over A
-		composite = Image.new('RGBA', (sz, sz), (0, 0, 0, 0))
+		composite = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
 		composite = Image.alpha_composite(composite, layer_a)
 		composite = Image.alpha_composite(composite, layer_b)
 
 		# Step 5 — flatten onto background
-		bg = Image.new('RGB', (sz, sz), self.bg_colour)
+		bg = Image.new("RGB", (sz, sz), self.bg_colour)
 		bg.paste(composite, mask=composite.split()[3])  # alpha channel as mask
 
 		return bg
@@ -441,7 +465,7 @@ class ImageCompositor:
 		sz = self.card_size
 		n = card_index * 10
 		col = (255 - n, abs(127 - n), abs(n + 127) % 256)
-		img = Image.new('RGB', (sz, sz), col)
+		img = Image.new("RGB", (sz, sz), col)
 
 		# Draw a simple card-index label so placeholder cards are identifiable
 		drw = ImageDraw.Draw(img)
@@ -474,7 +498,9 @@ class WedgeCompositor:
 	adapts it to the engine's ``generate_face`` / ``generate_back`` interface.
 	"""
 
-	def __init__(self, source_dir, card_size: int, seed=None, bg_colour=(15, 10, 30)) -> None:
+	def __init__(
+		self, source_dir, card_size: int, seed=None, bg_colour=(15, 10, 30)
+	) -> None:
 		import compose_set as _cs
 
 		self._cs = _cs
@@ -489,7 +515,7 @@ class WedgeCompositor:
 
 		if source_dir is None:
 			print(
-				'[WARN] WedgeCompositor with no --source-images: faces will be procedural placeholders.',
+				"[WARN] WedgeCompositor with no --source-images: faces will be procedural placeholders.",
 				file=sys.stderr,
 			)
 			return
@@ -497,28 +523,31 @@ class WedgeCompositor:
 		try:
 			self.pool = _cs.load_pool(pathlib.Path(source_dir))
 		except _cs.DeckError as exc:
-			print(f'[ERROR] {exc}', file=sys.stderr)
+			print(f"[ERROR] {exc}", file=sys.stderr)
 			raise SystemExit(1) from exc
 		if len(self.pool) < 4:
-			print(f'[ERROR] need >= 4 numbered sources, found {len(self.pool)} in {source_dir}', file=sys.stderr)
+			print(
+				f"[ERROR] need >= 4 numbered sources, found {len(self.pool)} in {source_dir}",
+				file=sys.stderr,
+			)
 			raise SystemExit(1)
 
 		rng = random.Random(seed)
 		try:
 			self.plan = _cs.sample_set(rng, sorted(self.pool), DECK_SIZE)
 		except _cs.DeckError as exc:
-			print(f'[ERROR] cannot build a wedge deck: {exc}', file=sys.stderr)
+			print(f"[ERROR] cannot build a wedge deck: {exc}", file=sys.stderr)
 			raise SystemExit(1) from exc
 
 		problems = _cs.validate_plan(self.plan)
 		if problems:
 			for p in problems:
-				print(f'[ERROR] {p}', file=sys.stderr)
+				print(f"[ERROR] {p}", file=sys.stderr)
 			raise SystemExit(1)
 
 		self.source_images = [self.pool[n].path for n in sorted(self.pool)]
 		print(
-			f'Wedge deck built in memory: {len(self.plan)} faces from {len(self.pool)} sources, every wedge used once.'
+			f"Wedge deck built in memory: {len(self.plan)} faces from {len(self.pool)} sources, every wedge used once."
 		)
 
 	# -- engine interface ----------------------------------------------------
@@ -531,9 +560,11 @@ class WedgeCompositor:
 	def generate_face(self, card_index: int) -> Image.Image:
 		"""Compose face *card_index* on the fly (RGB, sized for the board)."""
 		if not self.plan:
-			return Image.new('RGB', (self.card_size, self.card_size), self.bg_colour[:3])
+			return Image.new(
+				"RGB", (self.card_size, self.card_size), self.bg_colour[:3]
+			)
 		ids = self.plan[card_index % len(self.plan)]
-		face = self._cs.compose_card(ids, self.pool).convert('RGB')
+		face = self._cs.compose_card(ids, self.pool).convert("RGB")
 		if face.size != (self.card_size, self.card_size):
 			face = face.resize((self.card_size, self.card_size), Image.LANCZOS)
 		return face
@@ -541,7 +572,7 @@ class WedgeCompositor:
 	def generate_back(self) -> Image.Image:
 		"""Card back -- delegated to ImageCompositor with an empty source pool."""
 		if self._back is None:
-			self._back = ImageCompositor(None, self.card_size, 'random', self.bg_colour)
+			self._back = ImageCompositor(None, self.card_size, "random", self.bg_colour)
 		return self._back.generate_back()
 
 
@@ -563,10 +594,10 @@ MATCH_COLORS = {
 # ---------------------------------------------------------------------------
 # GUI colour palette  (dark mystical theme)
 # ---------------------------------------------------------------------------
-CLR_BG = '#0d0a1e'  #: Deep indigo — main window background.
-CLR_SURFACE = '#1a1530'  #: Slightly lighter — frame / panel background.
-CLR_GOLD = '#b49130'  #: Antique gold — accents, button text.
-CLR_GOLD_LT = '#d4b94a'  #: Lighter gold — hover / active states.
-CLR_TEXT = '#e8dfc0'  #: Warm parchment — primary text.
-CLR_MUTED = '#7a7060'  #: Muted parchment — secondary / status text.
-CLR_BORDER = '#3a3050'  #: Panel border colour.
+CLR_BG = "#0d0a1e"  #: Deep indigo — main window background.
+CLR_SURFACE = "#1a1530"  #: Slightly lighter — frame / panel background.
+CLR_GOLD = "#b49130"  #: Antique gold — accents, button text.
+CLR_GOLD_LT = "#d4b94a"  #: Lighter gold — hover / active states.
+CLR_TEXT = "#e8dfc0"  #: Warm parchment — primary text.
+CLR_MUTED = "#7a7060"  #: Muted parchment — secondary / status text.
+CLR_BORDER = "#3a3050"  #: Panel border colour.

@@ -17,13 +17,13 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-for p in (ROOT, ROOT / 'utils'):
+for p in (ROOT, ROOT / "utils"):
 	if str(p) not in sys.path:
 		sys.path.insert(0, str(p))
 
 import compose_set as cs
 
-FIXTURES = ROOT / 'LoremIpsoCards'  # 50 numbered sources; '15-*' appears 3x
+FIXTURES = ROOT / "LoremIpsoCards"  # 50 numbered sources; '15-*' appears 3x
 
 
 class TestLoadPool(unittest.TestCase):
@@ -37,7 +37,7 @@ class TestLoadPool(unittest.TestCase):
 		"""'15-SerpantsVine', '...VineB', '...VIneC' all parse to 15; the first
 		in filename sort order wins."""
 		pool = cs.load_pool(FIXTURES)
-		self.assertEqual(pool[15].path.name, '15-SerpantsVine.png')
+		self.assertEqual(pool[15].path.name, "15-SerpantsVine.png")
 
 	def test_paths_point_at_fixture_dir(self):
 		pool = cs.load_pool(FIXTURES)
@@ -45,7 +45,7 @@ class TestLoadPool(unittest.TestCase):
 
 	def test_missing_dir_raises_deckerror(self):
 		with tempfile.TemporaryDirectory() as td:
-			missing = pathlib.Path(td) / 'nope'
+			missing = pathlib.Path(td) / "nope"
 			with self.assertRaises(cs.DeckError):
 				cs.load_pool(missing)
 
@@ -64,11 +64,11 @@ class TestWedgeUniverse(unittest.TestCase):
 class TestHalfTriangle(unittest.TestCase):
 	def test_negative_is_left_half(self):
 		pts = cs.half_triangle(-7)
-		self.assertEqual(pts, [cs.DIAM['L'], cs.DIAM['T'], cs.DIAM['B']])
+		self.assertEqual(pts, [cs.DIAM["L"], cs.DIAM["T"], cs.DIAM["B"]])
 
 	def test_positive_is_right_half(self):
 		pts = cs.half_triangle(7)
-		self.assertEqual(pts, [cs.DIAM['R'], cs.DIAM['T'], cs.DIAM['B']])
+		self.assertEqual(pts, [cs.DIAM["R"], cs.DIAM["T"], cs.DIAM["B"]])
 
 
 class TestSolveRotation(unittest.TestCase):
@@ -92,7 +92,9 @@ class TestSolveRotation(unittest.TestCase):
 		tri = cs.half_triangle(-7)
 		dst = [rot90(p) for p in tri]
 		_, angle, ok90 = cs.solve_rotation(tri, dst)
-		self.assertIn(angle % 360, (90, 270))  # direction convention: either sign solves it
+		self.assertIn(
+			angle % 360, (90, 270)
+		)  # direction convention: either sign solves it
 		self.assertTrue(ok90)
 
 
@@ -122,7 +124,7 @@ class TestSampleSet(unittest.TestCase):
 		rng = random.Random(1)
 		with self.assertRaises(cs.DeckError) as ctx:
 			cs.sample_set(rng, list(range(1, 31)))
-		self.assertIn('wedge slots', str(ctx.exception))
+		self.assertIn("wedge slots", str(ctx.exception))
 
 	def test_full_pool_is_sibling_free_by_construction(self):
 		"""Default sampling: every card draws its 4 wedges from 4 images."""
@@ -149,25 +151,30 @@ class TestValidatePlanFailures(unittest.TestCase):
 
 	def test_wrong_wedge_count(self):
 		problems = cs.validate_plan([[1, -2, 3]], strict=False)
-		self.assertTrue(any('3 wedges' in p for p in problems))
+		self.assertTrue(any("3 wedges" in p for p in problems))
 
 	def test_zero_id_rejected(self):
 		problems = cs.validate_plan([[0, -2, 3, -4]], strict=False)
-		self.assertTrue(any('id 0' in p for p in problems))
+		self.assertTrue(any("id 0" in p for p in problems))
 
 	def test_duplicate_wedge_rejected(self):
 		problems = cs.validate_plan([[1, -2, 3, -4], [1, -5, 6, -7]], strict=False)
-		self.assertTrue(any('wedge +1 used 2 times' in p for p in problems))
+		self.assertTrue(any("wedge +1 used 2 times" in p for p in problems))
 
 	def test_siblings_on_one_card_rejected(self):
 		problems = cs.validate_plan([[5, -5, 3, -4]], strict=False)
-		self.assertTrue(any('both halves' in p for p in problems))
+		self.assertTrue(any("both halves" in p for p in problems))
 
 	def test_out_of_range_only_checked_when_strict(self):
 		plan = [[cs.ID_LIMIT + 1, -2, 3, -4]]
-		self.assertTrue(any(f'ids outside 1..{cs.ID_LIMIT}' in p for p in cs.validate_plan(plan, strict=True)))
+		self.assertTrue(
+			any(
+				f"ids outside 1..{cs.ID_LIMIT}" in p
+				for p in cs.validate_plan(plan, strict=True)
+			)
+		)
 		self.assertEqual(cs.validate_plan(plan, strict=False), [])
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
 	unittest.main()
