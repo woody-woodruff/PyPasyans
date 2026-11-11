@@ -22,7 +22,6 @@ for p in (ROOT, ROOT / 'utils'):
 
 import compose_set as cs
 
-
 FIXTURES = ROOT / 'LoremIpsoCards'   # 50 numbered sources; '15-*' appears 3x
 
 

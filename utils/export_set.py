@@ -33,11 +33,9 @@ import json
 import pathlib
 import random
 import re
-from typing import Dict, List
-
-import numpy as np
 
 import compose_set as cs
+import numpy as np
 
 DECK = 25
 GRID = 5
@@ -45,7 +43,7 @@ N_DEF_COLS = 7          # cols 0..6; engine indexes up to 6
 
 
 # --------------------------------------------------------------- edge values
-def adjacencies() -> List[tuple]:
+def adjacencies() -> list[tuple]:
     """(a, side_a, b, side_b) for every touching pair in the 5x5 grid."""
     out = []
     for r in range(GRID):
@@ -96,8 +94,8 @@ def card_title(art_name: str, rng: random.Random) -> str:
     return art_name if art_name else f'Card {rng.randrange(1000):03d}'
 
 
-def build_defs(plan: List[List[int]], art_names: Dict[int, str],
-               rng: random.Random) -> List[List[str]]:
+def build_defs(plan: list[list[int]], art_names: dict[int, str],
+               rng: random.Random) -> list[list[str]]:
     """25 x 7 rows, same column layout as the shipped RGTCards.csv.
 
     Col 0 name, cols 1..4 the four position interpretations (best..worst),
@@ -121,7 +119,7 @@ def build_defs(plan: List[List[int]], art_names: Dict[int, str],
 
 
 # ------------------------------------------------------------------ writers
-def write_csv(path: pathlib.Path, rows: List[List[str]]) -> None:
+def write_csv(path: pathlib.Path, rows: list[list[str]]) -> None:
     """Quote every field: the engine parses with quotechar='"'."""
     with path.open('w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh, quoting=csv.QUOTE_ALL, lineterminator='\n')
@@ -129,9 +127,9 @@ def write_csv(path: pathlib.Path, rows: List[List[str]]) -> None:
             w.writerow(r)
 
 
-def verify(wdir: pathlib.Path) -> List[str]:
+def verify(wdir: pathlib.Path) -> list[str]:
     """Re-read the emitted files using the ENGINE's exact loadtxt calls."""
-    errs: List[str] = []
+    errs: list[str] = []
     d = wdir / 'RGTCards'
 
     try:

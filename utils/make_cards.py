@@ -37,7 +37,7 @@ _HERE = pathlib.Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-import compose_set as cs  # noqa: E402
+import compose_set as cs
 
 
 def load_cardlist(path: pathlib.Path) -> list[list[int]]:

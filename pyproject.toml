@@ -29,7 +29,35 @@ dependencies = [
 dev = [
     "pyflakes>=3.2",
     "pytest>=8.0",
+    "ruff>=0.17",
 ]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+# E4/E7/E9 = pycodestyle essentials (E501 line length deliberately off:
+# pasyans-4.py carries a few very long legacy lines).
+# F = pyflakes (superset of the standalone pyflakes run in lint.sh).
+# I = isort, UP = pyupgrade, RUF = ruff-specific,
+# B = bugbear, TRY/BLE/ISC/EXE = the extras this codebase actually trips.
+select = ["E4", "E7", "E9", "F", "I", "UP", "RUF", "B", "TRY", "BLE", "ISC", "EXE"]
+ignore = [
+    "TRY003",  # long inline raise messages are this project's style (CLI/GUI tool)
+    "TRY301",  # raise-inside-try for control flow is deliberate here
+    "RUF001", "RUF002", "RUF003",  # ambiguous-unicode: docstrings use -> and *
+    "B905",    # zip() without strict: all call sites are equal-length by construction
+    "E702",    # semicolon one-liners in legacy GUI lines
+]
+
+[tool.ruff.lint.per-file-ignores]
+# GUI scripts legitimately do broad excepts around Tk/file dialogs.
+"pasyans-4.py" = ["BLE001", "TRY300", "E402"]
+"pasyans-wizard.py" = ["BLE001", "E402"]
+# Tests mutate module-level class attrs as fixtures; sys.path bootstrap precedes imports.
+"utils/tests/*.py" = ["RUF012", "E402"]
+"utils/*.py" = ["E402"]
 
 [tool.setuptools]
 packages = ["pasyans"]

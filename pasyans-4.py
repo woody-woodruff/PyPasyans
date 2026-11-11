@@ -106,21 +106,21 @@ Usage
 # ---------------------------------------------------------------------------
 # Standard library
 # ---------------------------------------------------------------------------
-import sys
-import random
-import pathlib
 import json
-from functools import partial
+import pathlib
+import random
+import sys
+import tkinter as tk
 from datetime import datetime
-from typing import List, Optional
+from functools import partial
+from tkinter import filedialog, ttk
+
 # ---------------------------------------------------------------------------
 # Third-party
 # ---------------------------------------------------------------------------
 import numpy as np
-import tkinter as tk
-from tkinter import ttk
-from tkinter import filedialog
-from PIL import Image, ImageTk, ImageDraw
+from PIL import Image, ImageDraw, ImageTk
+
 # ---------------------------------------------------------------------------
 # Local toolchain import shim
 # ---------------------------------------------------------------------------
@@ -134,6 +134,7 @@ if str(_UTILS_DIR) not in sys.path:
 # ---------------------------------------------------------------------------
 # Pasyans package (P2 split: engine + CLI live in ./pasyans/)
 # ---------------------------------------------------------------------------
+from pasyans.cli import _build_arg_parser
 from pasyans.deck import (
     CLR_BG,
     CLR_BORDER,
@@ -150,12 +151,12 @@ from pasyans.deck import (
     ImageCompositor,
     WedgeCompositor,
 )
-from pasyans.cli import _build_arg_parser
+
 # ---------------------------------------------------------------------------
 # Module metadata  (consumed by setuptools, Sphinx autodoc, and CI pipelines)
 # ---------------------------------------------------------------------------
 __version__ = "0.2.0"
-__all__: List[str] = []   # nothing is intended to be imported from this module
+__all__: list[str] = []   # nothing is intended to be imported from this module
 
 #: Board geometry (rows x cols).  Defaults to a square GRID_SIZE grid and is
 #: overwritten from --rows/--cols in main().  Independent of DECK_SIZE: cards
@@ -291,7 +292,7 @@ def _load_or_generate_card_list() -> np.ndarray:
     # Image.rotate(r * 90).  No reordering is applied — the scan sheet is the
     # source of truth and round-trips unchanged through save/load.
     return np.loadtxt(card_list_csv, dtype=np.byte, delimiter=',')
-def _find_defs_csv(src_dir: pathlib.Path) -> Optional[pathlib.Path]:
+def _find_defs_csv(src_dir: pathlib.Path) -> pathlib.Path | None:
     """Return an engine-format definitions CSV inside *src_dir*, if any.
 
     Card definitions belong with the art they describe.  The canonical name
@@ -332,7 +333,7 @@ def _find_defs_csv(src_dir: pathlib.Path) -> Optional[pathlib.Path]:
     return None
 
 
-def _load_card_defs() -> Optional[np.ndarray]:
+def _load_card_defs() -> np.ndarray | None:
     """Load ``RGTCards.csv`` if it exists; return ``None`` otherwise.
 
     Interpretations are optional — if the CSV is missing (e.g. when running
@@ -362,7 +363,7 @@ def _load_card_defs() -> Optional[np.ndarray]:
                 _ids.append(int(_r[1]))
             except (ValueError, IndexError):
                 pass
-        _n = max([DECK_SIZE] + _ids)
+        _n = max([DECK_SIZE, *_ids])
         _table = [[''] * 7 for _ in range(_n)]
         for _r in _rows[1:]:
             try:
@@ -401,6 +402,7 @@ def _diag_self_test() -> int:
     of them instead of stopping at the first).
     """
     import itertools
+
     import compose_set as _cs
 
     checks = []
@@ -469,8 +471,8 @@ def _diag_self_test() -> int:
                         potential += 1
         checks.append(('edge values nonzero', zeros == 0, f'{zeros} zeros'))
         checks.append(('board has matchable adjacencies', potential > 0,
-                       f'{potential} of {4 * g * (g - 1)} adjacencies completable '
-                       f'by rotation'))
+                       (f'{potential} of {4 * g * (g - 1)} adjacencies completable '
+                        f'by rotation')))
         checks.append(('edge matrix shape/dtype',
                        card_list.shape == (DECK_SIZE, 4) and card_list.dtype == np.byte,
                        f'{card_list.shape} {card_list.dtype}'))
@@ -529,7 +531,7 @@ def _update_status() -> None:
 ############################################################################################################################
 
 #: Debug text widget (created in ``main()``; ``None`` until then).
-_debug_text: Optional[tk.Text] = None
+_debug_text: tk.Text | None = None
 
 #: Card index -> image source (``'prebuilt'`` | ``'compositor'``), recorded
 #: at lazy-generation time so debug dumps can show which path produced the
@@ -1116,7 +1118,7 @@ def main() -> None:
         try:
             pairs = json.loads(args.void)
             if not isinstance(pairs, list):
-                raise ValueError("expected a JSON list of [col, row] pairs")
+                raise TypeError("expected a JSON list of [col, row] pairs")
             for col, row in pairs:
                 x = int(col) if int(col) >= 0 else GRID_COLS + int(col)
                 y = int(row) if int(row) >= 0 else GRID_ROWS + int(row)
@@ -1257,6 +1259,7 @@ def main() -> None:
                   file=sys.stderr)
             raise SystemExit(2)
         import time as _time
+
         import compose_set as _cs
         out = args.dump_cards
         out.mkdir(parents=True, exist_ok=True)

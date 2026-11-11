@@ -34,7 +34,6 @@ import subprocess
 import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
-from typing import Optional
 
 # The engine this wizard drives, resolved next to this file (same convention as
 # pasyans-4-sources.py).
@@ -284,7 +283,7 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
     return argv
 
 
-def _require_int(value, label: str, lo: Optional[int], hi: Optional[int]) -> None:
+def _require_int(value, label: str, lo: int | None, hi: int | None) -> None:
     """Validate that *value* is an int (or int-like str) within optional bounds.
 
     Raises:
@@ -384,7 +383,7 @@ class WizardApp(tk.Tk):
         return var
 
     def _dir_choice(self, options, kind):
-        presets = options + [_OTHER]
+        presets = [*options, _OTHER]
         var = _Choice(
             self, presets,
             prompt=lambda: filedialog.askdirectory(

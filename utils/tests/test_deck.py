@@ -16,12 +16,17 @@ for p in (ROOT, ROOT / 'utils'):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-import compose_set as cs                      # noqa: E402
-from pasyans.deck import (                    # noqa: E402
-    DECK_SIZE, GRID_SIZE, UNSET_CARD, UNSET_ROT,
-    CardDataGenerator, WedgeCompositor,
+import compose_set as cs
+
+from pasyans.cli import _build_arg_parser
+from pasyans.deck import (
+    DECK_SIZE,
+    GRID_SIZE,
+    UNSET_CARD,
+    UNSET_ROT,
+    CardDataGenerator,
+    WedgeCompositor,
 )
-from pasyans.cli import _build_arg_parser     # noqa: E402
 
 SOURCES = ROOT / 'LoremIpsoCards'
 

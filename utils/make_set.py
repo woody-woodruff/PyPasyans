@@ -38,8 +38,7 @@ import argparse
 import json
 import pathlib
 import random
-from dataclasses import dataclass, asdict
-from typing import Dict, List
+from dataclasses import asdict, dataclass
 
 from PIL import Image
 
@@ -74,8 +73,8 @@ def side_of(c: int) -> str:
 # --------------------------------------------------------------------------
 def sample_card_ids(rng: random.Random,
                     n: int,
-                    available: List[int],
-                    no_siblings: bool = True) -> List[int]:
+                    available: list[int],
+                    no_siblings: bool = True) -> list[int]:
     """Draw n signed card ids from the source numbers that actually exist.
 
     The id space is built from ``available`` (the numbers present on disk), NOT
@@ -106,7 +105,7 @@ def sample_card_ids(rng: random.Random,
 
 def sample_edges(rng: random.Random,
                  edge_range: int,
-                 allow_duplicates: bool = False) -> List[int]:
+                 allow_duplicates: bool = False) -> list[int]:
     """4 edge values, drawn from [-N,-1] U [1,N].
 
     Mirrors CardDataGenerator's rule set.  Edge values are a SEPARATE numbering
@@ -136,7 +135,7 @@ def half_of(img: Image.Image, side: str, axis: str = 'vertical') -> Image.Image:
     return out
 
 
-def compose_face(sources: Dict[int, Image.Image],
+def compose_face(sources: dict[int, Image.Image],
                  card_id: int,
                  size: int,
                  bg: tuple = (15, 10, 30, 255)) -> Image.Image:
@@ -172,15 +171,15 @@ class Slot:
     side: str
     source: str
     stem: str
-    edges: Dict[str, int]
+    edges: dict[str, int]
 
 
-def build_set(sources: Dict[int, Image.Image],
+def build_set(sources: dict[int, Image.Image],
               rng: random.Random,
               edge_range: int,
               size: int,
               no_siblings: bool,
-              allow_duplicates: bool) -> List[Slot]:
+              allow_duplicates: bool) -> list[Slot]:
     ids = sample_card_ids(rng, DECK_SIZE, sorted(sources), no_siblings=no_siblings)
     slots = []
     for i, cid in enumerate(ids):
@@ -196,7 +195,7 @@ def build_set(sources: Dict[int, Image.Image],
     return slots
 
 
-def load_source_pool(source_dir: pathlib.Path) -> Dict[int, Image.Image]:
+def load_source_pool(source_dir: pathlib.Path) -> dict[int, Image.Image]:
     """Map source NUMBER -> image.
 
     Numbering contract: a source file is named by the diamond number it
@@ -206,7 +205,7 @@ def load_source_pool(source_dir: pathlib.Path) -> Dict[int, Image.Image]:
     addressed by card id.
     """
     import re
-    pool: Dict[int, Image.Image] = {}
+    pool: dict[int, Image.Image] = {}
     for path in sorted(source_dir.glob('*')):
         if path.suffix.lower() not in ('.png', '.tiff', '.tif', '.jpg', '.jpeg'):
             continue
@@ -225,8 +224,8 @@ def load_source_pool(source_dir: pathlib.Path) -> Dict[int, Image.Image]:
     return pool
 
 
-def write_set(slots: List[Slot],
-              faces: List[Image.Image],
+def write_set(slots: list[Slot],
+              faces: list[Image.Image],
               out_dir: pathlib.Path,
               seed: int,
               edge_range: int) -> None:

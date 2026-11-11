@@ -40,8 +40,8 @@ _HERE = pathlib.Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-import compose_set as cs  # noqa: E402
-from make_cards import load_cardlist  # noqa: E402
+import compose_set as cs
+from make_cards import load_cardlist
 
 SLOTS = cs.SLOTS           # ('top', 'left', 'bottom', 'right')
 S = cs.S                   # supersampled square size

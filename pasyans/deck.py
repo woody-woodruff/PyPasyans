@@ -5,11 +5,12 @@ Extracted verbatim from pasyans-4.py during the P2 module split.
 Contains the deck constants plus the three composition classes
 (CardDataGenerator, ImageCompositor, WedgeCompositor).
 """
-import sys
-import pathlib
 import math
+import pathlib
 import random
-from typing import List, Optional, Tuple
+import sys
+from typing import ClassVar
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -188,19 +189,19 @@ class ImageCompositor:
     """
 
     #: Image file suffixes considered when scanning the source directory.
-    SUPPORTED_SUFFIXES = {'.png', '.tiff', '.tif', '.webp', '.bmp'}
+    SUPPORTED_SUFFIXES: ClassVar[set[str]] = {'.png', '.tiff', '.tif', '.webp', '.bmp'}
 
     def __init__(
         self,
-        source_dir: Optional[pathlib.Path],
+        source_dir: pathlib.Path | None,
         card_size: int,
         split_axis: str = 'random',
-        bg_colour: Tuple[int, int, int] = (15, 10, 30),   # deep indigo
+        bg_colour: tuple[int, int, int] = (15, 10, 30),   # deep indigo
     ) -> None:
         self.card_size   = card_size
         self.split_axis  = split_axis
         self.bg_colour   = bg_colour
-        self.source_images: List[Image.Image] = []
+        self.source_images: list[Image.Image] = []
 
         if source_dir is not None and source_dir.is_dir():
             self._load_source_pool(source_dir)
@@ -316,7 +317,7 @@ class ImageCompositor:
             try:
                 img = Image.open(path).convert('RGBA')
                 self.source_images.append(img)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 -- deliberate skip-with-warning
                 print(f"[ImageCompositor] skipping {path.name}: {exc}", file=sys.stderr)
 
         print(
@@ -492,7 +493,7 @@ class WedgeCompositor:
         self._back      = None
 
         #: kept only for parity with ImageCompositor's attributes
-        self.source_images: List[pathlib.Path] = []
+        self.source_images: list[pathlib.Path] = []
 
         if source_dir is None:
             print('[WARN] WedgeCompositor with no --source-images: '
@@ -503,7 +504,7 @@ class WedgeCompositor:
             self.pool = _cs.load_pool(pathlib.Path(source_dir))
         except _cs.DeckError as exc:
             print(f'[ERROR] {exc}', file=sys.stderr)
-            raise SystemExit(1)
+            raise SystemExit(1) from exc
         if len(self.pool) < 4:
             print(f'[ERROR] need >= 4 numbered sources, found {len(self.pool)} '
                   f'in {source_dir}', file=sys.stderr)
@@ -514,7 +515,7 @@ class WedgeCompositor:
             self.plan = _cs.sample_set(rng, sorted(self.pool), DECK_SIZE)
         except _cs.DeckError as exc:
             print(f'[ERROR] cannot build a wedge deck: {exc}', file=sys.stderr)
-            raise SystemExit(1)
+            raise SystemExit(1) from exc
 
         problems = _cs.validate_plan(self.plan)
         if problems:
@@ -527,7 +528,7 @@ class WedgeCompositor:
               f'{len(self.pool)} sources, every wedge used once.')
 
     # -- engine interface ----------------------------------------------------
-    def card_ids(self, card_index: int) -> Optional[List[int]]:
+    def card_ids(self, card_index: int) -> list[int] | None:
         """The four signed card ids behind face *card_index* (debug/inspection)."""
         if not self.plan:
             return None

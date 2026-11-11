@@ -9,7 +9,9 @@ card wedge, so a rotation+translation (no mirror, no scale) maps it into place.
 The transform is solved from a 3-point vertex correspondence, and the
 orientation-preserving (det>0) pairing is chosen -- so mirrors never creep in.
 """
-import itertools, pathlib
+import itertools
+import pathlib
+
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -31,7 +33,7 @@ def make_sources(nums=range(1, 5)):
         d.rectangle([0, 0, N // 2 - 1, N], fill=col_l)      # LEFT half tinted
         d.rectangle([N // 2, 0, N, N], fill=col_r)         # RIGHT half tinted
         # upright marker: an arrow pointing UP, one per half
-        for cx, col in ((N // 4, col_r), (3 * N // 4, col_l)):
+        for cx, _col in ((N // 4, col_r), (3 * N // 4, col_l)):
             d.polygon([(cx, N // 4), (cx - N // 12, N // 2), (cx + N // 12, N // 2)], fill=(20, 20, 25, 255))
             d.rectangle([cx - N // 40, N // 2, cx + N // 40, 3 * N // 4], fill=(20, 20, 25, 255))
         d.text((N // 4 - 10, 20), f'L{n}', fill=(0, 0, 0, 255))

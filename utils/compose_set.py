@@ -28,7 +28,6 @@ import random
 import re
 import sys
 from dataclasses import dataclass
-from typing import Dict, List
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -71,7 +70,7 @@ class DeckError(ValueError):
     """
 
 
-def load_pool(src_dir: pathlib.Path) -> Dict[int, Source]:
+def load_pool(src_dir: pathlib.Path) -> dict[int, Source]:
     """number -> source, keyed by the source NUMBER.
 
     Accepted filename conventions (first run of digits wins):
@@ -80,7 +79,7 @@ def load_pool(src_dir: pathlib.Path) -> Dict[int, Source]:
     warning on stderr.  Duplicate numbers keep the first (filename sort order)
     and warn -- e.g. '15-A', '15-B', '15-C' are variants, not three sources.
     """
-    pool: Dict[int, Source] = {}
+    pool: dict[int, Source] = {}
     if not src_dir.is_dir():
         raise DeckError(f'source directory does not exist: {src_dir}')
     for p in sorted(src_dir.glob('*.png')):
@@ -218,7 +217,7 @@ def place_mask(slot: str) -> Image.Image:
 
 
 # --------------------------------------------------------------- sampling
-def wedge_universe(available: List[int]) -> List[int]:
+def wedge_universe(available: list[int]) -> list[int]:
     """Every wedge that exists: -n and +n for each source number.
 
     50 sources -> 100 wedges, and 25 cards x 4 wedges = 100 slots, so a full set
@@ -228,8 +227,8 @@ def wedge_universe(available: List[int]) -> List[int]:
     return [w for n in sorted(available) for w in (-n, n)]
 
 
-def sample_set(rng: random.Random, available: List[int], n: int = DECK_SIZE,
-               allow_siblings: bool = False, tries: int = 5000) -> List[List[int]]:
+def sample_set(rng: random.Random, available: list[int], n: int = DECK_SIZE,
+               allow_siblings: bool = False, tries: int = 5000) -> list[list[int]]:
     """Deal wedges so each wedge appears once and only once.
 
     Constraint (unless allow_siblings): a card never holds both -n and +n, so
@@ -274,7 +273,7 @@ def sample_set(rng: random.Random, available: List[int], n: int = DECK_SIZE,
     raise DeckError('could not resolve sibling collisions -- try another --seed')
 
 
-def validate_plan(plan: List[List[int]], strict: bool = True) -> List[str]:
+def validate_plan(plan: list[list[int]], strict: bool = True) -> list[str]:
     """Boundary guard: check a plan satisfies the wedge disciplines.
 
     Lives here, separate from sample_set(), because a plan can also arrive from
@@ -283,9 +282,9 @@ def validate_plan(plan: List[List[int]], strict: bool = True) -> List[str]:
 
     Returns a list of human-readable problems (empty == plan is good).
     """
-    problems: List[str] = []
+    problems: list[str] = []
 
-    seen: Dict[int, int] = {}
+    seen: dict[int, int] = {}
     for i, ids in enumerate(plan):
         if len(ids) != 4:
             problems.append(f'card {i}: has {len(ids)} wedges, expected 4')
@@ -316,7 +315,7 @@ def validate_plan(plan: List[List[int]], strict: bool = True) -> List[str]:
 
 
 # ------------------------------------------------------------- composition
-def compose_card(ids: List[int], pool: Dict[int, Source]) -> Image.Image:
+def compose_card(ids: list[int], pool: dict[int, Source]) -> Image.Image:
     canvas = Image.new('RGBA', (S, S), (0, 0, 0, 255))
     for slot, cid in zip(SLOTS, ids):
         src = source_img(pool[abs(cid)])
@@ -324,7 +323,7 @@ def compose_card(ids: List[int], pool: Dict[int, Source]) -> Image.Image:
         wedge = list(WEDGE[slot])
         for perm in itertools.permutations(range(3)):
             pts = [wedge[i] for i in perm]
-            coeffs, ang, ok = solve_rotation(base, pts)
+            coeffs, _ang, ok = solve_rotation(base, pts)
             if ok:
                 break
         else:
@@ -348,7 +347,7 @@ def _font(px: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-def label_card(card: Image.Image, ids: List[int]) -> Image.Image:
+def label_card(card: Image.Image, ids: list[int]) -> Image.Image:
     """Draw the four source numbers along the bottom, in slot order T L B R.
 
     '-12' means left half of image 12, '+12' means right half.  A small slot
@@ -396,7 +395,7 @@ def main() -> None:
     try:
         pool = load_pool(args.sources)
     except DeckError as exc:
-        raise SystemExit(f'[ERROR] {exc}')
+        raise SystemExit(f'[ERROR] {exc}') from exc
     if len(pool) < 4:
         raise SystemExit(f'need at least 4 numbered sources, found {len(pool)} in {args.sources}')
     print(f'pool: {len(pool)} numbered sources from {args.sources}')
@@ -404,7 +403,7 @@ def main() -> None:
     try:
         plan = sample_set(rng, sorted(pool), args.cards)
     except DeckError as exc:
-        raise SystemExit(f'[ERROR] {exc}')
+        raise SystemExit(f'[ERROR] {exc}') from exc
 
     # Prove the disciplines on the plan we are about to render.  sample_set()
     # guarantees them by construction, so this should be silent -- it is here for
