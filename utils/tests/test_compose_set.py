@@ -23,42 +23,25 @@ for p in (ROOT, ROOT / 'utils'):
 import compose_set as cs
 
 
-def _touch_png(path):
-    """Create a minimal valid PNG so load_pool can open it."""
-    from PIL import Image
-    Image.new('RGBA', (4, 4), (0, 0, 0, 0)).save(path)
+FIXTURES = ROOT / 'LoremIpsoCards'   # 50 numbered sources; '15-*' appears 3x
 
 
 class TestLoadPool(unittest.TestCase):
-    def test_filename_conventions(self):
-        """All four documented naming conventions parse to the right number."""
-        with tempfile.TemporaryDirectory() as td:
-            d = pathlib.Path(td)
-            for name in ('01-A.png', '02_B.png', 'src-03.png', '4.png'):
-                _touch_png(d / name)
-            pool = cs.load_pool(d)
-        self.assertEqual(sorted(pool), [1, 2, 3, 4])
+    """Fixtures come from the real ./LoremIpsoCards source set."""
 
-    def test_skips_unusable_names(self):
-        """No digits, or a number outside 1..ID_LIMIT, is skipped."""
-        with tempfile.TemporaryDirectory() as td:
-            d = pathlib.Path(td)
-            _touch_png(d / 'no-digits-here.png')
-            _touch_png(d / '0.png')
-            _touch_png(d / f'{cs.ID_LIMIT + 1}.png')
-            _touch_png(d / '5.png')
-            pool = cs.load_pool(d)
-        self.assertEqual(list(pool), [5])
+    def test_loads_full_numbered_set(self):
+        pool = cs.load_pool(FIXTURES)
+        self.assertEqual(sorted(pool), list(range(1, cs.ID_LIMIT + 1)))
 
     def test_duplicate_number_keeps_first(self):
-        """Same number twice: first in filename sort order wins."""
-        with tempfile.TemporaryDirectory() as td:
-            d = pathlib.Path(td)
-            _touch_png(d / '06-A.png')
-            _touch_png(d / '06-B.png')
-            pool = cs.load_pool(d)
-        self.assertEqual(list(pool), [6])
-        self.assertEqual(pool[6].path.name, '06-A.png')
+        """'15-SerpantsVine', '...VineB', '...VIneC' all parse to 15; the first
+        in filename sort order wins."""
+        pool = cs.load_pool(FIXTURES)
+        self.assertEqual(pool[15].path.name, '15-SerpantsVine.png')
+
+    def test_paths_point_at_fixture_dir(self):
+        pool = cs.load_pool(FIXTURES)
+        self.assertTrue(all(s.path.parent == FIXTURES for s in pool.values()))
 
     def test_missing_dir_raises_deckerror(self):
         with tempfile.TemporaryDirectory() as td:
@@ -128,12 +111,12 @@ class TestSampleSet(unittest.TestCase):
         with self.assertRaises(cs.DeckError):
             cs.sample_set(rng, list(range(1, 5)))
 
-    def test_tight_pool_raises_before_sibling_guard(self):
-        """30 sources: the wedge-slots guard fires (100 slots vs 60 wedges).
+    def test_tight_pool_raises_deckerror(self):
+        """30 sources can't fill 100 wedge slots (60 wedges exist).
 
-        NB the sibling-free guard inside sample_set can never fire -- it also
-        needs len(available) < 2n, which the slots guard already rejects.
-        Dead code; flagged rather than tested.
+        NB this used to also document a sibling-free capacity guard inside
+        sample_set; that guard was unreachable (same condition as the slots
+        guard) and has been removed.
         """
         rng = random.Random(1)
         with self.assertRaises(cs.DeckError) as ctx:

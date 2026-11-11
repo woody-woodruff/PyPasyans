@@ -155,11 +155,45 @@ def half_triangle(card_id: int):
 
 
 def solve_rotation(p_src, p_dst):
-    """Affine rotation+translation mapping p_src -> p_dst.
+    """Solve the affine map that carries triangle *p_src* onto triangle *p_dst*.
 
-    Returns (inverse_coeffs, angle_deg, is_pure_90_step_rotation).
-    NB det == +1 is NOT sufficient: any bijection between congruent triangles is
-    affine with |det| == 1 and the orientation-preserving ones include shears.
+    The compositor places each wedge by mapping a source triangle (one half of
+    a source image, ``half_triangle(card_id)``) onto a destination slot
+    triangle (``WEDGE[slot]``).  Three point correspondences determine the
+    affine map uniquely:
+
+        q = M p,   M = [[a, b, tx],
+                        [c, d, ty]]
+
+    M is solved as a 6x6 linear system (two equations per correspondence) and
+    then decomposed.  PIL's ``Image.transform`` consumes the *inverse* map --
+    it samples destination -> source -- which is why the inverse is returned
+    rather than M itself.
+
+    Args:
+        p_src: Sequence of three ``(x, y)`` source points.
+        p_dst: Sequence of three ``(x, y)`` destination points.
+
+    Returns:
+        tuple: ``(inverse_coeffs, angle_deg, is_pure_90)`` where:
+
+        * ``inverse_coeffs`` -- 6-tuple ``(a, b, c, d, tx, ty)`` of the
+          inverse affine map, ready for
+          ``Image.transform(size, Image.AFFINE, coeffs)``.
+        * ``angle_deg`` -- rotation component of the forward map in
+          ``[0, 360)``, from ``atan2(lin[1, 0], lin[0, 0])``.
+        * ``is_pure_90`` -- True only when the map is a *pure* rotation by a
+          multiple of 90 degrees: no shear, no reflection, no stretch.
+
+    NB ``det == +1`` is NOT sufficient to prove a pure rotation: any bijection
+    between congruent triangles is affine with ``|det| == 1``, and the
+    orientation-preserving ones include shears.  ``is_pure_90`` therefore
+    checks the full rotation signature (``a == d``, ``b == -c``, ``det == 1``)
+    *and* that the angle lands on a 90-degree step.
+
+    Raises:
+        numpy.linalg.LinAlgError: if the source points are collinear -- the
+          6x6 system is singular and no affine map exists.
     """
     A = np.zeros((6, 6)); b = np.zeros(6)
     for i, (p, q) in enumerate(zip(p_src, p_dst)):
@@ -211,19 +245,9 @@ def sample_set(rng: random.Random, available: List[int], n: int = DECK_SIZE,
         raise DeckError(f'{need} wedge slots but only {len(universe)} wedges exist '
                         f'({len(available)} images x 2 sides)')
 
-    if not allow_siblings:
-        # Capacity bound for the sibling-free discipline.  Each card needs 4
-        # DISTINCT images, and each image can contribute at most 2 wedges (its
-        # left and right half) because every wedge is used once.  So 4*n slots
-        # need at least 2*n distinct images.  State it up front: without this
-        # the repair loop just spins and blames the seed, which is misleading --
-        # the arithmetic is impossible, not unlucky.
-        min_images = 2 * n
-        if len(available) < min_images:
-            raise DeckError(
-                f'a sibling-free set of {n} cards needs >= {min_images} distinct images, '
-                f'have {len(available)}. Either add images, render fewer cards, or pass '
-                f'allow_siblings=True.')
+    # NB no separate sibling-free capacity guard here: it would fire exactly
+    # when len(available) < 2n, which the wedge-slots guard above already
+    # rejects (4n slots vs 2*len(available) wedges).  It was unreachable.
 
     wedges = rng.sample(universe, need) if need != len(universe) else list(universe)
     rng.shuffle(wedges)
