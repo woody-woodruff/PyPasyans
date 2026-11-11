@@ -220,9 +220,7 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 		if edge_range is not None:
 			_require_int(edge_range, "Edge range", lo=1, hi=1000)
 			if cfg.get("no_duplicates") and int(edge_range) < 4:
-				raise ConfigError(
-					"--no-duplicates needs --edge-range >= 4 (32 distinct edges)."
-				)
+				raise ConfigError("--no-duplicates needs --edge-range >= 4 (32 distinct edges).")
 			argv += ["--edge-range", str(edge_range)]
 
 	if cfg.get("no_duplicates"):
@@ -238,31 +236,20 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 	# --- directories (validated) -----------------------------------------
 	sources = cfg.get("sources")
 	if sources:
-		src = (
-			(cwd / sources)
-			if not pathlib.Path(sources).is_absolute()
-			else pathlib.Path(sources)
-		)
+		src = (cwd / sources) if not pathlib.Path(sources).is_absolute() else pathlib.Path(sources)
 		if not src.exists():
 			raise ConfigError(f"Sources directory does not exist: {src}")
 		if not looks_like_sources_dir(src):
-			raise ConfigError(
-				f"{src} has no RGTCards*.csv sheet; it is not a recognised source-images directory."
-			)
+			raise ConfigError(f"{src} has no RGTCards*.csv sheet; it is not a recognised source-images directory.")
 		argv += ["--sources", str(src)]
 
 	wdir = cfg.get("wdir")
 	if wdir:
-		wd = (
-			(cwd / wdir) if not pathlib.Path(wdir).is_absolute() else pathlib.Path(wdir)
-		)
+		wd = (cwd / wdir) if not pathlib.Path(wdir).is_absolute() else pathlib.Path(wdir)
 		if not wd.is_dir():
 			raise ConfigError(f"--wdir is not a directory: {wd}")
 		if not looks_like_wdir(wd) and not (random_cards or sources):
-			raise ConfigError(
-				f"{wd} has no RGTCards/RGTList.csv. Pick a valid wdir, or enable "
-				"--random-cards/--sources to build the deck without it."
-			)
+			raise ConfigError(f"{wd} has no RGTCards/RGTList.csv. Pick a valid wdir, or enable --random-cards/--sources to build the deck without it.")
 		argv += ["--wdir", str(wd)]
 
 	# --- run mode --------------------------------------------------------
@@ -280,9 +267,7 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 		dump = cfg.get("dump_cards")
 		if not dump:
 			raise ConfigError("Dump-cards mode needs an output directory.")
-		out = (
-			(cwd / dump) if not pathlib.Path(dump).is_absolute() else pathlib.Path(dump)
-		)
+		out = (cwd / dump) if not pathlib.Path(dump).is_absolute() else pathlib.Path(dump)
 		if out.exists() and not out.is_dir():
 			raise ConfigError(f"Dump target exists but is not a directory: {out}")
 		argv += ["--dump-cards", str(out)]
@@ -385,9 +370,7 @@ class WizardApp(tk.Tk):
 		var = _Choice(
 			self,
 			[str(p) for p in presets] + [_OTHER],
-			prompt=lambda: simpledialog.askstring(
-				label, f"{label} (integer):", parent=self
-			),
+			prompt=lambda: simpledialog.askstring(label, f"{label} (integer):", parent=self),
 			validate=lambda raw: str(_require_int_return(raw, label, lo, hi)),
 		)
 		return var
@@ -397,9 +380,7 @@ class WizardApp(tk.Tk):
 		var = _Choice(
 			self,
 			presets,
-			prompt=lambda: filedialog.askdirectory(
-				title=f"Choose {kind} directory", parent=self, initialdir=str(self.cwd)
-			),
+			prompt=lambda: filedialog.askdirectory(title=f"Choose {kind} directory", parent=self, initialdir=str(self.cwd)),
 			validate=lambda raw: raw,
 		)
 		if options:
@@ -442,9 +423,7 @@ class WizardApp(tk.Tk):
 		self._combo_row(frm, 2, "Split axis", self.var_split, SPLIT_AXES)
 		self._combo_row(frm, 3, "Edge range", self.var_edge)
 		ttk.Label(frm, text="Seed").grid(row=4, column=0, sticky="e", padx=6, pady=2)
-		ttk.Entry(frm, textvariable=self.var_seed, width=12).grid(
-			row=4, column=1, sticky="w", pady=2
-		)
+		ttk.Entry(frm, textvariable=self.var_seed, width=12).grid(row=4, column=1, sticky="w", pady=2)
 		ttk.Checkbutton(
 			frm,
 			text="Random cards",
@@ -465,15 +444,9 @@ class WizardApp(tk.Tk):
 		).grid(row=7, column=1, sticky="w")
 		self._combo_row(frm, 8, "Grid rows", self.var_rows)
 		self._combo_row(frm, 9, "Grid cols", self.var_cols)
-		ttk.Label(frm, text="Void cells").grid(
-			row=10, column=0, sticky="e", padx=6, pady=2
-		)
-		ttk.Entry(frm, textvariable=self.var_void, width=24).grid(
-			row=10, column=1, sticky="w", pady=2
-		)
-		ttk.Checkbutton(frm, text="Show debug text", variable=self.var_debug).grid(
-			row=11, column=1, sticky="w"
-		)
+		ttk.Label(frm, text="Void cells").grid(row=10, column=0, sticky="e", padx=6, pady=2)
+		ttk.Entry(frm, textvariable=self.var_void, width=24).grid(row=10, column=1, sticky="w", pady=2)
+		ttk.Checkbutton(frm, text="Show debug text", variable=self.var_debug).grid(row=11, column=1, sticky="w")
 		row += 1
 
 		# Preview + actions
@@ -500,9 +473,7 @@ class WizardApp(tk.Tk):
 	def _combo_row(self, parent, r, label, var, presets=None):
 		ttk.Label(parent, text=label).grid(row=r, column=0, sticky="e", padx=6, pady=2)
 		values = presets if presets is not None else (list(var.presets))
-		box = ttk.Combobox(
-			parent, textvariable=var, state="readonly", values=values, width=12
-		)
+		box = ttk.Combobox(parent, textvariable=var, state="readonly", values=values, width=12)
 		box.grid(row=r, column=1, sticky="w", pady=2)
 		if presets is None:  # numeric _Choice with Other… handling
 			box.bind(

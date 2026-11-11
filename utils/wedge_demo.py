@@ -40,9 +40,7 @@ def make_sources(nums=range(1, 5)):
 				[(cx, N // 4), (cx - N // 12, N // 2), (cx + N // 12, N // 2)],
 				fill=(20, 20, 25, 255),
 			)
-			d.rectangle(
-				[cx - N // 40, N // 2, cx + N // 40, 3 * N // 4], fill=(20, 20, 25, 255)
-			)
+			d.rectangle([cx - N // 40, N // 2, cx + N // 40, 3 * N // 4], fill=(20, 20, 25, 255))
 		d.text((N // 4 - 10, 20), f"L{n}", fill=(0, 0, 0, 255))
 		d.text((3 * N // 4 - 10, 20), f"R{n}", fill=(0, 0, 0, 255))
 		im.save(p)
@@ -93,11 +91,7 @@ def solve_affine(p_src, p_dst):
 	inv = np.linalg.inv(fwd)
 	det = float(np.linalg.det(lin))
 	ang = float(np.degrees(np.arctan2(lin[1, 0], lin[0, 0]))) % 360
-	pure = (
-		abs(lin[0, 0] - lin[1, 1]) < 1e-6
-		and abs(lin[0, 1] + lin[1, 0]) < 1e-6
-		and abs(det - 1.0) < 1e-6
-	)
+	pure = abs(lin[0, 0] - lin[1, 1]) < 1e-6 and abs(lin[0, 1] + lin[1, 0]) < 1e-6 and abs(det - 1.0) < 1e-6
 	return tuple(inv[:2, :].ravel()), det, ang, pure
 
 
@@ -113,9 +107,7 @@ def resolve_source(n):
 		if hits:
 			if len(hits) > 1:
 				others = ", ".join(h.name for h in hits[1:])
-				print(
-					f"  ! source {n}: {len(hits)} matches, using {hits[0].name} (also: {others})"
-				)
+				print(f"  ! source {n}: {len(hits)} matches, using {hits[0].name} (also: {others})")
 			return hits[0]
 	raise SystemExit(f"no source file found for number {n} in {SRC_DIR}")
 
@@ -140,10 +132,7 @@ def compose(card_ids):
 				best = (coeffs, det, ang, pts)
 				break
 		if best is None:
-			raise SystemExit(
-				f"slot {slot!r} / id {cid:+d}: no pure 90-deg-step rotation maps this "
-				f"half onto the wedge -- that pairing needs a mirror, see spec 9.2"
-			)
+			raise SystemExit(f"slot {slot!r} / id {cid:+d}: no pure 90-deg-step rotation maps this half onto the wedge -- that pairing needs a mirror, see spec 9.2")
 		coeffs, det, ang, pts = best
 		placed = src.transform((S, S), Image.AFFINE, coeffs, resample=Image.BICUBIC)
 		mask = Image.new("L", (S, S), 0)
@@ -193,13 +182,8 @@ if __name__ == "__main__":
 
 	print("card ids", ids, "-> slots", SLOT_ORDER)
 	for slot, cid, ang, det, _ in report:
-		print(
-			f"  {slot:<7} id {cid:+3d}  src {abs(cid)}  {'LEFT ' if cid < 0 else 'RIGHT'} half "
-			f"rotated {ang:>6} deg  (det {det:.3f})"
-		)
-	print(
-		f"coverage: {total}/{full} pixels labelled -> {'EXACT TILING' if total == full else 'GAPS/OVERLAP'}"
-	)
+		print(f"  {slot:<7} id {cid:+3d}  src {abs(cid)}  {'LEFT ' if cid < 0 else 'RIGHT'} half rotated {ang:>6} deg  (det {det:.3f})")
+	print(f"coverage: {total}/{full} pixels labelled -> {'EXACT TILING' if total == full else 'GAPS/OVERLAP'}")
 
 	# contact sheet: the card and the 3 rotations that reveal the other views
 	views = [card] + [card.rotate(-90 * i, expand=False) for i in (1, 2, 3)]

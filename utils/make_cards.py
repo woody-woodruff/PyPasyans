@@ -54,15 +54,11 @@ def load_cardlist(path: pathlib.Path) -> list[list[int]]:
 			continue
 		parts = [p.strip() for p in line.split(",") if p.strip() != ""]
 		if len(parts) != 4:
-			raise ValueError(
-				f"{path.name}:{line_no}: expected 4 fields, got {len(parts)}: {line!r}"
-			)
+			raise ValueError(f"{path.name}:{line_no}: expected 4 fields, got {len(parts)}: {line!r}")
 		try:
 			plan.append([int(p) for p in parts])
 		except ValueError as exc:
-			raise ValueError(
-				f"{path.name}:{line_no}: non-integer field: {exc}"
-			) from exc
+			raise ValueError(f"{path.name}:{line_no}: non-integer field: {exc}") from exc
 	return plan
 
 
@@ -86,9 +82,7 @@ def main(argv: list[str] | None = None) -> int:
 		type=pathlib.Path,
 		help="output dir for RGCard-<i>.tiff",
 	)
-	ap.add_argument(
-		"--no-label", action="store_true", help="skip the source-number label bar"
-	)
+	ap.add_argument("--no-label", action="store_true", help="skip the source-number label bar")
 	args = ap.parse_args(argv)
 
 	plan = load_cardlist(args.cardlist)

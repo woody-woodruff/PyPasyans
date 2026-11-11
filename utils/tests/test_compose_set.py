@@ -92,9 +92,7 @@ class TestSolveRotation(unittest.TestCase):
 		tri = cs.half_triangle(-7)
 		dst = [rot90(p) for p in tri]
 		_, angle, ok90 = cs.solve_rotation(tri, dst)
-		self.assertIn(
-			angle % 360, (90, 270)
-		)  # direction convention: either sign solves it
+		self.assertIn(angle % 360, (90, 270))  # direction convention: either sign solves it
 		self.assertTrue(ok90)
 
 
@@ -167,12 +165,7 @@ class TestValidatePlanFailures(unittest.TestCase):
 
 	def test_out_of_range_only_checked_when_strict(self):
 		plan = [[cs.ID_LIMIT + 1, -2, 3, -4]]
-		self.assertTrue(
-			any(
-				f"ids outside 1..{cs.ID_LIMIT}" in p
-				for p in cs.validate_plan(plan, strict=True)
-			)
-		)
+		self.assertTrue(any(f"ids outside 1..{cs.ID_LIMIT}" in p for p in cs.validate_plan(plan, strict=True)))
 		self.assertEqual(cs.validate_plan(plan, strict=False), [])
 
 

@@ -218,11 +218,7 @@ def solve_rotation(p_src, p_dst):
 	inv = np.linalg.inv(fwd)
 	det = float(np.linalg.det(lin))
 	ang = float(np.degrees(np.arctan2(lin[1, 0], lin[0, 0]))) % 360
-	pure = (
-		abs(lin[0, 0] - lin[1, 1]) < 1e-6
-		and abs(lin[0, 1] + lin[1, 0]) < 1e-6
-		and abs(det - 1.0) < 1e-6
-	)
+	pure = abs(lin[0, 0] - lin[1, 1]) < 1e-6 and abs(lin[0, 1] + lin[1, 0]) < 1e-6 and abs(det - 1.0) < 1e-6
 	ok90 = pure and abs(ang - round(ang / 90) * 90) < 1e-6
 	return tuple(inv[:2, :].ravel()), ang, ok90
 
@@ -263,9 +259,7 @@ def sample_set(
 	need = n * 4
 	universe = wedge_universe(available)
 	if need > len(universe):
-		raise DeckError(
-			f"{need} wedge slots but only {len(universe)} wedges exist ({len(available)} images x 2 sides)"
-		)
+		raise DeckError(f"{need} wedge slots but only {len(universe)} wedges exist ({len(available)} images x 2 sides)")
 
 	# NB no separate sibling-free capacity guard here: it would fire exactly
 	# when len(available) < 2n, which the wedge-slots guard above already
@@ -329,9 +323,7 @@ def validate_plan(plan: list[list[int]], strict: bool = True) -> list[str]:
 	if strict:
 		# NB collect the offending ID, not the card index -- collecting `i` here
 		# makes the message point at a card instead of at the bad id.
-		bad = sorted(
-			{abs(n) for ids in plan for n in ids if not 1 <= abs(n) <= ID_LIMIT}
-		)
+		bad = sorted({abs(n) for ids in plan for n in ids if not 1 <= abs(n) <= ID_LIMIT})
 		if bad:
 			problems.append(f"ids outside 1..{ID_LIMIT}: {bad}")
 
@@ -351,9 +343,7 @@ def compose_card(ids: list[int], pool: dict[int, Source]) -> Image.Image:
 			if ok:
 				break
 		else:
-			raise RuntimeError(
-				f"slot {slot} id {cid}: no pure 90-deg rotation maps half->wedge"
-			)
+			raise RuntimeError(f"slot {slot} id {cid}: no pure 90-deg rotation maps half->wedge")
 		placed = src.transform((S, S), Image.AFFINE, coeffs, resample=Image.BICUBIC)
 		canvas.paste(placed, (0, 0), place_mask(slot))
 	return canvas.resize((CARD_PX, CARD_PX), Image.LANCZOS)
@@ -428,11 +418,7 @@ def main() -> None:
 	ap.add_argument("--gap", default=10, type=int, help="contact-sheet gap in px")
 	args = ap.parse_args()
 
-	seed = (
-		args.seed
-		if args.seed is not None
-		else random.SystemRandom().randrange(1, 2**31)
-	)
+	seed = args.seed if args.seed is not None else random.SystemRandom().randrange(1, 2**31)
 	rng = random.Random(seed)
 
 	# DeckError is a library error; the CLI is the only place it becomes an exit.
@@ -441,9 +427,7 @@ def main() -> None:
 	except DeckError as exc:
 		raise SystemExit(f"[ERROR] {exc}") from exc
 	if len(pool) < 4:
-		raise SystemExit(
-			f"need at least 4 numbered sources, found {len(pool)} in {args.sources}"
-		)
+		raise SystemExit(f"need at least 4 numbered sources, found {len(pool)} in {args.sources}")
 	print(f"pool: {len(pool)} numbered sources from {args.sources}")
 
 	try:
@@ -458,12 +442,8 @@ def main() -> None:
 	if problems:
 		for p in problems:
 			print(f"  ! {p}")
-		raise SystemExit(
-			f"plan failed validation with {len(problems)} problem(s); nothing rendered"
-		)
-	print(
-		"plan validated: every wedge used once, no card holds both halves of one image"
-	)
+		raise SystemExit(f"plan failed validation with {len(problems)} problem(s); nothing rendered")
+	print("plan validated: every wedge used once, no card holds both halves of one image")
 
 	args.out.mkdir(parents=True, exist_ok=True)
 	cards = []
@@ -495,10 +475,7 @@ def main() -> None:
 			img_use[abs(cid)] = img_use.get(abs(cid), 0) + 1
 	repeats = {k: v for k, v in wedge_use.items() if v > 1}
 	siblings = [i for i, ids in enumerate(plan) if len({abs(w) for w in ids}) != 4]
-	print(
-		f"\nverification: {len(wedge_use)} distinct wedges used, "
-		f"{len(repeats)} repeated, {len(siblings)} cards holding both halves of one image"
-	)
+	print(f"\nverification: {len(wedge_use)} distinct wedges used, {len(repeats)} repeated, {len(siblings)} cards holding both halves of one image")
 	manifest = {
 		"seed": seed,
 		"sources_dir": str(args.sources),
@@ -516,14 +493,8 @@ def main() -> None:
 	}
 	(args.out / "set.json").write_text(json.dumps(manifest, indent=2))
 
-	print(
-		f"\nwrote {len(cards)} cards + sheet.png + set.json to {args.out}  (seed={seed})"
-	)
-	print(
-		f"images used: {manifest['images_used']} of {len(pool)} "
-		f"(max {manifest['max_image_usage']} appearances each) "
-		f"across {manifest['slots_total']} wedge slots"
-	)
+	print(f"\nwrote {len(cards)} cards + sheet.png + set.json to {args.out}  (seed={seed})")
+	print(f"images used: {manifest['images_used']} of {len(pool)} (max {manifest['max_image_usage']} appearances each) across {manifest['slots_total']} wedge slots")
 
 
 if __name__ == "__main__":

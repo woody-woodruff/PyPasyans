@@ -78,9 +78,7 @@ class TestWedgeCompositor(unittest.TestCase):
 		self.assertEqual(len(set(ids)), len(ids), "every wedge used exactly once")
 		for card in self.comp.plan:
 			srcs = [abs(i) for i in card]
-			self.assertEqual(
-				len(set(srcs)), 4, f"card carries two halves of one source: {card}"
-			)
+			self.assertEqual(len(set(srcs)), 4, f"card carries two halves of one source: {card}")
 
 	def test_validate_plan_clean(self):
 		self.assertEqual(cs.validate_plan(self.comp.plan), [])
@@ -116,11 +114,7 @@ class TestMatchRotationTables(unittest.TestCase):
 		src = (ROOT / "pasyans-4.py").read_text()
 		tables = {}
 		for node in ast.walk(ast.parse(src)):
-			if (
-				isinstance(node, ast.Assign)
-				and len(node.targets) == 1
-				and getattr(node.targets[0], "id", "") in self.FACING
-			):
+			if isinstance(node, ast.Assign) and len(node.targets) == 1 and getattr(node.targets[0], "id", "") in self.FACING:
 				tables[node.targets[0].id] = ast.literal_eval(node.value)
 		self.assertEqual(set(tables), set(self.FACING), "all four tables found")
 		for name, table in tables.items():
@@ -154,11 +148,7 @@ class TestScanColumnOrder(unittest.TestCase):
 		src = (ROOT / "pasyans-4.py").read_text()
 		tables = {}
 		for node in ast.walk(ast.parse(src)):
-			if (
-				isinstance(node, ast.Assign)
-				and len(node.targets) == 1
-				and getattr(node.targets[0], "id", "") in TestMatchRotationTables.FACING
-			):
+			if isinstance(node, ast.Assign) and len(node.targets) == 1 and getattr(node.targets[0], "id", "") in TestMatchRotationTables.FACING:
 				tables[node.targets[0].id] = ast.literal_eval(node.value)
 		deal = json.loads(HAND_SESSION.read_text())
 		# Raw scan order — the engine's native CCW convention, no reordering.
@@ -174,12 +164,7 @@ class TestScanColumnOrder(unittest.TestCase):
 				n = g.get((x + dx, y + dy))
 				if n is None:
 					continue
-				pairs = [
-					(i, j)
-					for i in range(4)
-					for j in range(4)
-					if cl[c["card"]][i] + cl[n["card"]][j] == 0
-				]
+				pairs = [(i, j) for i in range(4) for j in range(4) if cl[c["card"]][i] + cl[n["card"]][j] == 0]
 				if not pairs:
 					continue
 				i, j = pairs[0]
@@ -191,9 +176,7 @@ class TestScanColumnOrder(unittest.TestCase):
 				self.assertEqual(
 					have,
 					need,
-					f"{t} pair ({x},{y})/({x + dx},{y + dy}) columns "
-					f"({i},{j}): stored {have}, tables require {need} "
-					f"- scan-column remap or mp-tables drifted",
+					f"{t} pair ({x},{y})/({x + dx},{y + dy}) columns ({i},{j}): stored {have}, tables require {need} - scan-column remap or mp-tables drifted",
 				)
 				checked += 1
 		self.assertEqual(checked, 6, "expected 6 matchable adjacencies")

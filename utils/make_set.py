@@ -71,9 +71,7 @@ def side_of(c: int) -> str:
 # --------------------------------------------------------------------------
 # set sampling
 # --------------------------------------------------------------------------
-def sample_card_ids(
-	rng: random.Random, n: int, available: list[int], no_siblings: bool = True
-) -> list[int]:
+def sample_card_ids(rng: random.Random, n: int, available: list[int], no_siblings: bool = True) -> list[int]:
 	"""Draw n signed card ids from the source numbers that actually exist.
 
 	The id space is built from ``available`` (the numbers present on disk), NOT
@@ -95,16 +93,12 @@ def sample_card_ids(
 		return rng.sample(ids, n)
 
 	if n > len(available):
-		raise ValueError(
-			f"sibling-free set of {n} needs {n} distinct sources, only {len(available)} available"
-		)
+		raise ValueError(f"sibling-free set of {n} needs {n} distinct sources, only {len(available)} available")
 	# pick n distinct source numbers, then a side for each
 	return [rng.choice([-num, num]) for num in rng.sample(sorted(available), n)]
 
 
-def sample_edges(
-	rng: random.Random, edge_range: int, allow_duplicates: bool = False
-) -> list[int]:
+def sample_edges(rng: random.Random, edge_range: int, allow_duplicates: bool = False) -> list[int]:
 	"""4 edge values, drawn from [-N,-1] U [1,N].
 
 	Mirrors CardDataGenerator's rule set.  Edge values are a SEPARATE numbering
@@ -195,9 +189,7 @@ def build_set(
 				side=side_of(cid),
 				source=str(src_path),
 				stem=card_id_to_stem(cid),
-				edges=dict(
-					zip(EDGE_ORDER, sample_edges(rng, edge_range, allow_duplicates))
-				),
+				edges=dict(zip(EDGE_ORDER, sample_edges(rng, edge_range, allow_duplicates))),
 			)
 		)
 	return slots
@@ -227,9 +219,7 @@ def load_source_pool(source_dir: pathlib.Path) -> dict[int, Image.Image]:
 			print(f"  ! skipping {path.name}: number {n} outside 1..{ID_LIMIT}")
 			continue
 		if n in pool:
-			print(
-				f"  ! duplicate source number {n}: keeping {pool[n].path.name}, ignoring {path.name}"
-			)
+			print(f"  ! duplicate source number {n}: keeping {pool[n].path.name}, ignoring {path.name}")
 			continue
 		pool[n] = Source(number=n, path=path, img=Image.open(path))
 	return pool
@@ -253,8 +243,7 @@ def write_set(
 		"deck_size": DECK_SIZE,
 		"edge_range": edge_range,
 		"id_limit": ID_LIMIT,
-		"note": "board_index is the engine key; card_id is art-only. "
-		"Edge values are a separate signed system from card ids.",
+		"note": "board_index is the engine key; card_id is art-only. Edge values are a separate signed system from card ids.",
 		"slots": [asdict(s) for s in slots],
 	}
 	(out_dir / "set.json").write_text(json.dumps(manifest, indent=2))
@@ -296,19 +285,12 @@ def main() -> None:
 	)
 	args = p.parse_args()
 
-	seed = (
-		args.seed
-		if args.seed is not None
-		else random.SystemRandom().randrange(1, 2**31)
-	)
+	seed = args.seed if args.seed is not None else random.SystemRandom().randrange(1, 2**31)
 	rng = random.Random(seed)
 
 	sources = load_source_pool(args.sources)
 	if len(sources) < DECK_SIZE and not args.allow_siblings:
-		print(
-			f"  ! only {len(sources)} numbered sources; a sibling-free set of "
-			f"{DECK_SIZE} needs {DECK_SIZE}. Re-running with siblings allowed."
-		)
+		print(f"  ! only {len(sources)} numbered sources; a sibling-free set of {DECK_SIZE} needs {DECK_SIZE}. Re-running with siblings allowed.")
 		args.allow_siblings = True
 	if not sources:
 		raise SystemExit(f"no numbered sources found in {args.sources}")

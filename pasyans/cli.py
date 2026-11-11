@@ -49,8 +49,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 	)
 	p.add_argument(
 		"--self-test",
-		help="Check the geometry and deck-discipline invariants, print PASS/FAIL, "
-		"exit 0/1. Runs before any window, so it works from IDLE.",
+		help="Check the geometry and deck-discipline invariants, print PASS/FAIL, exit 0/1. Runs before any window, so it works from IDLE.",
 		action="store_true",
 		dest="self_test",
 	)
@@ -79,8 +78,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 	p.add_argument(
 		"--rows",
-		help="Number of grid rows on the board.  Independent of the deck size; "
-		"cards run out (cells > cards) or go unused (cards > cells).",
+		help="Number of grid rows on the board.  Independent of the deck size; cards run out (cells > cards) or go unused (cards > cells).",
 		default=5,
 		type=int,
 	)
@@ -101,8 +99,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 	)
 	p.add_argument(
 		"--debug",
-		help="Show the debug text panel at the bottom of the window (hidden "
-		"by default).  Card clicks log state lines to it, newest first.",
+		help="Show the debug text panel at the bottom of the window (hidden by default).  Card clicks log state lines to it, newest first.",
 		action="store_true",
 		dest="debug",
 	)
@@ -115,8 +112,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 	)
 	p.add_argument(
 		"--wdir",
-		help="Root directory containing the RGTCards asset folder "
-		"(default: the project directory this script lives in).",
+		help="Root directory containing the RGTCards asset folder (default: the project directory this script lives in).",
 		default=pathlib.Path(__file__).resolve().parent.parent,
 		type=pathlib.Path,
 	)
@@ -130,8 +126,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 	)
 	p.add_argument(
 		"--no-duplicates",
-		help="When --random-cards is set, ensure no edge value appears twice on "
-		"the same card.  Requires --edge-range >= 4.",
+		help="When --random-cards is set, ensure no edge value appears twice on the same card.  Requires --edge-range >= 4.",
 		action="store_true",
 		default=False,
 	)
@@ -168,8 +163,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 	)
 	p.add_argument(
 		"--split-axis",
-		help="Axis along which source images are split when compositing: "
-		"'h' (horizontal), 'v' (vertical), 'random' (per card).",
+		help="Axis along which source images are split when compositing: 'h' (horizontal), 'v' (vertical), 'random' (per card).",
 		default="random",
 		choices=["h", "v", "random"],
 		dest="split_axis",

@@ -60,9 +60,7 @@ def forward_coeffs(cid: int, slot: str):
 		coeffs, _ang, ok = cs.solve_rotation(base, pts)
 		if ok:
 			return coeffs
-	raise RuntimeError(
-		f"slot {slot} id {cid}: no pure 90-deg rotation maps half->wedge"
-	)
+	raise RuntimeError(f"slot {slot} id {cid}: no pure 90-deg rotation maps half->wedge")
 
 
 def invert_coeffs(coeffs):
@@ -78,9 +76,7 @@ def invert_coeffs(coeffs):
 def half_mask(cid: int) -> Image.Image:
 	"""Source-space mask for the half-triangle this cid occupies."""
 	m = Image.new("L", (S, S), 0)
-	ImageDraw.Draw(m).polygon(
-		[tuple(map(int, p)) for p in cs.half_triangle(cid)], fill=255
-	)
+	ImageDraw.Draw(m).polygon([tuple(map(int, p)) for p in cs.half_triangle(cid)], fill=255)
 	return m
 
 
@@ -94,9 +90,7 @@ def locate_halves(plan: list[list[int]]) -> dict[int, dict[int, tuple[int, str]]
 	return loc
 
 
-def reconstruct_source(
-	n: int, loc: dict[int, tuple[int, str]], cards: dict[int, Image.Image]
-) -> Image.Image:
+def reconstruct_source(n: int, loc: dict[int, tuple[int, str]], cards: dict[int, Image.Image]) -> Image.Image:
 	"""Stitch a source n's left/right halves back into its diamond (S x S)."""
 	canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 	for sign, (card_i, slot) in loc.items():
@@ -117,12 +111,8 @@ def load_cards(cards_dir: pathlib.Path) -> dict[int, Image.Image]:
 
 
 def main(argv: list[str] | None = None) -> int:
-	ap = argparse.ArgumentParser(
-		description="reconstruct source images from cards + CardList.csv"
-	)
-	ap.add_argument(
-		"--cards", required=True, type=pathlib.Path, help="directory of RGCard-<i>.tiff"
-	)
+	ap = argparse.ArgumentParser(description="reconstruct source images from cards + CardList.csv")
+	ap.add_argument("--cards", required=True, type=pathlib.Path, help="directory of RGCard-<i>.tiff")
 	ap.add_argument(
 		"--cardlist",
 		default=_HERE.parent / "RGTCards" / "CardList.csv",
@@ -145,8 +135,7 @@ def main(argv: list[str] | None = None) -> int:
 	missing = [n for n, halves in loc.items() if len(halves) < 2]
 	if missing:
 		print(
-			f"  [warn] {len(missing)} sources have only one half present in the deck: "
-			f"{sorted(missing)[:10]}{'...' if len(missing) > 10 else ''}",
+			f"  [warn] {len(missing)} sources have only one half present in the deck: {sorted(missing)[:10]}{'...' if len(missing) > 10 else ''}",
 			file=sys.stderr,
 		)
 

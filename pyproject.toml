@@ -34,9 +34,9 @@ dev = [
 
 [tool.ruff]
 target-version = "py312"
-# Standard Black-compatible width; with indent-style = tab, ruff measures
+# 176 cols -- roomy, DecWriter-style. With indent-style = tab, ruff measures
 # tabs at tab-size (default 8) when deciding where to wrap.
-line-length = 88
+line-length = 176
 
 [tool.ruff.format]
 # Standard ruff/Black defaults everywhere except the one thing we want: tabs.

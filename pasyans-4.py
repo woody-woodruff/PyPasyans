@@ -199,9 +199,7 @@ class ScrollableFrame(ttk.Frame):
 		scrollbar = ttk.Scrollbar(self, orient="vertical", command=canvas.yview)
 		scrollbar_h = ttk.Scrollbar(self, orient="horizontal", command=canvas.xview)
 		self.scrollable_frame = ttk.Frame(canvas)
-		self.scrollable_frame.bind(
-			"<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-		)
+		self.scrollable_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
 		canvas.create_window((0, 0), window=self.scrollable_frame, anchor="nw")
 		canvas.configure(yscrollcommand=scrollbar.set, xscrollcommand=scrollbar_h.set)
 		scrollbar_h.grid(sticky="ew")
@@ -333,12 +331,7 @@ def _find_defs_csv(src_dir: pathlib.Path) -> pathlib.Path | None:
 		# row naming 'Image Name' and 'ID' columns plus at least DECK_SIZE
 		# data rows.  Entries beyond the deck size are ignored; _load_card_defs
 		# remaps the wider column set into the engine layout.
-		if (
-			rows
-			and "Image Name" in rows[0]
-			and "ID" in rows[0]
-			and len(rows) - 1 >= DECK_SIZE
-		):
+		if rows and "Image Name" in rows[0] and "ID" in rows[0] and len(rows) - 1 >= DECK_SIZE:
 			print(f"[INFO] card definitions: {variant} (art sheet, remapped)")
 			return variant
 	return None
@@ -449,10 +442,7 @@ def _diag_self_test() -> int:
 		for slot in _cs.SLOTS:
 			base = _cs.half_triangle(sign)
 			wedge = list(_cs.WEDGE[slot])
-			if not any(
-				_cs.solve_rotation(base, [wedge[i] for i in perm])[2]
-				for perm in itertools.permutations(range(3))
-			):
+			if not any(_cs.solve_rotation(base, [wedge[i] for i in perm])[2] for perm in itertools.permutations(range(3))):
 				bad.append(f"{'LEFT' if sign < 0 else 'RIGHT'}/{slot}")
 	checks.append(
 		(
@@ -520,9 +510,7 @@ def _diag_self_test() -> int:
 			(
 				"board has matchable adjacencies",
 				potential > 0,
-				(
-					f"{potential} of {4 * g * (g - 1)} adjacencies completable by rotation"
-				),
+				(f"{potential} of {4 * g * (g - 1)} adjacencies completable by rotation"),
 			)
 		)
 		checks.append(
@@ -551,10 +539,7 @@ def _diag_self_test() -> int:
 	fails = [n for n, ok, _ in checks if not ok]
 	for name, ok, detail in checks:
 		print(f"  [{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-	print(
-		f"self-test: {len(checks) - len(fails)}/{len(checks)} passed"
-		+ (f" -- FAILED: {', '.join(fails)}" if fails else "")
-	)
+	print(f"self-test: {len(checks) - len(fails)}/{len(checks)} passed" + (f" -- FAILED: {', '.join(fails)}" if fails else ""))
 	return len(fails)
 
 
@@ -627,10 +612,7 @@ def _debug_dump(x: int, y: int) -> None:
 	else:
 		edges = list(map(int, card_list[card])) if card_list is not None else "?"
 		line = (
-			f"({x},{y}) card={card} edges={edges} "
-			f"rots={int(rots[x, y])} org={int(org_rots[x, y])} "
-			f"mat={int(mat_cnt[x, y])}/{int(mat_rots[x, y])} "
-			f"src={_img_src.get(card, '?')}"
+			f"({x},{y}) card={card} edges={edges} rots={int(rots[x, y])} org={int(org_rots[x, y])} mat={int(mat_cnt[x, y])}/{int(mat_rots[x, y])} src={_img_src.get(card, '?')}"
 		)
 		# Compositor cards carry the *source* image numbers in their corners
 		# (baked before the wedge split), which are a different ID space from
@@ -774,9 +756,7 @@ def set_bttn_clrs() -> None:
 
 				inner = card_size - (2 * mat_border)
 				imgobj = images[card].resize((inner, inner))
-				imgobj = imgobj.rotate(
-					abs(int(rots[x, y])) * 90
-				)  # int() guards int8 overflow
+				imgobj = imgobj.rotate(abs(int(rots[x, y])) * 90)  # int() guards int8 overflow
 
 				color = MATCH_COLORS.get(int(mat_cnt[x, y]), (200, 200, 200))
 				timg = Image.new("RGB", (card_size, card_size), color)
@@ -890,29 +870,18 @@ def find_matches() -> None:
 									# Match found: complementary edges (e.g., +5 and -5)
 									x1, y1 = x + 1, y
 									mat_cnt[x, y] += 1  # card 'a' participates in match
-									mat_cnt[x1, y1] += (
-										1  # card 'b' participates in match
-									)
+									mat_cnt[x1, y1] += 1  # card 'b' participates in match
 									a1 = abs(card_list[a, i])  # matched edge value
-									currs[x, y] = card_list[
-										a, i
-									]  # storing contributing value
-									currs[x1, y1] = card_list[
-										b, j
-									]  # storing contributing value
+									currs[x, y] = card_list[a, i]  # storing contributing value
+									currs[x1, y1] = card_list[b, j]  # storing contributing value
 									mat_rots[x, y] = mp00[i]  # rotation for left card
-									mat_rots[x1, y1] = mp10[
-										j
-									]  # rotation for right card
+									mat_rots[x1, y1] = mp10[j]  # rotation for right card
 									if not any(a2[0] == a1 for a2 in matches):
 										matches.append(
 											[
 												a1,  # edge value
-												1
-												if (card_list[a, i] < 0)
-												else 4,  # pos code: 1=neg-right, 4=pos-right
-												GRID_COLS * y
-												+ (x + 1),  # grid position (0-24)
+												1 if (card_list[a, i] < 0) else 4,  # pos code: 1=neg-right, 4=pos-right
+												GRID_COLS * y + (x + 1),  # grid position (0-24)
 											]
 										)
 
@@ -1039,11 +1008,7 @@ def click_card(x: int, y: int) -> None:
 				# compositor bakes upright to the same CCW convention and needs
 				# no correction.)  Direction here is CW (-90); flip to +90 if
 				# the art reads the wrong way round.
-				images[card] = (
-					Image.open(pre_built)
-					.resize((card_size, card_size), Image.LANCZOS)
-					.rotate(-90)
-				)
+				images[card] = Image.open(pre_built).resize((card_size, card_size), Image.LANCZOS).rotate(-90)
 				_img_src[card] = "prebuilt"
 			else:
 				# Generate via compositor (source pool or procedural fallback).
@@ -1177,16 +1142,8 @@ def load_session() -> None:
 		return
 	try:
 		data = json.loads(pathlib.Path(path).read_text())
-		if (
-			int(data["grid_rows"]) != GRID_ROWS
-			or int(data["grid_cols"]) != GRID_COLS
-			or int(data["deck_size"]) != DECK_SIZE
-		):
-			raise ValueError(
-				f"session is {data['grid_rows']}x{data['grid_cols']} / "
-				f"{data['deck_size']} cards, this build is "
-				f"{GRID_ROWS}x{GRID_COLS} / {DECK_SIZE}"
-			)
+		if int(data["grid_rows"]) != GRID_ROWS or int(data["grid_cols"]) != GRID_COLS or int(data["deck_size"]) != DECK_SIZE:
+			raise ValueError(f"session is {data['grid_rows']}x{data['grid_cols']} / {data['deck_size']} cards, this build is {GRID_ROWS}x{GRID_COLS} / {DECK_SIZE}")
 		board = data["board"]
 		new_list = np.array(data["card_list"], dtype=np.byte)
 	except (OSError, ValueError, KeyError) as exc:
@@ -1342,10 +1299,7 @@ def main() -> None:
 	# exist on disk.
 	if args.source_images is not None and not args.random_cards:
 		args.random_cards = True
-		print(
-			"[INFO] --source-images given: implying --random-cards, "
-			"edge values are generated in memory (RGTList.csv is not read)."
-		)
+		print("[INFO] --source-images given: implying --random-cards, edge values are generated in memory (RGTList.csv is not read).")
 
 	card_size = args.size  #: Width/height of a rendered card in pixels.
 	mat_border = args.border  #: Highlight-border thickness in pixels.
@@ -1363,9 +1317,7 @@ def main() -> None:
 	# use, prefer an engine-format definitions CSV found IN THAT DIRECTORY
 	# over the wdir copy (falls back to wdir when none is present).
 	if args.source_images is not None:
-		card_defs_csv = (
-			_find_defs_csv(pathlib.Path(args.source_images)) or card_defs_csv
-		)
+		card_defs_csv = _find_defs_csv(pathlib.Path(args.source_images)) or card_defs_csv
 
 	#: Edge-value matrix.  Shape ``(DECK_SIZE, 4)``, dtype ``np.byte``.
 	card_list = _load_or_generate_card_list()
@@ -1415,24 +1367,14 @@ def main() -> None:
 	if args.dry_run:
 		plan = getattr(compositor, "plan", None)
 		if plan is None:
-			print(
-				"dry run: no in-memory deck (--sources not given); faces come from "
-				"pre-built assets or procedural placeholders."
-			)
+			print("dry run: no in-memory deck (--sources not given); faces come from pre-built assets or procedural placeholders.")
 		else:
 			flat = [w for card in plan for w in card]
-			print(
-				f"dry run: {len(plan)} faces, {len(flat)} wedge slots, "
-				f"{len(set(flat))} distinct wedges   seed={args.seed}"
-			)
+			print(f"dry run: {len(plan)} faces, {len(flat)} wedge slots, {len(set(flat))} distinct wedges   seed={args.seed}")
 			print(f"  wedge-once   : {len(set(flat)) == len(flat)}")
-			print(
-				f"  sibling-free : {all(len({abs(w) for w in c}) == 4 for c in plan)}"
-			)
+			print(f"  sibling-free : {all(len({abs(w) for w in c}) == 4 for c in plan)}")
 			for i, ids in enumerate(plan):
-				print(
-					f"  face {i:2d}   T{ids[0]:+4d}  R{ids[1]:+4d}  B{ids[2]:+4d}  L{ids[3]:+4d}"
-				)
+				print(f"  face {i:2d}   T{ids[0]:+4d}  R{ids[1]:+4d}  B{ids[2]:+4d}  L{ids[3]:+4d}")
 		raise SystemExit(0)
 
 	if args.self_test:
@@ -1447,14 +1389,9 @@ def main() -> None:
 		pool = _cs.load_pool(args.source_images)  # rejections are warned on stderr
 		print(f"{args.source_images}: {len(pool)} sources accepted")
 		on_disk = len(list(args.source_images.glob("*.png")))
-		print(
-			f"{on_disk} png files on disk, {len(pool)} accepted, {on_disk - len(pool)} skipped or duplicate-numbered"
-		)
+		print(f"{on_disk} png files on disk, {len(pool)} accepted, {on_disk - len(pool)} skipped or duplicate-numbered")
 		if len(pool) < 2 * DECK_SIZE:
-			print(
-				f"NOTE: a sibling-free deck of {DECK_SIZE} cards needs "
-				f"{2 * DECK_SIZE} distinct images; have {len(pool)}."
-			)
+			print(f"NOTE: a sibling-free deck of {DECK_SIZE} cards needs {2 * DECK_SIZE} distinct images; have {len(pool)}.")
 		raise SystemExit(0)
 
 	if args.dump_cards:
@@ -1490,9 +1427,7 @@ def main() -> None:
 			sheet.paste(f, (gap + c * (w + gap), gap + r * (h + gap)))
 		sheet.save(out / "sheet.png")
 		compositor.generate_back().save(out / "back.png")
-		print(
-			f"wrote {len(faces)} faces + sheet.png + back.png to {out} in {_time.time() - t0:.1f}s"
-		)
+		print(f"wrote {len(faces)} faces + sheet.png + back.png to {out} in {_time.time() - t0:.1f}s")
 		raise SystemExit(0)
 
 	# ---------------------------------------------------------------------------
@@ -1503,24 +1438,15 @@ def main() -> None:
 	if args.dry_run:
 		plan = getattr(compositor, "plan", None)
 		if plan is None:
-			print(
-				"dry run: no in-memory deck (--sources not given); "
-				"faces come from pre-built assets / procedural placeholders."
-			)
+			print("dry run: no in-memory deck (--sources not given); faces come from pre-built assets / procedural placeholders.")
 		else:
 			flat = [w for card in plan for w in card]
-			print(
-				f"dry run: {len(plan)} faces, {len(flat)} wedge slots, {len(set(flat))} distinct wedges"
-			)
+			print(f"dry run: {len(plan)} faces, {len(flat)} wedge slots, {len(set(flat))} distinct wedges")
 			print(f"  wedge-once    : {len(set(flat)) == len(flat)}")
-			print(
-				f"  sibling-free  : {all(len({abs(w) for w in c}) == 4 for c in plan)}"
-			)
+			print(f"  sibling-free  : {all(len({abs(w) for w in c}) == 4 for c in plan)}")
 			print(f"  seed          : {args.seed}")
 			for i, ids in enumerate(plan):
-				print(
-					f"  face {i:2d}   T{ids[0]:+4d}  R{ids[1]:+4d}  B{ids[2]:+4d}  L{ids[3]:+4d}"
-				)
+				print(f"  face {i:2d}   T{ids[0]:+4d}  R{ids[1]:+4d}  B{ids[2]:+4d}  L{ids[3]:+4d}")
 
 	############################################################################################################################
 	# Tkinter window, theme, and layout
@@ -1549,9 +1475,7 @@ def main() -> None:
 		font=("Georgia", 14),
 	)
 	_style.configure("TFrame", background=CLR_BG)
-	_style.configure(
-		"TLabel", background=CLR_BG, foreground=CLR_TEXT, font=("Georgia", 14)
-	)
+	_style.configure("TLabel", background=CLR_BG, foreground=CLR_TEXT, font=("Georgia", 14))
 	_style.configure(
 		"Status.TLabel",
 		background=CLR_SURFACE,
@@ -1566,9 +1490,7 @@ def main() -> None:
 		font=("Georgia", 14, "bold"),
 		padding=(0, 4),
 	)
-	_style.configure(
-		"Seed.TLabel", background=CLR_BG, foreground=CLR_MUTED, font=("Courier", 9)
-	)
+	_style.configure("Seed.TLabel", background=CLR_BG, foreground=CLR_MUTED, font=("Courier", 9))
 
 	_style.configure(
 		"Gold.TButton",
@@ -1636,9 +1558,7 @@ def main() -> None:
 	).pack(side=tk.RIGHT, padx=8)
 
 	# Thin gold rule under the header
-	tk.Frame(root, bg=CLR_GOLD, height=1).pack(
-		fill=tk.X, side=tk.TOP, padx=0, pady=(4, 0)
-	)
+	tk.Frame(root, bg=CLR_GOLD, height=1).pack(fill=tk.X, side=tk.TOP, padx=0, pady=(4, 0))
 
 	# ---------------------------------------------------------------------------
 	# Scrollable card canvas
@@ -1659,9 +1579,7 @@ def main() -> None:
 	y_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
 	canvas.configure(xscrollcommand=x_scrollbar.set, yscrollcommand=y_scrollbar.set)
-	canvas.bind(
-		"<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-	)
+	canvas.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
 
 	# ``frm`` is the inner frame holding the card grid and controls.
 	# Embedded into the canvas via ``create_window`` at the bottom of this file.
@@ -1717,9 +1635,7 @@ def main() -> None:
 	).pack(side=tk.LEFT, padx=8, fill=tk.X, expand=1)
 
 	#: Indeterminate progress bar — shown while a card image is being generated.
-	_progress = ttk.Progressbar(
-		status_frm, mode="indeterminate", length=80, style="TProgressbar"
-	)
+	_progress = ttk.Progressbar(status_frm, mode="indeterminate", length=80, style="TProgressbar")
 	# Not packed by default; shown/hidden by _show_loading() / _hide_loading().
 
 	############################################################################################################################
@@ -1845,45 +1761,29 @@ def main() -> None:
 	# ---------------------------------------------------------------------------
 	# Separator between card grid and controls
 	# ---------------------------------------------------------------------------
-	ttk.Separator(frm, orient="horizontal").grid(
-		column=0, row=5, columnspan=GRID_COLS, sticky="ew", pady=(6, 4)
-	)
+	ttk.Separator(frm, orient="horizontal").grid(column=0, row=5, columnspan=GRID_COLS, sticky="ew", pady=(6, 4))
 
 	# ---------------------------------------------------------------------------
 	# Control button bar  (row 6)
 	# ---------------------------------------------------------------------------
 	_btn_row = 6
 
-	ttk.Button(frm, text="↺  Reset", command=reset_cards, style="Gold.TButton").grid(
-		column=0, row=_btn_row, padx=4, pady=4, sticky="ew"
-	)
+	ttk.Button(frm, text="↺  Reset", command=reset_cards, style="Gold.TButton").grid(column=0, row=_btn_row, padx=4, pady=4, sticky="ew")
 
-	ttk.Button(frm, text="⊡  Zero", command=zero_cards, style="Gold.TButton").grid(
-		column=1, row=_btn_row, padx=4, pady=4, sticky="ew"
-	)
+	ttk.Button(frm, text="⊡  Zero", command=zero_cards, style="Gold.TButton").grid(column=1, row=_btn_row, padx=4, pady=4, sticky="ew")
 
-	ttk.Button(frm, text="◈  Matches", command=match_cards, style="Gold.TButton").grid(
-		column=2, row=_btn_row, padx=4, pady=4, sticky="ew"
-	)
+	ttk.Button(frm, text="◈  Matches", command=match_cards, style="Gold.TButton").grid(column=2, row=_btn_row, padx=4, pady=4, sticky="ew")
 
 	# "Show Details" is only useful if card_defs were loaded.
-	_details_btn = ttk.Button(
-		frm, text="✦  Details", command=show_match_details, style="Gold.TButton"
-	)
+	_details_btn = ttk.Button(frm, text="✦  Details", command=show_match_details, style="Gold.TButton")
 	_details_btn.grid(column=3, row=_btn_row, padx=4, pady=4, sticky="ew")
 	if card_defs is None:
 		_details_btn.state(["disabled"])  # grey out when no definitions CSV found
 
-	ttk.Button(frm, text="✕  Quit", command=quit_clicked, style="Danger.TButton").grid(
-		column=4, row=_btn_row, padx=4, pady=4, sticky="ew"
-	)
+	ttk.Button(frm, text="✕  Quit", command=quit_clicked, style="Danger.TButton").grid(column=4, row=_btn_row, padx=4, pady=4, sticky="ew")
 
-	ttk.Button(frm, text="⬇  Save", command=save_session, style="Gold.TButton").grid(
-		column=5, row=_btn_row, padx=4, pady=4, sticky="ew"
-	)
-	ttk.Button(frm, text="⬆  Open", command=load_session, style="Gold.TButton").grid(
-		column=5, row=_btn_row + 1, padx=4, pady=4, sticky="ew"
-	)
+	ttk.Button(frm, text="⬇  Save", command=save_session, style="Gold.TButton").grid(column=5, row=_btn_row, padx=4, pady=4, sticky="ew")
+	ttk.Button(frm, text="⬆  Open", command=load_session, style="Gold.TButton").grid(column=5, row=_btn_row + 1, padx=4, pady=4, sticky="ew")
 
 	# ---------------------------------------------------------------------------
 	# Debug dump field (row _btn_row + 2): append-only card-state lines written

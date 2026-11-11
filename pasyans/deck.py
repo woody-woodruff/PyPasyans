@@ -321,11 +321,7 @@ class ImageCompositor:
 		Args:
 		    source_dir: Directory to scan.
 		"""
-		paths = sorted(
-			p
-			for p in source_dir.iterdir()
-			if p.suffix.lower() in self.SUPPORTED_SUFFIXES
-		)
+		paths = sorted(p for p in source_dir.iterdir() if p.suffix.lower() in self.SUPPORTED_SUFFIXES)
 		for path in paths:
 			try:
 				img = Image.open(path).convert("RGBA")
@@ -338,9 +334,7 @@ class ImageCompositor:
 			file=sys.stderr,
 		)
 
-	def _split_and_pad(
-		self, img: Image.Image, axis: str, keep_first: bool
-	) -> Image.Image:
+	def _split_and_pad(self, img: Image.Image, axis: str, keep_first: bool) -> Image.Image:
 		"""Split *img* along *axis* and pad the kept half back to original size.
 
 		The discarded half is replaced with full transparency so alpha
@@ -419,11 +413,7 @@ class ImageCompositor:
 		src_b = self.source_images[idx_b]
 
 		# Step 2 — split axis
-		axis = (
-			random.choice(["h", "v"])
-			if self.split_axis == "random"
-			else self.split_axis
-		)
+		axis = random.choice(["h", "v"]) if self.split_axis == "random" else self.split_axis
 
 		# Step 3 — split, keep complementary halves, rotate
 		# TODO: when the visual style is finalised, consider exposing
@@ -498,9 +488,7 @@ class WedgeCompositor:
 	adapts it to the engine's ``generate_face`` / ``generate_back`` interface.
 	"""
 
-	def __init__(
-		self, source_dir, card_size: int, seed=None, bg_colour=(15, 10, 30)
-	) -> None:
+	def __init__(self, source_dir, card_size: int, seed=None, bg_colour=(15, 10, 30)) -> None:
 		import compose_set as _cs
 
 		self._cs = _cs
@@ -546,9 +534,7 @@ class WedgeCompositor:
 			raise SystemExit(1)
 
 		self.source_images = [self.pool[n].path for n in sorted(self.pool)]
-		print(
-			f"Wedge deck built in memory: {len(self.plan)} faces from {len(self.pool)} sources, every wedge used once."
-		)
+		print(f"Wedge deck built in memory: {len(self.plan)} faces from {len(self.pool)} sources, every wedge used once.")
 
 	# -- engine interface ----------------------------------------------------
 	def card_ids(self, card_index: int) -> list[int] | None:
@@ -560,9 +546,7 @@ class WedgeCompositor:
 	def generate_face(self, card_index: int) -> Image.Image:
 		"""Compose face *card_index* on the fly (RGB, sized for the board)."""
 		if not self.plan:
-			return Image.new(
-				"RGB", (self.card_size, self.card_size), self.bg_colour[:3]
-			)
+			return Image.new("RGB", (self.card_size, self.card_size), self.bg_colour[:3])
 		ids = self.plan[card_index % len(self.plan)]
 		face = self._cs.compose_card(ids, self.pool).convert("RGB")
 		if face.size != (self.card_size, self.card_size):

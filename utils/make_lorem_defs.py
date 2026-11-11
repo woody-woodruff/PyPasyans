@@ -52,11 +52,7 @@ import sys
 
 import numpy as np
 
-SRC_DEFAULT = (
-	pathlib.Path(__file__).resolve().parent.parent
-	/ "LoremIpsoCards"
-	/ "RGTCards_Lorem.csv"
-)
+SRC_DEFAULT = pathlib.Path(__file__).resolve().parent.parent / "LoremIpsoCards" / "RGTCards_Lorem.csv"
 
 # source column indexes (0-based, per the header row)
 C_NAME, C_ID, C_MEANING = 0, 1, 4
@@ -82,9 +78,7 @@ def read_source(path: pathlib.Path) -> list[dict]:
 	expect = {"Image Name", "ID", "Image Meaning"}
 	got = set(header)
 	if not expect <= got:
-		raise SystemExit(
-			f"[ERROR] unexpected header in {path}: {header[:6]}... (missing {sorted(expect - got)})"
-		)
+		raise SystemExit(f"[ERROR] unexpected header in {path}: {header[:6]}... (missing {sorted(expect - got)})")
 
 	recs, problems = [], []
 	for line_no, r in enumerate(rows[1:], start=2):
@@ -125,9 +119,7 @@ def build_rows(recs: list[dict]) -> tuple[list[list[str]], list[int]]:
 			# the real Image Meaning carries through; only the per-position
 			# gradations are placeholders. Never fabricate an interpretation.
 			for i in missing:
-				pos[i] = rec["meaning"] or PLACEHOLDER.format(
-					pos=i + 1, name=rec["name"]
-				)
+				pos[i] = rec["meaning"] or PLACEHOLDER.format(pos=i + 1, name=rec["name"])
 		# col 5 = short title, col 6 = card name. Archetype is empty across the
 		# whole sheet, so Category is the only grouping available for col 6.
 		short = rec["duration"] or rec["category"] or "Middle"
@@ -168,16 +160,12 @@ def verify(out: pathlib.Path) -> list[str]:
 	for n in (1, 25):  # the range the engine uses
 		for pos in range(1, 7):
 			if not str(cd[n - 1, pos]).strip():
-				errs.append(
-					f"card {n} column {pos} is blank (engine would show nothing)"
-				)
+				errs.append(f"card {n} column {pos} is blank (engine would show nothing)")
 	return errs
 
 
 def main() -> None:
-	ap = argparse.ArgumentParser(
-		description="extract the Lorem sheet into the engine's RGTCards.csv format"
-	)
+	ap = argparse.ArgumentParser(description="extract the Lorem sheet into the engine's RGTCards.csv format")
 	ap.add_argument(
 		"--source",
 		default=SRC_DEFAULT,
@@ -198,17 +186,12 @@ def main() -> None:
 	args = ap.parse_args()
 
 	recs = read_source(args.source)
-	print(
-		f"source: {args.source} -> {len(recs)} records (IDs {min(r['id'] for r in recs)}..{max(r['id'] for r in recs)})"
-	)
+	print(f"source: {args.source} -> {len(recs)} records (IDs {min(r['id'] for r in recs)}..{max(r['id'] for r in recs)})")
 
 	rows, need = build_rows(recs)
 
 	if args.strict and need:
-		raise SystemExit(
-			f"[ERROR] --strict: {len(need)} row(s) lack all four position "
-			f"meanings: {need}\nWrite them in {args.source} and re-run."
-		)
+		raise SystemExit(f"[ERROR] --strict: {len(need)} row(s) lack all four position meanings: {need}\nWrite them in {args.source} and re-run.")
 
 	out = args.wdir / "RGTCards" / "RGTCards.csv"
 	write_target(rows, out)
@@ -225,9 +208,7 @@ def main() -> None:
 			f"      rows needing authored text: {need}"
 		)
 	if errs:
-		raise SystemExit(
-			f"[ERROR] output failed the engine-loader check ({len(errs)} problem(s))"
-		)
+		raise SystemExit(f"[ERROR] output failed the engine-loader check ({len(errs)} problem(s))")
 	print("engine-loader check: OK")
 	print(f"run it:  python3 pasyans-4.py --wdir {args.wdir}")
 
