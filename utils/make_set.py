@@ -259,9 +259,9 @@ def main() -> None:
 	)
 	p.add_argument(
 		"--out",
-		default=pathlib.Path("RGTCards"),
+		default=None,
 		type=pathlib.Path,
-		help="Output asset dir (the engine reads <wdir>/RGTCards).",
+		help="Output asset dir (the engine reads <wdir>/RGTCards). Default: <sources>/RGTCards.",
 	)
 	p.add_argument("--size", default=300, type=int, help="Card face size in px.")
 	p.add_argument(
@@ -284,6 +284,7 @@ def main() -> None:
 		help="Print the sampled set without writing any images.",
 	)
 	args = p.parse_args()
+	args.out = args.out or (args.sources / "RGTCards")  # assets live with the images
 
 	seed = args.seed if args.seed is not None else random.SystemRandom().randrange(1, 2**31)
 	rng = random.Random(seed)

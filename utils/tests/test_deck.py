@@ -141,6 +141,7 @@ class TestScanColumnOrder(unittest.TestCase):
 	as abs(rot)).
 	"""
 
+	@unittest.skipUnless(HAND_SESSION.exists(), "optional ground-truth fixture sessions/Deal-01-Hand.json not present")
 	def test_hand_session_matches_tables(self):
 		import ast
 		import json

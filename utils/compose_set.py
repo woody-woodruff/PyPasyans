@@ -85,6 +85,8 @@ def load_pool(src_dir: pathlib.Path) -> dict[int, Source]:
 		raise DeckError(f"source directory does not exist: {src_dir}")
 	for p in sorted(src_dir.glob("*.png")):
 		m = re.search(r"(\d+)", p.stem)
+		if p.suffix.lower() in (".json", ".csv") or p.name in ("cards", "RGTCards"):
+			continue  # co-located toolchain output, not a source image
 		if not m:
 			print(f"  ! {p.name}: no number in filename, skipped", file=sys.stderr)
 			continue
@@ -412,11 +414,12 @@ def main() -> None:
 		default=pathlib.Path(__file__).resolve().parent.parent / "LoremIpsoCards",
 		type=pathlib.Path,
 	)
-	ap.add_argument("--out", default=pathlib.Path("/tmp/set"), type=pathlib.Path)
+	ap.add_argument("--out", default=None, type=pathlib.Path, help="Output dir for set.json + cards/. Default: the --sources dir (assets live with the images).")
 	ap.add_argument("--seed", default=None, type=int)
 	ap.add_argument("--cards", default=DECK_SIZE, type=int)
 	ap.add_argument("--gap", default=10, type=int, help="contact-sheet gap in px")
 	args = ap.parse_args()
+	args.out = args.out or args.sources  # assets live with the images
 
 	seed = args.seed if args.seed is not None else random.SystemRandom().randrange(1, 2**31)
 	rng = random.Random(seed)

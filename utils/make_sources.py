@@ -121,11 +121,12 @@ def main(argv: list[str] | None = None) -> int:
 	)
 	ap.add_argument(
 		"--out",
-		default=pathlib.Path("/tmp/sources_recon"),
+		default=None,
 		type=pathlib.Path,
-		help="output dir for reconstructed sources",
+		help="output dir for reconstructed sources (default: the --cards dir; assets live with the images)",
 	)
 	args = ap.parse_args(argv)
+	args.out = args.out or args.cards  # assets live with the images
 
 	plan = load_cardlist(args.cardlist)
 	cards = load_cards(args.cards)

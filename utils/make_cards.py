@@ -78,12 +78,13 @@ def main(argv: list[str] | None = None) -> int:
 	)
 	ap.add_argument(
 		"--out",
-		default=pathlib.Path("/tmp/cards"),
+		default=None,
 		type=pathlib.Path,
-		help="output dir for RGCard-<i>.tiff",
+		help="output dir for RGCard-<i>.tiff (default: the --sources dir; assets live with the images)",
 	)
 	ap.add_argument("--no-label", action="store_true", help="skip the source-number label bar")
 	args = ap.parse_args(argv)
+	args.out = args.out or args.sources  # assets live with the images
 
 	plan = load_cardlist(args.cardlist)
 	print(f"[make_cards] plan: {len(plan)} cards from {args.cardlist}")

@@ -182,9 +182,9 @@ def main() -> None:
 	)
 	ap.add_argument(
 		"--wdir",
-		default=pathlib.Path("/tmp/pasyans_set"),
+		default=None,
 		type=pathlib.Path,
-		help="working dir to emit into; run with: python pasyans-3.py --wdir <wdir>",
+		help="working dir to emit into; default: the --sources dir (assets live with the images). Run with: python pasyans-4.py --wdir <wdir>",
 	)
 	ap.add_argument("--seed", default=None, type=int)
 	ap.add_argument("--edge-range", default=12, type=int, dest="edge_range")
@@ -203,6 +203,7 @@ def main() -> None:
 		help="rendered face size in px; engine resizes to --size",
 	)
 	args = ap.parse_args()
+	args.wdir = args.wdir or args.sources  # assets live with the images
 
 	seed = args.seed if args.seed is not None else random.SystemRandom().randrange(1, 2**31)
 	rng = random.Random(seed)
