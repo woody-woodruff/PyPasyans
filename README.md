@@ -33,6 +33,12 @@ pip install -e ".[dev]"   # numpy, Pillow (+ pyflakes, pytest, ruff)
 # Run the GUI from a directory of numbered source images:
 PYTHONPATH=utils python3 pasyans-4.py --sources LoremIpsoCards --seed 7
 
+# Run the GUI with the web bridge on (LAN friends can pair + watch/play):
+PYTHONPATH=utils python3 pasyans-4.py --sources LoremIpsoCards --seed 7 --port 8000
+#   Opens a pairing page at http://<host>:8000/. The interactive user is the
+#   operator: approve friends from the in-app "Friends" dialog, then open the
+#   session. Trusted-LAN only — bearer tokens travel in cleartext (no TLS).
+
 # Run the tests:
 python3 -m pytest utils/tests -q
 ```
@@ -40,7 +46,7 @@ python3 -m pytest utils/tests -q
 ## Project layout
 
 ```
-pasyans/            core package: deck model + CLI argument parsing
+pasyans/            core package: deck engine, BoardModel, CLI parsing, web bridge
 pasyans-4.py        main GUI engine
 pasyans-wizard.py   Tkinter launcher
 utils/              card-set generation / composition / export tools
