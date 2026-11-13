@@ -94,7 +94,7 @@ class TestWedgeCompositor(unittest.TestCase):
 
 
 class TestMatchRotationTables(unittest.TestCase):
-	"""Match-display rotation tables inside find_matches must match the
+	"""Match-display rotation tables used by find_matches must match the
 	engine's display convention: show_card_rot uses Image.rotate(r * 90), a
 	COUNTER-clockwise turn, and slots are numbered counter-clockwise to match
 	the scan sheet's native wedge order [T,L,B,R] (T=0, L=1, B=2, R=3), so
@@ -103,15 +103,17 @@ class TestMatchRotationTables(unittest.TestCase):
 	to face its partner: left card -> right (3), right card -> left (1),
 	top card -> down (2), bottom card -> up (0).
 
-	The tables are function-local, so they are read from the parsed source.
+	Since the Phase 0 model extraction these tables are module-level
+	``_MP00``/``_MP10``/``_MP01``/``_MP11`` in ``pasyans/model.py``; they are
+	read from that module's parsed source.
 	"""
 
-	FACING = {"mp00": 3, "mp10": 1, "mp01": 2, "mp11": 0}
+	FACING = {"_MP00": 3, "_MP10": 1, "_MP01": 2, "_MP11": 0}
 
 	def test_tables_face_partner(self):
 		import ast
 
-		src = (ROOT / "pasyans-4.py").read_text()
+		src = (ROOT / "pasyans" / "model.py").read_text()
 		tables = {}
 		for node in ast.walk(ast.parse(src)):
 			if isinstance(node, ast.Assign) and len(node.targets) == 1 and getattr(node.targets[0], "id", "") in self.FACING:
@@ -146,7 +148,7 @@ class TestScanColumnOrder(unittest.TestCase):
 		import ast
 		import json
 
-		src = (ROOT / "pasyans-4.py").read_text()
+		src = (ROOT / "pasyans" / "model.py").read_text()
 		tables = {}
 		for node in ast.walk(ast.parse(src)):
 			if isinstance(node, ast.Assign) and len(node.targets) == 1 and getattr(node.targets[0], "id", "") in TestMatchRotationTables.FACING:
@@ -170,9 +172,9 @@ class TestScanColumnOrder(unittest.TestCase):
 					continue
 				i, j = pairs[0]
 				if t == "H":
-					need = (tables["mp00"][i], tables["mp10"][j])
+					need = (tables["_MP00"][i], tables["_MP10"][j])
 				else:
-					need = (tables["mp01"][i], tables["mp11"][j])
+					need = (tables["_MP01"][i], tables["_MP11"][j])
 				have = (display_rot(c["rot"]), display_rot(n["rot"]))
 				self.assertEqual(
 					have,

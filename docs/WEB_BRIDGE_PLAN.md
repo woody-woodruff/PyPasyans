@@ -1,8 +1,64 @@
 # Web Server Plan — REST + minimal HTML GUI
 
-Status: **rev 3 — decisions locked (2026-10-28).** All fifteen decisions and four
-open questions were answered by the partner; their answers are quoted under
-"Decisions" and the design below reflects them. No open questions remain.
+Status: **rev 4 — Phases 0–3 implemented (2026-10-28).** Phases 0–3 are built and
+green (77 tests pass, ruff clean). See "Build status" below for what exists, where,
+and what remains. Original rev-3 decisions below are unchanged and still binding.
+
+## Build status (resume point)
+
+All code is in the `pasyans/` package + `pasyans-4.py` (Tk app) + `utils/tests/`.
+Run tests with `python3 -m pytest utils/tests -q`; lint with `python3 -m ruff check`.
+
+**Phase 0 — model extraction: DONE.** `pasyans/model.py` holds the pure
+`BoardModel` (numpy state + mystical RNG, no Tk). `find_matches`/`match_cards`/
+`click`/`reset`/`zero` delegate to it from `pasyans-4.py`. Tests:
+`utils/tests/test_model.py`. (Fixed the stale `test_deck.py` rotation-table scrape
+to read `_MP00/_MP10/_MP01/_MP11` from `model.py`.)
+
+**Phase 1 — identity & pairing: DONE.** `pasyans/webserver.py`: `PairingStore`
+(thread-safe; `secrets.token_urlsafe(32)` bearer tokens; pending/approved/denied).
+Routes: `GET /` (pairing page), `POST /pair`, localhost-only `POST
+/operator/approve|deny`, `GET /operator/pending`. Server starts only with
+`--port` (added to `pasyans/cli.py`).
+
+**Phase 2 — board + SSE: DONE.** `GET /board` (board JSON + `version` + `card_defs`
+text for i18n) and `GET /events` (SSE pushing `{version}` on change). A monotonic
+`version` counter on `BoardModel` is bumped by every mutator.
+
+**Phase 3 — the one op: DONE.** `POST /op {"op":"rotate_ccw","x","y"}` → the only
+web mutation; validates op name + cell bounds before calling `model.click` (which
+does no bounds-checking).
+
+**Operator-session gate (partner add-on): DONE.** `PairingStore` has a master
+`session_open` flag (default **closed**). Data routes return `423 Locked` while
+closed, checked *before* approval so nothing leaks. Localhost-only `POST
+/operator/open|close`. The interactive (local) user drives this first.
+
+**Per-friend edit permission + Tk dialog (partner add-on): DONE.** `Client.allow_edits`
+granted at approval; `can_edit()` gates `POST /op` (`403` for read-only/unapproved);
+`/board` + `/events` still only need `is_approved`. Tk `open_pairing_dialog()`
+(pasyans-4.py) lists pending friends with an **Allow edits** checkbox + Approve/Deny,
+auto-refreshing every 2s. A "☺ Friends" button (column 6) opens it; greyed out
+unless `--port` was supplied.
+
+**Not yet built (next up):**
+- **Card images over HTTP** — `GET /card/<n>.png` (D11, native resolution, cached by
+  card+rot). The page currently has no board view / image layer.
+- **Browser board page** — the HTML at `GET /` is still just the pairing form; needs
+  the waiting→board flow that consumes `/board` + `/events` and renders faces.
+- **Persistence (D8)** — approved peers to `<wdir>/web_peers.json`, survive restart.
+- **Block list (D7)** — deny + refuse re-pair from an IP.
+- **Token transport polish** — plan specified `Authorization: Bearer` + `SameSite`
+  cookie; current impl reads `X-Auth-Token` header or `?token=` query. Reconcile.
+- **Polish** — SSE polling fallback (D10) if needed; i18n of card text (Q19).
+
+**Walled-garden caveats (accepted for trusted-LAN use):** server binds `0.0.0.0` by
+default; bearer tokens travel in cleartext (no TLS); the operator boundary is the
+loopback interface. Not for untrusted networks.
+
+## Architecture (as decided)
+
+The **Python GUI app stays the app** (D1c, Q18): Tk remains the prim
 
 ## Architecture (as decided)
 

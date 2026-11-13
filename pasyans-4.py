@@ -152,6 +152,8 @@ from pasyans.deck import (
 	ImageCompositor,
 	WedgeCompositor,
 )
+from pasyans.model import BoardModel
+from pasyans.webserver import PairingStore, start_server
 
 # ---------------------------------------------------------------------------
 # Module metadata  (consumed by setuptools, Sphinx autodoc, and CI pipelines)
@@ -590,6 +592,12 @@ def _update_status() -> None:
 #: Debug text widget (created in ``main()``; ``None`` until then).
 _debug_text: tk.Text | None = None
 
+#: Web bridge pairing store + server (created in ``main()`` only when
+#: ``--port`` is supplied; ``None`` means the web layer is off).  The operator
+#: approval dialog reads the store to list/approve/deny pending friends.
+_pairing_store: "PairingStore | None" = None
+_web_server = None
+
 #: Card index -> image source (``'prebuilt'`` | ``'compositor'``), recorded
 #: at lazy-generation time so debug dumps can show which path produced the
 #: base image (relevant to the rotation-convention investigation).
@@ -638,6 +646,69 @@ def quit_clicked() -> None:
 	"""Destroy the Tk root and exit the process cleanly."""
 	root.destroy()
 	sys.exit(69)
+
+
+def open_pairing_dialog() -> None:
+	"""Operator approval window (D6): approve/deny pending web friends.
+
+	Only reachable when the web bridge is running (``_pairing_store`` is set).
+	Lists each pending client (name, IP, first-seen) with an **Allow edits**
+	checkbox and Approve / Deny buttons.  Unchecking "Allow edits" approves the
+	friend read-only — they can watch the board over SSE but cannot turn cards
+	(``POST /op``).  The list auto-refreshes on a timer while the window is open.
+	"""
+	store = _pairing_store
+	if store is None:
+		return
+
+	win = tk.Toplevel(root)
+	win.title("Web friends — pending approval")
+	win.geometry("460x360")
+	win.transient(root)
+
+	header = ttk.Label(win, text="Pending requests", style="TLabel")
+	header.pack(anchor="w", padx=8, pady=(8, 2))
+
+	list_frame = ttk.Frame(win)
+	list_frame.pack(fill="both", expand=True, padx=8, pady=4)
+
+	def _fmt_time(ts: float) -> str:
+		return datetime.fromtimestamp(ts).strftime("%H:%M:%S")
+
+	def _refresh() -> None:
+		for child in list_frame.winfo_children():
+			child.destroy()
+		pending = store.pending()
+		if not pending:
+			ttk.Label(list_frame, text="(no pending requests)", style="TLabel").pack(anchor="w", pady=6)
+		for client in pending:
+			row = ttk.Frame(list_frame)
+			row.pack(fill="x", pady=3)
+			label = f"{client.name}  ·  {client.ip}  ·  {_fmt_time(client.first_seen)}"
+			ttk.Label(row, text=label, style="TLabel").pack(side="left", expand=True, anchor="w")
+			allow = tk.BooleanVar(master=win, value=False)
+			ttk.Checkbutton(row, text="Allow edits", variable=allow).pack(side="left", padx=6)
+
+			def _approve(c=client, a=allow):
+				store.approve(c.token, allow_edits=a.get())
+				_refresh()
+
+			def _deny(c=client):
+				store.deny(c.token)
+				_refresh()
+
+			ttk.Button(row, text="Approve", command=_approve, style="Gold.TButton").pack(side="left", padx=2)
+			ttk.Button(row, text="Deny", command=_deny, style="Danger.TButton").pack(side="left", padx=2)
+
+	# Rebuild the list periodically while the window lives.
+	def _tick():
+		if not win.winfo_exists():
+			return
+		_refresh()
+		win.after(2000, _tick)
+
+	_refresh()
+	win.after(2000, _tick)
 
 
 def zap_labels(w: tk.Widget) -> None:
@@ -810,119 +881,7 @@ def find_matches() -> None:
 	* ``3`` — negative edge faces down    (vertical,   top card)
 	* ``2`` — positive edge faces down    (vertical,   top card)
 	"""
-	matches.clear()
-	currs.fill(UNSET_ROT)
-	mat_cnt.fill(0)
-	mat_rots.fill(-5)
-
-	# --- Edge-to-rotation mapping (INTENTIONAL OVERLOADING) ---
-	# Each card has 4 edges (0=top, 1=right, 2=bottom, 3=left).
-	# When two cards are adjacent, their touching edges must have complementary
-	# values (sum == 0) to match. These arrays map the original edge index to
-	# the rotation value needed to display the match properly.
-	#
-	# INTENTIONAL OVERLOAD: The same edge index (0-3) maps to DIFFERENT rotation
-	# values depending on the card's position in the match pair. This is because
-	# the "same" physical edge (e.g., top edge) appears from different perspectives
-	# on the left vs right card (horizontal) or top vs bottom card (vertical).
-	#
-	# For a horizontal pair (card 'a' left, card 'b' right):
-	#   - mp00: left card edge i → rotation needed to display match
-	#   - mp10: right card edge j → rotation needed (edge j is "facing left")
-	# For a vertical pair (card 'a' top, card 'b' bottom):
-	#   - mp01: top card edge i → rotation needed
-	#   - mp11: bottom card edge j → rotation needed (edge j is "facing up")
-	# Display convention: show_card_rot uses Image.rotate(r * 90), which turns
-	# the card COUNTER-clockwise.  Slots are numbered COUNTER-clockwise to match
-	# the scan sheet's native wedge order [T,L,B,R]: T=0, L=1, B=2, R=3, so
-	# edge column i sits at slot i at rot 0 and rotation r moves slot s to
-	# (s + r) % 4.  Each table gives the CCW rotation bringing a matching edge
-	# to face its partner: (edge + r) % 4 == facing (pinned by tests/test_deck.py).
-	mp00 = [3, 2, 1, 0]  # left card  of horizontal pair: edge i faces right (slot 3)
-	mp10 = [1, 0, 3, 2]  # right card of horizontal pair: edge j faces left  (slot 1)
-	mp01 = [2, 1, 0, 3]  # top card   of vertical pair:   edge i faces down  (slot 2)
-	mp11 = [0, 3, 2, 1]  # bottom card of vertical pair:  edge j faces up    (slot 0)
-
-	for x in range(GRID_COLS):
-		for y in range(GRID_ROWS):
-			a = spread[x, y]
-			if a >= 0:
-				# ---- Right neighbour (horizontal pair) ----------------------------
-				# INTENTIONAL: Permissive edge matching - ANY edge on card 'a' matches
-				# ANY edge on card 'b' when values sum to zero. This creates multiple
-				# potential match paths between adjacent cards.
-				#
-				# INTENTIONAL OVERLOAD: The position code stored in matches[] uses
-				# a compact encoding where the grid position is computed as
-				# (y * GRID_SIZE + x) but we store (x + 1) for the right card.
-				# This is trixy but avoids storing full (x,y) coordinates per match.
-				# The position code (1,2,3,4) encodes which edge is facing right/down:
-				#   1 = negative edge faces right  (horizontal, left card)
-				#   4 = positive edge faces right  (horizontal, left card)
-				#   3 = negative edge faces down   (vertical, top card)
-				#   2 = positive edge faces down   (vertical, top card)
-				if x < GRID_COLS - 1:
-					b = spread[x + 1, y]
-					if b >= 0:
-						for i in range(4):  # i = edge index on left card (0-3)
-							for j in range(4):  # j = edge index on right card
-								if (card_list[a, i] + card_list[b, j]) == 0:
-									# Match found: complementary edges (e.g., +5 and -5)
-									x1, y1 = x + 1, y
-									mat_cnt[x, y] += 1  # card 'a' participates in match
-									mat_cnt[x1, y1] += 1  # card 'b' participates in match
-									a1 = abs(card_list[a, i])  # matched edge value
-									currs[x, y] = card_list[a, i]  # storing contributing value
-									currs[x1, y1] = card_list[b, j]  # storing contributing value
-									mat_rots[x, y] = mp00[i]  # rotation for left card
-									mat_rots[x1, y1] = mp10[j]  # rotation for right card
-									if not any(a2[0] == a1 for a2 in matches):
-										matches.append(
-											[
-												a1,  # edge value
-												1 if (card_list[a, i] < 0) else 4,  # pos code: 1=neg-right, 4=pos-right
-												GRID_COLS * y + (x + 1),  # grid position (0-24)
-											]
-										)
-
-				# ---- Bottom neighbour ---------------------------------------
-				# INTENTIONAL: Permissive edge matching - ANY edge on card 'a' matches
-				# ANY edge on card 'b' when values sum to zero.
-				#
-				# INTENTIONAL OVERLOAD: Position code encoding uses the same pattern
-				# as horizontal matches but with different codes:
-				#   3 = negative edge faces down   (vertical, top card)
-				#   2 = positive edge faces down   (vertical, top card)
-				#
-				# NOTE: Grid position is computed as y * GRID_SIZE + (x + 1) for both
-				# horizontal and vertical matches. This is INTENTIONAL TRIXY DATA USE:
-				# - horizontal: x1 = x+1 (right card), y same, formula uses y * GRID_SIZE + (x + 1)
-				# - vertical:   x1 = x (bottom card), y1 = y+1, but formula uses y * GRID_SIZE + (x + 1)
-				# The formula gives different results for vertical vs horizontal but this is
-				# consistent with the original design where position codes are used only for
-				# display lookups, not precise coordinate recovery.
-				if y < GRID_ROWS - 1:
-					b = spread[x, y + 1]
-					if b >= 0:
-						for i in range(4):
-							for j in range(4):
-								if (card_list[a, i] + card_list[b, j]) == 0:
-									x1, y1 = x, y + 1
-									mat_cnt[x, y] += 1
-									mat_cnt[x1, y1] += 1
-									a1 = abs(card_list[a, i])
-									currs[x, y] = card_list[a, i]
-									currs[x1, y1] = card_list[b, j]
-									mat_rots[x, y] = mp01[i]
-									mat_rots[x1, y1] = mp11[j]
-									if not any(a2[0] == a1 for a2 in matches):
-										matches.append(
-											[
-												a1,
-												3 if (card_list[a, i] < 0) else 2,
-												GRID_COLS * y + (x + 1),
-											]
-										)
+	model.find_matches()
 
 
 def click_card(x: int, y: int) -> None:
@@ -1150,6 +1109,7 @@ def load_session() -> None:
 		_status_msg.set(f"Open failed: {exc}")
 		return
 	card_list = new_list
+	model.card_list = card_list
 	spread.fill(UNSET_CARD)
 	rots.fill(UNSET_ROT)
 	org_rots.fill(UNSET_ROT)
@@ -1188,12 +1148,14 @@ def main() -> None:
 		_ld_r, \
 		_loading_overlay, \
 		_parser, \
+		_pairing_store, \
 		_progress, \
 		_seed_var, \
 		_status_matches, \
 		_status_msg, \
 		_status_revealed, \
 		_style, \
+		_web_server, \
 		args, \
 		bttn, \
 		bttn_spread, \
@@ -1225,6 +1187,7 @@ def main() -> None:
 		mat_cnt, \
 		mat_rots, \
 		matches, \
+		model, \
 		nats, \
 		on_disk, \
 		org_rots, \
@@ -1688,6 +1651,22 @@ def main() -> None:
 	#: Cleared at the top of every :func:`find_matches` call.
 	matches = []
 
+	#: Single shared engine (Phase 0 rewire).  The model adopts the arrays
+	#: above as its own state so there is exactly one set of board buffers;
+	#: the GUI keeps reading/writing the same numpy arrays in place and the
+	#: pure rule functions delegate to it.  ``find_matches`` is delegated now;
+	#: the Tk-interleaved mutators follow in later slices.
+	model = BoardModel(card_list, GRID_ROWS, GRID_COLS, void_cells)
+	model.spread = spread
+	model.rots = rots
+	model.org_rots = org_rots
+	model.mat_rots = mat_rots
+	model.nats = nats
+	model.currs = currs
+	model.mat_cnt = mat_cnt
+	model.matches = matches
+	model.deck = deck
+
 	#: PIL Image objects for each card face.  Initialised to ``None``; generated
 	#: lazily on first reveal in :func:`click_card`.  Index = card number.
 	images = [None] * DECK_SIZE
@@ -1785,8 +1764,15 @@ def main() -> None:
 	ttk.Button(frm, text="⬇  Save", command=save_session, style="Gold.TButton").grid(column=5, row=_btn_row, padx=4, pady=4, sticky="ew")
 	ttk.Button(frm, text="⬆  Open", command=load_session, style="Gold.TButton").grid(column=5, row=_btn_row + 1, padx=4, pady=4, sticky="ew")
 
-	# ---------------------------------------------------------------------------
-	# Debug dump field (row _btn_row + 2): append-only card-state lines written
+	ttk.Button(frm, text="⬇  Save", command=save_session, style="Gold.TButton").grid(column=5, row=_btn_row, padx=4, pady=4, sticky="ew")
+	ttk.Button(frm, text="⬆  Open", command=load_session, style="Gold.TButton").grid(column=5, row=_btn_row + 1, padx=4, pady=4, sticky="ew")
+
+	# "Friends" opens the web pairing/approval dialog.  Only meaningful when the
+	# web bridge is running (--port supplied); greyed out otherwise.
+	_friends_btn = ttk.Button(frm, text="☺  Friends", command=open_pairing_dialog, style="Gold.TButton")
+	_friends_btn.grid(column=6, row=_btn_row, padx=4, pady=4, sticky="ew")
+	if _pairing_store is None:
+		_friends_btn.state(["disabled"])  # web layer off
 	# by _debug_dump() on every card click.  Disabled for typing; _debug_dump
 	# enables it only for the duration of each insert.
 	# ---------------------------------------------------------------------------
@@ -1818,6 +1804,16 @@ def main() -> None:
 	# Embed frm into the scrollable canvas (must be last)
 	# ---------------------------------------------------------------------------
 	canvas.create_window((0, 0), window=frm, anchor="nw")
+
+	# ---------------------------------------------------------------------------
+	# Web bridge (D12: starts only when --port is supplied; otherwise no web
+	# layer and the app behaves exactly as before).  Loopback-bound by default.
+	# ---------------------------------------------------------------------------
+	if args.port is not None:
+		_pairing_store = PairingStore()
+		_web_server = start_server(_pairing_store, args.port, model=model, card_defs=card_defs)
+		_friends_btn.state(["!disabled"])  # web layer on: enable the approval dialog
+		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
 
 	root.mainloop()
 

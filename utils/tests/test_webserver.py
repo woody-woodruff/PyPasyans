@@ -1,0 +1,371 @@
+"""
+utils.tests.test_webserver -- tests for the embedded web bridge.
+
+Covers the ``PairingStore`` identity logic and the HTTP surface across the
+implemented phases: the pairing page, ``POST /pair`` minting a *pending* token,
+the localhost-only operator approve/deny routes, the approval gate on data
+routes (Phase 1), the ``GET /board`` payload + SSE stream (Phase 2), and the
+single ``POST /op rotate_ccw`` mutation (Phase 3).
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+
+import pytest
+
+from pasyans.webserver import APPROVED, DENIED, PENDING, PairingStore, start_server
+
+# --------------------------------------------------------------------------- #
+# PairingStore (pure logic)
+# --------------------------------------------------------------------------- #
+
+def test_pair_mints_pending_client():
+	store = PairingStore()
+	client = store.pair("alice", "10.0.0.5")
+	assert client.status == PENDING
+	assert client.name == "alice"
+	assert client.ip == "10.0.0.5"
+	assert len(client.token) >= 32
+	assert store.is_approved(client.token) is False
+
+
+def test_approve_grants_access():
+	store = PairingStore()
+	client = store.pair("bob", "10.0.0.6")
+	got = store.approve(client.token)
+	assert got is client
+	assert client.status == APPROVED
+	assert store.is_approved(client.token) is True
+
+
+def test_deny_blocks_access():
+	store = PairingStore()
+	client = store.pair("carol", "10.0.0.7")
+	store.deny(client.token)
+	assert client.status == DENIED
+	assert store.is_approved(client.token) is False
+
+
+def test_unknown_token_is_not_approved():
+	store = PairingStore()
+	assert store.is_approved(None) is False
+	assert store.is_approved("") is False
+	assert store.is_approved("nope") is False
+	assert store.approve("nope") is None
+	assert store.deny("nope") is None
+
+
+def test_pending_and_approved_snapshots():
+	store = PairingStore()
+	store.pair("a", "1.1.1.1")
+	b = store.pair("b", "1.1.1.2")
+	store.approve(b.token)
+	assert {c.name for c in store.pending()} == {"a"}
+	assert {c.name for c in store.approved()} == {"b"}
+
+
+# --------------------------------------------------------------------------- #
+# HTTP helpers + fixtures
+# --------------------------------------------------------------------------- #
+
+def _post(url, payload):
+	data = json.dumps(payload).encode("utf-8")
+	req = urllib.request.Request(url, data=data, headers={"content-type": "application/json"})
+	try:
+		with urllib.request.urlopen(req) as resp:
+			return resp.status, json.loads(resp.read().decode("utf-8"))
+	except urllib.error.HTTPError as e:
+		return e.code, json.loads(e.read().decode("utf-8"))
+
+
+def _get(url, token=None):
+	req = urllib.request.Request(url)
+	if token:
+		req.add_header("x-auth-token", token)
+	try:
+		with urllib.request.urlopen(req) as resp:
+			return resp.status, resp.read().decode("utf-8")
+	except urllib.error.HTTPError as e:
+		return e.code, e.read().decode("utf-8")
+
+
+def _post_with_token(url, token, payload):
+	req = urllib.request.Request(
+		url,
+		data=json.dumps(payload).encode("utf-8"),
+		headers={"content-type": "application/json"},
+	)
+	req.add_header("x-auth-token", token)
+	try:
+		with urllib.request.urlopen(req) as resp:
+			return resp.status, resp.read().decode("utf-8")
+	except urllib.error.HTTPError as e:
+		return e.code, e.read().decode("utf-8")
+
+
+@pytest.fixture
+def server():
+	store = PairingStore()
+	httpd = start_server(store, 0)  # port 0 -> ephemeral
+	base = f"http://127.0.0.1:{httpd.server_address[1]}"
+	try:
+		yield store, base
+	finally:
+		httpd.shutdown()
+		httpd.server_close()
+
+
+# --------------------------------------------------------------------------- #
+# Phase 1: pairing + operator routes
+# --------------------------------------------------------------------------- #
+
+def test_index_serves_pairing_page(server):
+	_store, base = server
+	code, body = _get(f"{base}/")
+	assert code == 200
+	assert "Pasyans" in body
+
+
+def test_pair_returns_pending_id(server):
+	store, base = server
+	code, data = _post(f"{base}/pair", {"name": "dave"})
+	assert code == 200
+	assert data["status"] == PENDING
+	assert store.get(data["id"]) is not None
+
+
+def test_pair_requires_name(server):
+	_store, base = server
+	code, _data = _post(f"{base}/pair", {"name": "   "})
+	assert code == 400
+
+
+def test_data_route_blocked_until_approved(server):
+	store, base = server
+	store.open_session()  # open the master door so we test the approval gate
+	_code, data = _post(f"{base}/pair", {"name": "erin"})
+	token = data["id"]
+	# Pending token cannot read the board.
+	code, _ = _get(f"{base}/board", token=token)
+	assert code == 401
+	# Approve via the localhost operator route, then it is no longer 401.
+	acode, _ = _post(f"{base}/operator/approve", {"id": token})
+	assert acode == 200
+	code, _ = _get(f"{base}/board", token=token)
+	assert code == 503  # approved, but no board attached to this test server
+
+
+def test_operator_route_lists_pending(server):
+	_store, base = server
+	_post(f"{base}/pair", {"name": "frank"})
+	_code, body = _get(f"{base}/operator/pending")
+	names = [c["name"] for c in json.loads(body)["pending"]]
+	assert "frank" in names
+
+
+def test_unknown_token_approve_is_404(server):
+	_store, base = server
+	code, _ = _post(f"{base}/operator/approve", {"id": "bogus"})
+	assert code == 404
+
+
+# --------------------------------------------------------------------------- #
+# Phase 2: board payload + SSE (server attached to a real BoardModel)
+# --------------------------------------------------------------------------- #
+
+def _model():
+	import numpy as np
+
+	from pasyans.model import BoardModel
+
+	cl = np.array([[1, 2, 3, 4]] * 4, dtype=np.byte)
+	return BoardModel(cl, 2, 2)
+
+
+@pytest.fixture
+def board_server():
+	store = PairingStore()
+	store.open_session()  # operator has opened the door (gate tested separately)
+	model = _model()
+	httpd = start_server(store, 0, model=model)
+	base = f"http://127.0.0.1:{httpd.server_address[1]}"
+	try:
+		yield store, base, model
+	finally:
+		httpd.shutdown()
+		httpd.server_close()
+
+
+def _approve(store, base, name="gina", allow_edits=True):
+	_code, data = _post(f"{base}/pair", {"name": name})
+	token = data["id"]
+	_post(f"{base}/operator/approve", {"id": token, "allow_edits": allow_edits})
+	return token
+
+
+def test_board_returns_payload_when_approved(board_server):
+	store, base, model = board_server
+	token = _approve(store, base)
+	code, body = _get(f"{base}/board", token=token)
+	assert code == 200
+	payload = json.loads(body)
+	assert payload["version"] == model.version
+	assert payload["grid_cols"] == 2
+	assert payload["grid_rows"] == 2
+	assert len(payload["board"]) == 4  # 2x2 cells
+
+
+def test_board_blocked_until_approved(board_server):
+	_store, base, _model = board_server
+	_code, data = _post(f"{base}/pair", {"name": "hank"})
+	code, _ = _get(f"{base}/board", token=data["id"])
+	assert code == 401
+
+
+def test_board_version_tracks_model_changes(board_server):
+	store, base, model = board_server
+	token = _approve(store, base)
+	before = json.loads(_get(f"{base}/board", token=token)[1])["version"]
+	model.click(0, 0)  # draws a card -> bumps version
+	after = json.loads(_get(f"{base}/board", token=token)[1])["version"]
+	assert after == before + 1
+
+
+def test_events_sse_pushes_version(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base)
+	# Open the SSE stream and read the first event frame.
+	resp = urllib.request.urlopen(f"{base}/events?token={token}", timeout=5)
+	try:
+		frame = resp.readline().decode("utf-8")  # "data: {...}"
+		assert frame.startswith("data: ")
+		event = json.loads(frame[len("data: "):].strip())
+		assert "version" in event
+	finally:
+		resp.close()
+
+
+# --------------------------------------------------------------------------- #
+# Phase 3: the single web mutation (POST /op rotate_ccw)
+# --------------------------------------------------------------------------- #
+
+def test_op_blocked_until_approved(board_server):
+	_store, base, _model = board_server
+	_code, _data = _post(f"{base}/pair", {"name": "ivy"})
+	code, _ = _post_with_token(f"{base}/op", "not-approved", {"op": "rotate_ccw", "x": 0, "y": 0})
+	assert code == 403  # not permitted to edit (covers unapproved + read-only)
+
+
+def test_op_rotate_ccw_mutates_model(board_server):
+	store, base, model = board_server
+	token = _approve(store, base)
+	before = model.version
+	code, body = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})
+	assert code == 200
+	payload = json.loads(body)
+	assert payload["ok"] is True
+	assert payload["version"] == before + 1
+	# The model actually advanced: cell (0,0) now holds a card.
+	assert int(model.spread[0, 0]) != -1  # not UNSET_CARD
+
+
+def test_op_rejects_unknown_op(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base)
+	code, body = _post_with_token(f"{base}/op", token, {"op": "move", "x": 0, "y": 0})
+	assert code == 400
+	assert "unsupported op" in json.loads(body)["error"]
+
+
+def test_op_rejects_out_of_bounds(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base)
+	code, body = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 9, "y": 9})
+	assert code == 400
+	assert "out of bounds" in json.loads(body)["error"]
+
+
+def test_op_rejects_bad_coords(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base)
+	code, _body = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": "a", "y": 0})
+	assert code == 400
+
+
+def test_readonly_friend_can_watch_but_not_edit(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base, name="watcher", allow_edits=False)
+	# Read-only friend can read the board...
+	assert _get(f"{base}/board", token=token)[0] == 200
+	# ...but cannot turn cards.
+	code, body = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})
+	assert code == 403
+	assert "edit" in json.loads(body)["error"]
+
+
+def test_approve_route_reports_allow_edits(board_server):
+	store, base, _model = board_server
+	_code, data = _post(f"{base}/pair", {"name": "editor"})
+	code, body = _post(f"{base}/operator/approve", {"id": data["id"], "allow_edits": True})
+	assert code == 200
+	assert body["allow_edits"] is True
+	assert store.can_edit(data["id"]) is True
+
+
+# --------------------------------------------------------------------------- #
+# Operator session gate (interactive user opens the door first)
+# --------------------------------------------------------------------------- #
+
+def test_session_closed_by_default():
+	assert PairingStore().is_open() is False
+
+
+def test_data_routes_locked_until_session_open(board_server):
+	store, base, _model = board_server
+	store.close_session()  # operator closed the master door
+	token = _approve(store, base)  # approved, but session still closed
+	# Even an approved token sees nothing while the door is closed.
+	assert _get(f"{base}/board", token=token)[0] == 423
+	assert _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})[0] == 423
+
+
+def test_open_session_localhost_only(board_server):
+	store, base, _model = board_server
+	# Loopback (our test client) can open it.
+	store.close_session()
+	code, body = _post(f"{base}/operator/open", {})
+	assert code == 200
+	assert body["open"] is True
+	assert store.is_open() is True
+
+
+def test_open_session_unlocks_approved_client(board_server):
+	store, base, model = board_server
+	token = _approve(store, base)
+	_post(f"{base}/operator/open", {})
+	# Now the approved token can read the board and mutate it.
+	code, body = _get(f"{base}/board", token=token)
+	assert code == 200
+	assert json.loads(body)["version"] == model.version
+	ocode, _ = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})
+	assert ocode == 200
+
+
+def test_close_session_relocks_everyone(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base)
+	_post(f"{base}/operator/open", {})
+	assert _get(f"{base}/board", token=token)[0] == 200
+	_post(f"{base}/operator/close", {})
+	assert store.is_open() is False
+	assert _get(f"{base}/board", token=token)[0] == 423
+
+
+def test_unapproved_still_blocked_after_open(board_server):
+	_store, base, _model = board_server
+	_code, data = _post(f"{base}/pair", {"name": "mallory"})
+	_post(f"{base}/operator/open", {})  # door open, but mallory not approved
+	assert _get(f"{base}/board", token=data["id"])[0] == 401  # approval still required

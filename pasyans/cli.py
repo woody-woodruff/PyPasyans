@@ -169,4 +169,15 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 		dest="split_axis",
 	)
 
+	# ---- web bridge ----------------------------------------------------
+	p.add_argument(
+		"--port",
+		help="Start the embedded web bridge (REST + minimal HTML) on this TCP "
+		"port.  When omitted, no web layer starts and the app behaves exactly "
+		"as before.  Binds loopback by default; see docs/WEB_BRIDGE_PLAN.md.",
+		default=None,
+		type=int,
+		dest="port",
+	)
+
 	return p
