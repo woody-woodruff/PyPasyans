@@ -175,31 +175,190 @@ class PairingStore:
 
 #: Minimal pairing page.  Name entry lives here (Phase 1 item 1); the board
 #: view is added in Phase 2.
-_PAIRING_HTML = """<!doctype html>
+#: Single-file board page.  One document drives the whole client flow:
+#: pairing (no token yet) -> waiting (pending / session closed) -> board.
+#: All explanatory text comes from ``card_defs`` served through ``/board`` —
+#: nothing is hard-coded here, keeping i18n open (Q19).  Faces are pulled from
+#: ``/card/<n>.png?rot=`` and the view live-refreshes off the ``/events`` SSE
+#: stream (D10).  Clicking a card issues the single web mutation, ``POST /op``
+#: rotate_ccw (D13), and only when the server reports this token may edit.
+_BOARD_HTML = """<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Pasyans - Pair</title></head>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pasyans</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px;
+         background: #1e1b2e; color: #e8e6f0; }
+  h1 { font-size: 1.3rem; margin: 0 0 12px; }
+  #status { color: #b9b4d0; }
+  #pair input { padding: 6px; font-size: 1rem; }
+  #pair button, .cell { cursor: pointer; }
+  #board { display: grid; gap: 6px; margin-top: 12px; }
+  .cell { background: #2c2842; border-radius: 6px; aspect-ratio: 0.7;
+          display: flex; align-items: center; justify-content: center;
+          overflow: hidden; }
+  .cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cell.empty { cursor: default; }
+  #detail { margin-top: 14px; max-width: 520px; }
+  #detail h2 { font-size: 1.1rem; margin: 0 0 4px; }
+  #detail .interp { color: #c9c4e0; margin: 2px 0; }
+  .hidden { display: none; }
+</style>
+</head>
 <body>
 <h1>Pasyans</h1>
-<p>Enter your name to request access to the board.</p>
-<form id="pair" autocomplete="off">
-  <input id="name" name="name" placeholder="Your name" required>
-  <button type="submit">Request access</button>
-</form>
-<p id="status"></p>
+
+<!-- pairing: shown when there is no token yet -->
+<div id="pair">
+  <p>Enter your name to request access to the board.</p>
+  <form id="pairForm" autocomplete="off">
+    <input id="name" name="name" placeholder="Your name" required>
+    <button type="submit">Request access</button>
+  </form>
+</div>
+
+<!-- waiting: shown when paired but not yet able to see the board -->
+<div id="waiting" class="hidden">
+  <p id="status">Waiting for approval…</p>
+</div>
+
+<!-- board: shown once the operator has opened the session and approved us -->
+<div id="boardView" class="hidden">
+  <p id="role"></p>
+  <div id="board"></div>
+  <div id="detail"></div>
+</div>
+
 <script>
-document.getElementById('pair').addEventListener('submit', async (e) => {
+const TOKEN_KEY = 'pasyans_token';
+let token = localStorage.getItem(TOKEN_KEY);
+let canEdit = false;
+let boardDims = null;
+
+const $ = (id) => document.getElementById(id);
+function show(which) {
+  $('pair').classList.toggle('hidden', which !== 'pair');
+  $('waiting').classList.toggle('hidden', which !== 'waiting');
+  $('boardView').classList.toggle('hidden', which !== 'board');
+}
+
+async function api(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({'x-auth-token': token || ''}, opts.headers || {});
+  const res = await fetch(path, opts);
+  let body = null;
+  try { body = await res.json(); } catch (e) {}
+  return {status: res.status, body};
+}
+
+// Pairing form.
+$('pairForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const name = document.getElementById('name').value;
-  const res = await fetch('/pair', {
+  const name = $('name').value.trim();
+  if (!name) return;
+  const {status, body} = await api('/pair', {
     method: 'POST',
     headers: {'content-type': 'application/json'},
     body: JSON.stringify({name})
   });
-  const data = await res.json();
-  localStorage.setItem('pasyans_token', data.id);
-  document.getElementById('status').textContent =
-    'Requested access as ' + name + ' - waiting for approval.';
+  if (status === 200 && body && body.id) {
+    token = body.id;
+    localStorage.setItem(TOKEN_KEY, token);
+    show('waiting');
+    $('status').textContent = 'Requested access as ' + name + ' — waiting for approval.';
+    connect();
+  }
 });
+
+// Render the board grid from a /board payload.
+function render(payload) {
+  boardDims = payload;
+  canEdit = !!payload.can_edit;
+  $('role').textContent = canEdit ? 'You can turn cards (click one).' : 'Read-only: watching the board.';
+  const grid = $('board');
+  grid.style.gridTemplateColumns = 'repeat(' + payload.grid_cols + ', 1fr)';
+  grid.innerHTML = '';
+  for (const cell of payload.board) {
+    const box = document.createElement('div');
+    box.className = 'cell' + (cell.card === null ? ' empty' : '');
+    if (cell.card !== null) {
+      const img = document.createElement('img');
+      img.src = '/card/' + cell.card + '.png?rot=' + (cell.rot % 4) + '&token=' + encodeURIComponent(token);
+      img.alt = 'card ' + cell.card;
+      box.appendChild(img);
+      box.addEventListener('click', () => onCell(cell.x, cell.y, cell.card));
+    }
+    grid.appendChild(box);
+  }
+}
+
+// Click a card -> the single web mutation (rotate CCW).  Read-only -> ignored.
+async function onCell(x, y, card) {
+  showDetail(card);
+  if (!canEdit) return;
+  const {status} = await api('/op', {
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify({op: 'rotate_ccw', x: x, y: y})
+  });
+  // A 200 bumps the model version; the SSE tick re-renders.  403 -> lost edit.
+  if (status === 403) { canEdit = false; $('role').textContent = 'Read-only: watching the board.'; }
+}
+
+// Card detail (explanatory text straight from card_defs — never hard-coded).
+function showDetail(card) {
+  const defs = boardDims && boardDims.card_defs;
+  if (!defs || !defs[card]) { $('detail').innerHTML = ''; return; }
+  const d = defs[card];
+  let html = '<h2>' + escapeHtml(d.name || d.title) + '</h2>';
+  (d.interpretations || []).forEach((t) => { html += '<p class="interp">' + escapeHtml(t) + '</p>'; });
+  $('detail').innerHTML = html;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+
+// Fetch the board; route to the right view based on the status code.
+async function refresh() {
+  if (!token) { show('pair'); return; }
+  const {status, body} = await api('/board');
+  if (status === 200) { show('board'); render(body); }
+  else if (status === 401) { show('waiting'); $('status').textContent = 'Waiting for approval…'; }
+  else if (status === 423) { show('waiting'); $('status').textContent = 'The board is closed right now.'; }
+  else { show('waiting'); $('status').textContent = 'Something went wrong.'; }
+}
+
+// Live refresh off the SSE stream (D10).  Reconnect if it drops; if SSE keeps
+// failing (a proxy that buffers the stream, etc.) fall back to plain polling so
+// the board still updates.  The poll is bounded to a few seconds and stops the
+// moment SSE recovers.
+let es = null;
+let sseFails = 0;
+let pollTimer = null;
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(refresh, 4000);
+}
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+}
+function connect() {
+  if (!token || es) return;
+  es = new EventSource('/events?token=' + encodeURIComponent(token));
+  es.onopen = () => { sseFails = 0; stopPolling(); };
+  es.onmessage = (ev) => { try { refresh(); } catch (e) {} };
+  es.onerror = () => {
+    es.close(); es = null; sseFails++;
+    if (sseFails >= 2) startPolling();  // SSE looks broken; poll meanwhile.
+    setTimeout(connect, 3000);          // keep trying to upgrade back to SSE.
+  };
+}
+
+// Boot.
+if (!token) { show('pair'); } else { show('waiting'); refresh(); connect(); }
 </script>
 </body>
 </html>
@@ -254,7 +413,18 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 			return data if isinstance(data, dict) else {}
 
 		def _token(self) -> str | None:
-			"""Bearer token from ``X-Auth-Token`` header or ``?token=`` query."""
+			"""Bearer token from the request, in priority order.
+
+			Accepts the plan's ``Authorization: Bearer <tok>`` first, then the
+			``X-Auth-Token`` header, then a ``?token=`` query.  The query path is
+			kept because ``EventSource`` and ``<img>`` cannot set request headers,
+			so the SSE stream and card faces must pass the token in the URL.
+			"""
+			auth = self.headers.get("authorization")
+			if auth and auth.lower().startswith("bearer "):
+				tok = auth[7:].strip()
+				if tok:
+					return tok
 			tok = self.headers.get("x-auth-token")
 			if tok:
 				return tok
@@ -363,7 +533,7 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 		def do_GET(self):
 			path = self.path.split("?", 1)[0]
 			if path == "/":
-				self._send_html(200, _PAIRING_HTML)
+				self._send_html(200, _BOARD_HTML)
 				return
 			if path == "/operator/pending":
 				# Localhost-only operator surface (D6).
@@ -389,7 +559,7 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 				if model is None:
 					self._send_json(503, {"error": "no board attached"})
 					return
-				self._send_json(200, _board_payload(model, card_defs))
+				self._send_json(200, _board_payload(model, card_defs, can_edit=store.can_edit(self._token())))
 				return
 			if path == "/events":
 				if not store.is_open():
@@ -492,7 +662,7 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 	return Handler
 
 
-def _board_payload(model, card_defs) -> dict:
+def _board_payload(model, card_defs, can_edit: bool = False) -> dict:
 	"""Build the ``GET /board`` JSON body from the model + optional card defs.
 
 	Board cells come straight from ``model.board_dict()`` (the single authority).
@@ -502,7 +672,7 @@ def _board_payload(model, card_defs) -> dict:
 	the page.  ``version`` is included so a client can reconcile against the SSE
 	stream (D10).
 	"""
-	payload = {"version": model.version, **model.board_dict()}
+	payload = {"version": model.version, "can_edit": bool(can_edit), **model.board_dict()}
 	if card_defs is not None:
 		payload["card_defs"] = [
 			{

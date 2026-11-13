@@ -1,8 +1,11 @@
 # Web Server Plan — REST + minimal HTML GUI
 
-Status: **rev 4 — Phases 0–3 implemented (2026-10-28).** Phases 0–3 are built and
-green (77 tests pass, ruff clean). See "Build status" below for what exists, where,
-and what remains. Original rev-3 decisions below are unchanged and still binding.
+Status: **rev 5 — Web bridge complete (2026-10-28).** Phases 0–3 plus the
+operator-session gate, per-friend edit permission, Tk approval dialog, card images
+over HTTP, the browser board page, and Polish are all built and green (87 tests
+pass, ruff clean). Persistence (D8) and the block list (D7) were dropped by partner
+decision. See "Build status" below for what exists and where. Original rev-3
+decisions below are unchanged and still binding.
 
 ## Build status (resume point)
 
@@ -41,16 +44,31 @@ granted at approval; `can_edit()` gates `POST /op` (`403` for read-only/unapprov
 auto-refreshing every 2s. A "☺ Friends" button (column 6) opens it; greyed out
 unless `--port` was supplied.
 
-**Not yet built (next up):**
-- **Card images over HTTP** — `GET /card/<n>.png` (D11, native resolution, cached by
-  card+rot). The page currently has no board view / image layer.
-- **Browser board page** — the HTML at `GET /` is still just the pairing form; needs
-  the waiting→board flow that consumes `/board` + `/events` and renders faces.
-- **Persistence (D8)** — approved peers to `<wdir>/web_peers.json`, survive restart.
-- **Block list (D7)** — deny + refuse re-pair from an IP.
-- **Token transport polish** — plan specified `Authorization: Bearer` + `SameSite`
-  cookie; current impl reads `X-Auth-Token` header or `?token=` query. Reconcile.
-- **Polish** — SSE polling fallback (D10) if needed; i18n of card text (Q19).
+**Card images over HTTP (D11): DONE.** `GET /card/<n>.png?rot=<0-3>` serves a
+native-resolution face as PNG. The faces live in the Tk app's lazily-built `images`
+cache (written on the Tk main thread); a new `card_png(card, rot)` provider reads it
+under `_images_lock`, applies the same CCW `(rot*90)` turn the Tk display uses, and
+memoises PNG bytes per `(card, rot)` in `_card_png_cache`. Both lazy-build write
+sites assign under the lock. The route is gated like the board (session-open +
+approved; read-only friends may watch faces); 404 when a face isn't built yet so the
+browser retries on the next SSE tick.
+
+**Browser board page: DONE.** `GET /` is now a single self-contained page
+(`_BOARD_HTML`) driving pairing → waiting → board. It consumes `/board` (state +
+`can_edit` flag), `/events` (SSE live refresh), `/card/<n>.png?rot=` (faces), and
+`POST /op` (click-to-rotate, only when `can_edit`). Explanatory text comes from
+`card_defs` served through `/board` — nothing hard-coded, so i18n stays open (Q19).
+
+**Polish: DONE.** Token transport reconciled with the plan: `_token()` now accepts
+`Authorization: Bearer <tok>` first, then `X-Auth-Token`, then `?token=` (the query
+path stays because `EventSource`/`<img>` can't set headers). D10 polling fallback
+added to the page: if SSE keeps failing it polls `/board` every 4s and upgrades back
+to SSE when it recovers.
+
+**Dropped (partner decision):** Persistence (D8) — no peer file; approved friends do
+NOT survive a restart (re-pair each session). Only the board's own save/load
+(existing app feature) is kept. Block list (D7) — not built; "Deny" only marks that
+client denied, it does not refuse re-pairing from an IP.
 
 **Walled-garden caveats (accepted for trusted-LAN use):** server binds `0.0.0.0` by
 default; bearer tokens travel in cleartext (no TLS); the operator boundary is the

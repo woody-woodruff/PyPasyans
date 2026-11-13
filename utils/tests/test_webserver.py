@@ -218,6 +218,38 @@ def test_board_returns_payload_when_approved(board_server):
 	assert len(payload["board"]) == 4  # 2x2 cells
 
 
+def test_bearer_authorization_header_accepted(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base)
+	# The plan's Authorization: Bearer transport works alongside X-Auth-Token.
+	req = urllib.request.Request(f"{base}/board")
+	req.add_header("authorization", f"Bearer {token}")
+	with urllib.request.urlopen(req) as resp:
+		assert resp.status == 200
+		assert json.loads(resp.read().decode("utf-8"))["can_edit"] is True
+
+
+def test_bearer_header_beats_stale_query(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base)
+	# A valid Bearer header wins even if the query token is junk.
+	req = urllib.request.Request(f"{base}/board?token=nope")
+	req.add_header("authorization", f"Bearer {token}")
+	with urllib.request.urlopen(req) as resp:
+		assert resp.status == 200
+
+
+def test_board_payload_reports_can_edit(board_server):
+	store, base, _model = board_server
+	# An editor token sees can_edit=True; a read-only token sees False.
+	editor = _approve(store, base, name="ed", allow_edits=True)
+	watcher = _approve(store, base, name="watch", allow_edits=False)
+	ed_payload = json.loads(_get(f"{base}/board", token=editor)[1])
+	watch_payload = json.loads(_get(f"{base}/board", token=watcher)[1])
+	assert ed_payload["can_edit"] is True
+	assert watch_payload["can_edit"] is False
+
+
 def test_board_blocked_until_approved(board_server):
 	_store, base, _model = board_server
 	_code, data = _post(f"{base}/pair", {"name": "hank"})
