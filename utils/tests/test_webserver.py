@@ -369,3 +369,100 @@ def test_unapproved_still_blocked_after_open(board_server):
 	_code, data = _post(f"{base}/pair", {"name": "mallory"})
 	_post(f"{base}/operator/open", {})  # door open, but mallory not approved
 	assert _get(f"{base}/board", token=data["id"])[0] == 401  # approval still required
+
+
+# --------------------------------------------------------------------------- #
+# Card faces over HTTP (GET /card/<n>.png) — cross-thread image cache seam
+# --------------------------------------------------------------------------- #
+
+# A 1x1 transparent PNG; the provider hands these back so we exercise the route
+# plumbing (gating, rot parsing, content-type) without needing real card art.
+_FAKE_PNG = bytes.fromhex(
+	"89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+	"0000000d4944415478da63fcffff3f0300050201000d6a0e2b0000000049454e44ae426082"
+)
+
+
+def _png_provider(card, rot):
+	"""Provider stub: returns bytes for card 7 only (rot folded), else None."""
+	if card == 7:
+		return _FAKE_PNG
+	return None
+
+
+@pytest.fixture
+def png_server():
+	store = PairingStore()
+	store.open_session()
+	httpd = start_server(store, 0, model=_model(), card_png=_png_provider)
+	base = f"http://127.0.0.1:{httpd.server_address[1]}"
+	try:
+		yield store, base
+	finally:
+		httpd.shutdown()
+		httpd.server_close()
+
+
+def _get_raw(url, token=None):
+	req = urllib.request.Request(url)
+	if token:
+		req.add_header("x-auth-token", token)
+	try:
+		with urllib.request.urlopen(req) as resp:
+			return resp.status, resp.headers.get("content-type"), resp.read()
+	except urllib.error.HTTPError as e:
+		return e.code, e.headers.get("content-type"), e.read()
+
+
+def test_card_png_served_when_approved(png_server):
+	store, base = png_server
+	token = _approve(store, base)
+	code, ctype, body = _get_raw(f"{base}/card/7.png?token={token}")
+	assert code == 200
+	assert ctype == "image/png"
+	assert body == _FAKE_PNG
+
+
+def test_card_png_rot_param(png_server):
+	store, base = png_server
+	token = _approve(store, base)
+	# rot is accepted (folded) and does not error.
+	code, _ctype, _body = _get_raw(f"{base}/card/7.png?rot=2&token={token}")
+	assert code == 200
+
+
+def test_card_png_not_built_is_404(png_server):
+	store, base = png_server
+	token = _approve(store, base)
+	code, _ctype, _body = _get_raw(f"{base}/card/9.png?token={token}")
+	assert code == 404
+
+
+def test_card_png_bad_id_is_400(png_server):
+	store, base = png_server
+	token = _approve(store, base)
+	code, _ctype, _body = _get_raw(f"{base}/card/nope.png?token={token}")
+	assert code == 400
+
+
+def test_card_png_blocked_until_approved(png_server):
+	_store, base = png_server
+	_code, data = _post(f"{base}/pair", {"name": "ro"})
+	code, _ctype, _body = _get_raw(f"{base}/card/7.png?token={data['id']}")
+	assert code == 401  # session open, but not approved
+
+
+def test_card_png_locked_when_session_closed(png_server):
+	store, base = png_server
+	token = _approve(store, base)
+	store.close_session()
+	code, _ctype, _body = _get_raw(f"{base}/card/7.png?token={token}")
+	assert code == 423  # master door closed
+
+
+def test_card_png_readonly_friend_can_watch(png_server):
+	store, base = png_server
+	token = _approve(store, base, name="watcher", allow_edits=False)
+	# Read-only friends may see faces (they watch the board).
+	code, _ctype, _body = _get_raw(f"{base}/card/7.png?token={token}")
+	assert code == 200

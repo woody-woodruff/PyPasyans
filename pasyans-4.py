@@ -107,10 +107,12 @@ Usage
 # ---------------------------------------------------------------------------
 # Standard library
 # ---------------------------------------------------------------------------
+import io
 import json
 import pathlib
 import random
 import sys
+import threading
 import tkinter as tk
 from datetime import datetime
 from functools import partial
@@ -598,6 +600,41 @@ _debug_text: tk.Text | None = None
 _pairing_store: "PairingStore | None" = None
 _web_server = None
 
+#: Cross-thread image cache.  ``images`` (the native-resolution PIL faces) is
+#: built lazily on the Tk main thread as cards are revealed, but the web bridge
+#: serves faces from ``ThreadingHTTPServer`` worker threads.  ``_images_lock``
+#: guards reads/writes of the shared list so a worker never serialises a half-
+#: built face; ``_card_png_cache`` memoises the PNG encoding per (card, rot) so
+#: repeat requests skip PIL entirely (D11: native resolution, cached by card+rot).
+_images_lock = threading.Lock()
+_card_png_cache: dict[tuple[int, int], bytes] = {}
+
+
+def card_png(card: int, rot: int) -> bytes | None:
+	"""Native-resolution PNG of ``card`` rotated ``rot`` CCW quarter-turns.
+
+	Provider handed to the web bridge (``start_server``).  Reads the lazily-built
+	``images`` cache under ``_images_lock`` (written on the Tk main thread), applies
+	the same ``(rot * 90)`` counter-clockwise turn the Tk display uses, and encodes
+	PNG.  Returns ``None`` when the face isn't built yet (card not revealed) so the
+	route answers 404 and the browser retries on the next SSE tick.
+	"""
+	rot %= 4
+	key = (card, rot)
+	cached = _card_png_cache.get(key)
+	if cached is not None:
+		return cached
+	with _images_lock:
+		img = images[card] if 0 <= card < len(images) else None
+		if img is None:
+			return None
+		face = img if rot == 0 else img.rotate(rot * 90)
+		buf = io.BytesIO()
+		face.save(buf, format="PNG")
+	data = buf.getvalue()
+	_card_png_cache[key] = data
+	return data
+
 #: Card index -> image source (``'prebuilt'`` | ``'compositor'``), recorded
 #: at lazy-generation time so debug dumps can show which path produced the
 #: base image (relevant to the rotation-convention investigation).
@@ -967,12 +1004,14 @@ def click_card(x: int, y: int) -> None:
 				# compositor bakes upright to the same CCW convention and needs
 				# no correction.)  Direction here is CW (-90); flip to +90 if
 				# the art reads the wrong way round.
-				images[card] = Image.open(pre_built).resize((card_size, card_size), Image.LANCZOS).rotate(-90)
-				_img_src[card] = "prebuilt"
+				with _images_lock:
+					images[card] = Image.open(pre_built).resize((card_size, card_size), Image.LANCZOS).rotate(-90)
+					_img_src[card] = "prebuilt"
 			else:
 				# Generate via compositor (source pool or procedural fallback).
-				images[card] = compositor.generate_face(card)
-				_img_src[card] = "compositor"
+				with _images_lock:
+					images[card] = compositor.generate_face(card)
+					_img_src[card] = "compositor"
 
 		_hide_loading()
 		_status_msg.set(f"Card {card} revealed at ({x}, {y}).")
@@ -1811,7 +1850,7 @@ def main() -> None:
 	# ---------------------------------------------------------------------------
 	if args.port is not None:
 		_pairing_store = PairingStore()
-		_web_server = start_server(_pairing_store, args.port, model=model, card_defs=card_defs)
+		_web_server = start_server(_pairing_store, args.port, model=model, card_defs=card_defs, card_png=card_png)
 		_friends_btn.state(["!disabled"])  # web layer on: enable the approval dialog
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
 

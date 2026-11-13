@@ -206,7 +206,7 @@ document.getElementById('pair').addEventListener('submit', async (e) => {
 """
 
 
-def _make_handler(store: PairingStore, model=None, card_defs=None):
+def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None):
 	"""Build a request-handler class bound to ``store`` (and the board model).
 
 	Kept as a factory so the handler closes over the store/model without
@@ -292,6 +292,41 @@ def _make_handler(store: PairingStore, model=None, card_defs=None):
 				# Client disconnected; end the stream quietly.
 				return
 
+		def _send_card_png(self, card_png) -> None:
+			"""Serve a native-resolution card face as PNG (D11).
+
+			Path is ``/card/<n>.png`` with an optional ``?rot=<0-3>`` (the browser
+			asks for the face at the cell's current rotation).  ``card_png`` returns
+			cached PNG bytes or ``None`` when that face isn't built yet — in which
+			case we answer 404 and the browser retries on the next SSE tick.
+			"""
+			from urllib.parse import parse_qs, urlparse
+
+			parsed = urlparse(self.path)
+			stem = parsed.path.rsplit("/", 1)[-1]  # "<n>.png"
+			digits = stem.split(".", 1)[0]
+			if not digits.isdigit():
+				self._send_json(400, {"error": "bad card id"})
+				return
+			rot = 0
+			qs = parse_qs(parsed.query)
+			if qs.get("rot"):
+				try:
+					rot = int(qs["rot"][0]) % 4
+				except ValueError:
+					rot = 0
+			data = card_png(int(digits), rot)
+			if data is None:
+				self._send_json(404, {"error": "face not built yet"})
+				return
+			self.send_response(200)
+			self.send_header("content-type", "image/png")
+			self.send_header("content-length", str(len(data)))
+			# Faces are immutable per (card, rot); cache hard on the client.
+			self.send_header("cache-control", "public, max-age=86400")
+			self.end_headers()
+			self.wfile.write(data)
+
 		def _handle_op(self, model, data: dict) -> None:
 			"""Apply the single web mutation (D13): ``rotate_ccw`` on a cell.
 
@@ -367,6 +402,22 @@ def _make_handler(store: PairingStore, model=None, card_defs=None):
 					self._send_json(503, {"error": "no board attached"})
 					return
 				self._send_sse(model)
+				return
+			if path.startswith("/card/"):
+				# Native-resolution card face (D11).  Gated like the board: the
+				# session must be open and the token approved (read-only friends
+				# may watch faces too).  ``card_png`` serialises the lazily-built
+				# PIL cache off the Tk thread; 404 if that face isn't built yet.
+				if not store.is_open():
+					self._send_json(423, {"error": "session closed"})
+					return
+				if not store.is_approved(self._token()):
+					self._send_json(401, {"error": "not paired/approved"})
+					return
+				if card_png is None:
+					self._send_json(503, {"error": "no image provider attached"})
+					return
+				self._send_card_png(card_png)
 				return
 			self._send_json(404, {"error": "not found"})
 
@@ -465,7 +516,7 @@ def _board_payload(model, card_defs) -> dict:
 	return payload
 
 
-def start_server(store: PairingStore, port: int, host: str = "0.0.0.0", model=None, card_defs=None):
+def start_server(store: PairingStore, port: int, host: str = "0.0.0.0", model=None, card_defs=None, card_png=None):
 	"""Start a ``ThreadingHTTPServer`` on ``host:port`` and return it.
 
 	The caller owns the returned server and must call ``shutdown()`` /
@@ -476,7 +527,7 @@ def start_server(store: PairingStore, port: int, host: str = "0.0.0.0", model=No
 	(the authoritative ``BoardModel``) and the optional ``card_defs`` array enable
 	the Phase 2 ``/board`` + ``/events`` and Phase 3 ``/op`` routes.
 	"""
-	httpd = ThreadingHTTPServer((host, port), _make_handler(store, model, card_defs))
+	httpd = ThreadingHTTPServer((host, port), _make_handler(store, model, card_defs, card_png))
 	thread = threading.Thread(target=httpd.serve_forever, daemon=True)
 	thread.start()
 	httpd._pasyans_thread = thread  # keep a handle so it is not GC'd
