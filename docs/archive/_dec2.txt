@@ -1,0 +1,134 @@
+### PAGE-SERVE SUBSTITUTION (425,445)
+				tok = auth[7:].strip()
+				if tok:
+					return tok
+			tok = self.headers.get("x-auth-token")
+			if tok:
+				return tok
+			# Lazy import keeps the module import-time surface small.
+			from urllib.parse import parse_qs, urlparse
+
+			qs = parse_qs(urlparse(self.path).query)
+			vals = qs.get("token")
+			return vals[0] if vals else None
+
+		def _send_sse(self, model) -> None:
+			"""Stream ``{version}`` over Server-Sent Events until the client drops.
+
+			D10 primary push channel.  Polls ``model.version`` on a short tick and
+			emits only on change; the model has no event object, so a low-frequency
+			poll is the simplest correct bridge (a Condition would require threading
+			a notifier through every Tk mutator).  Kept short-lived per request: the
+			client reconnects, so a dropped socket unwinds on the next write.
+
+### FRIENDS ENDPOINTS (446,500)
+			"""
+			self.send_response(200)
+			self.send_header("content-type", "text/event-stream")
+			self.send_header("cache-control", "no-cache")
+			self.send_header("connection", "close")
+			self.end_headers()
+			last = None
+			try:
+				while True:
+					version = model.version
+					if version != last:
+						self.wfile.write(f"data: {json.dumps({'version': version})}\n\n".encode())
+						self.wfile.flush()
+						last = version
+					time.sleep(0.5)
+			except (BrokenPipeError, ConnectionResetError, OSError):
+				# Client disconnected; end the stream quietly.
+				return
+
+		def _send_card_png(self, card_png) -> None:
+			"""Serve a native-resolution card face as PNG (D11).
+
+			Path is ``/card/<n>.png`` with an optional ``?rot=<0-3>`` (the browser
+			asks for the face at the cell's current rotation).  ``card_png`` returns
+			cached PNG bytes or ``None`` when that face isn't built yet — in which
+			case we answer 404 and the browser retries on the next SSE tick.
+			"""
+			from urllib.parse import parse_qs, urlparse
+
+			parsed = urlparse(self.path)
+			stem = parsed.path.rsplit("/", 1)[-1]  # "<n>.png"
+			digits = stem.split(".", 1)[0]
+			if not digits.isdigit():
+				self._send_json(400, {"error": "bad card id"})
+				return
+			rot = 0
+			qs = parse_qs(parsed.query)
+			if qs.get("rot"):
+				try:
+					rot = int(qs["rot"][0]) % 4
+				except ValueError:
+					rot = 0
+			data = card_png(int(digits), rot)
+			if data is None:
+				self._send_json(404, {"error": "face not built yet"})
+				return
+			self.send_response(200)
+			self.send_header("content-type", "image/png")
+			self.send_header("content-length", str(len(data)))
+			# Faces are immutable per (card, rot); cache hard on the client.
+			self.send_header("cache-control", "public, max-age=86400")
+			self.end_headers()
+			self.wfile.write(data)
+
+		def _handle_op(self, model, data: dict) -> None:
+
+### START_SERVER (652,705)
+					self._send_json(403, {"error": "not permitted to edit"})
+					return
+				if model is None:
+					self._send_json(503, {"error": "no board attached"})
+					return
+				data = self._read_json()
+				self._handle_op(model, data)
+				return
+			self._send_json(404, {"error": "not found"})
+
+	return Handler
+
+
+def _board_payload(model, card_defs, can_edit: bool = False) -> dict:
+	"""Build the ``GET /board`` JSON body from the model + optional card defs.
+
+	Board cells come straight from ``model.board_dict()`` (the single authority).
+	``card_defs`` is passed through verbatim as ``card_defs`` (name / short title
+	/ interpretations) so explanatory text is never hard-coded in HTML — keeps
+	i18n open (Q19): translating later means translating the card-list CSV, not
+	the page.  ``version`` is included so a client can reconcile against the SSE
+	stream (D10).
+	"""
+	payload = {"version": model.version, "can_edit": bool(can_edit), **model.board_dict()}
+	if card_defs is not None:
+		payload["card_defs"] = [
+			{
+				"title": str(row[0]),
+				"interpretations": [str(row[c]) for c in range(1, 5)],
+				"short_title": str(row[5]),
+				"name": str(row[6]),
+			}
+			for row in card_defs
+		]
+	return payload
+
+
+def start_server(store: PairingStore, port: int, host: str = "0.0.0.0", model=None, card_defs=None, card_png=None):
+	"""Start a ``ThreadingHTTPServer`` on ``host:port`` and return it.
+
+	The caller owns the returned server and must call ``shutdown()`` /
+	``server_close()`` on teardown.  Binding is **``0.0.0.0`` by default** so
+	friends on the LAN can reach the board; the server is started only when
+	``--port`` is supplied (D12).  Bearer tokens travel in cleartext with no TLS,
+	so this is trusted-LAN only (see the walled-garden note above).  ``model``
+	(the authoritative ``BoardModel``) and the optional ``card_defs`` array enable
+	the Phase 2 ``/board`` + ``/events`` and Phase 3 ``/op`` routes.
+	"""
+	httpd = ThreadingHTTPServer((host, port), _make_handler(store, model, card_defs, card_png))
+	thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+	thread.start()
+	httpd._pasyans_thread = thread  # keep a handle so it is not GC'd
+	return httpd
