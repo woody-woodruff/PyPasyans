@@ -1,8 +1,17 @@
 # PyPasyans
 
-A Python engine for **Pasyans** — a cartomancy (fortune-telling) deck — with a
-Tkinter GUI, an in-memory card compositor, and a toolchain that builds complete
-card sets from numbered source images.
+[![CI](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml/badge.svg)](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](https://www.python.org/downloads/)
+[![License: PolyForm NC](https://img.shields.io/badge/code-PolyForm%20NC%201.0.0-lightgrey)](LICENSE)
+[![Tests](https://img.shields.io/badge/tests-86%20passing-brightgreen)](#quick-start)
+[![Style: ruff](https://img.shields.io/badge/code%20style-ruff-blue)](https://github.com/astral-sh/ruff)
+
+A Python engine for **Pasyans** — a cartomancy (fortune-telling) deck. It pairs a
+Tkinter desktop GUI with an in-memory card compositor, a build toolchain that
+assembles complete card sets from numbered source images, and an embedded web
+bridge that lets a small group of paired friends watch and rotate cards live on a
+local network. The whole thing is backed by a headless test suite that exercises
+the model, compositor, toolchain, and web bridge without needing a display.
 
 > **Lineage.** PyPasyans grew out of an early engine written for the *Russian
 > Gypsy Fortune Telling* tradition (`pasyans-3.py`, now archived). That
@@ -14,7 +23,7 @@ card sets from numbered source images.
 
 - **Deck engine** (`pasyans/deck.py`) — card definitions, edge matrices, and
   layout logic, extracted into a clean, tested package.
-- **GUI** (`pasyans-4.py`) — Tkinter app that renders deals from pre-built
+- **GUI** (`pasyans4.py`) — Tkinter app that renders deals from pre-built
   card faces *or* composes the whole deck **in memory** from a directory of
   numbered source images (`--sources`), no pre-built assets required.
 - **Wizard** (`pasyans-wizard.py`) — Tkinter launcher for the engine.
@@ -22,7 +31,30 @@ card sets from numbered source images.
   (`make_set.py`), compose card faces (`compose_set.py`), and export sets
   (`export_set.py`).
 - **Tested** — `pytest` suite covering deck logic, the `compose_set` toolchain,
-  and session round-trips (33 tests, all passing on Python 3.12).
+  model state, and the web bridge (86 passing, 1 skipped on Python 3.12).
+
+## Architecture at a glance
+
+The engine is built around a single source of truth. `pasyans/model.py` holds a
+Tk-free, numpy-backed `BoardModel` that owns all board state and the mystical
+RNG; the Tkinter GUI and the web bridge are both thin views over that one model,
+so the desktop and the browser can never disagree about the board.
+
+```
+pasyans/
+  model.py      BoardModel — Tk-free, numpy-backed board state + RNG (single authority)
+  webserver.py  embedded REST + SSE web bridge (pairing, roles, live events)
+  deck.py       card-set composition + the compose_set toolchain
+  cli.py        shared argument parsing
+pasyans4.py     Tkinter GUI entry point (the `pypasyans` console command)
+utils/          build tools (compose_set, export_set, card-def generators) + tests
+```
+
+The web bridge is deliberately a *collaborative viewing layer for a trusted local
+network*, not a public web service: clients pair and wait for an operator to
+approve them, most peers are read-only, and the single mutation available to them
+is a card rotation. That least-privilege model is documented in
+[SECURITY.md](SECURITY.md). See `docs/WEB_BRIDGE_PLAN.md` for the full design.
 
 ## Quick start
 
@@ -31,13 +63,13 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"   # numpy, Pillow (+ pyflakes, pytest, ruff)
 
 # Run the GUI from a directory of numbered source images:
-PYTHONPATH=utils python3 pasyans-4.py --sources LoremIpsoCards --seed 7
+PYTHONPATH=utils python3 pasyans4.py --sources LoremIpsoCards --seed 7
 
 # Run the GUI with the web bridge on (LAN friends can pair + watch/play):
-PYTHONPATH=utils python3 pasyans-4.py --sources LoremIpsoCards --seed 7 --port 8000
+PYTHONPATH=utils python3 pasyans4.py --sources LoremIpsoCards --seed 7 --port 8000
 #   Opens a pairing page at http://<host>:8000/. The interactive user is the
-#   operator: approve friends from the in-app "Friends" dialog, then open the
-#   session. Trusted-LAN only — bearer tokens travel in cleartext (no TLS).
+#   operator: approve / deny / block friends from the in-app "Friends" dialog, then
+#   open the session. Trusted-LAN only — bearer tokens travel in cleartext (no TLS).
 
 # Run the tests:
 python3 -m pytest utils/tests -q
@@ -47,7 +79,7 @@ python3 -m pytest utils/tests -q
 
 ```
 pasyans/            core package: deck engine, BoardModel, CLI parsing, web bridge
-pasyans-4.py        main GUI engine
+pasyans4.py        main GUI engine
 pasyans-wizard.py   Tkinter launcher
 utils/              card-set generation / composition / export tools
 utils/tests/        pytest suite (image fixtures in LoremIpsoCards/)

@@ -1,224 +1,229 @@
-# Enterprise Project Document — PyPasyans
+# Enterprise Project Documentation
 
-**Project:** PyPasyans — Pasyans divination deck — GUI engine and card-composition toolchain (early engine: pasyans-3.py, inspired by Russian Gypsy Fortune Telling)
-**Document date:** 2026-10-27 · **Reviewed by:** automated full-repo review (all Python files read or structure-extracted; commands run on this machine)
-**Status legend:** ✅ verified by execution · 🔎 read in review · ⚠️ known issue
+> **Status: Active.** Phases 1–3 of the web bridge are complete and in use; the
+> project has since grown card-face and slot-image serving, JSON/CLI void
+> configuration, a packaged console entry point, and a CI/quality toolchain.
+> **Version 0.5.0.** 87 tests (86 passing, 1 skipped) on Python 3.12.
 
-> **Historical snapshot.** This is a point-in-time audit from 2026-10-27. The
-> tree and "no git / no pyproject" notes predate the project rename/restart:
-> since then the repo gained git history, `pyproject.toml`, `lint.sh`, and a
-> 33-test suite, and `LoremIpso2/`, `BabaPetcaCardImages/`,
-> `pasyans-4-sources.py`, and `test_wedge_compositor.py` have been removed or
-> archived. Read it for the domain model and conventions — not as a current
-> inventory.
+This document is the project's living enterprise record: what "enterprise"
+means here, how the project got here (milestones and lineage), where it stands,
+the design decisions behind it, and an inventory of its artifacts — both the
+ones archived in-tree and the ones that have been retired but remain recoverable
+from git. It complements the per-phase design plans in `docs/` and the
+human-facing narrative in the [README](../README.md).
 
----
+## What "enterprise" means here
 
-## 1. Executive Summary
+This is a personal project, not a company. "Enterprise" is a deliberate
+aspiration — the practices a production system would have, applied to a
+hobby codebase because they make it better:
 
-This repository builds and plays a **Pasyans** divination deck: a 5×5 board of 25
-cards laid face-down; the player reveals each card in a random orientation, and
-adjacent cards whose touching edge values sum to zero form a *match*, highlighted
-with a coloured border. Match interpretations come from a per-card CSV or are
-generated dynamically. 🔎
+| Practice | Status |
+| --- | --- |
+| Version control with meaningful history | ✅ git, clean history, per-phase commits |
+| Dependency declaration | ✅ `pyproject.toml` (PEP 621) with version pins |
+| Reproducible environments | ✅ `pip install -e ".[dev]"` |
+| Linting / static analysis | ✅ pyflakes + ruff (check + format) via `lint.sh` |
+| Automated tests | ✅ 87 tests (86 passing, 1 skipped), `pytest` |
+| Continuous integration | ✅ GitHub Actions (lint + test on 3.12/3.13) |
+| Pre-commit quality gates | ✅ `.pre-commit-config.yaml` |
+| Documentation | ✅ this doc, phase plans, README, CHANGELOG |
+| Security model | ✅ pairing + operator approval + role separation; see [SECURITY.md](../SECURITY.md) |
+| Release management | ✅ semver + [CHANGELOG.md](../CHANGELOG.md) |
+| Licensing | ✅ PolyForm Noncommercial (code) + PolyForm NC (card art) |
+| Contributing guide | ✅ [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| CI-enforced code review | ✅ PRs run the same lint/test gates as `main` |
+| Type checking | ⏳ type hints present, no mypy gate yet |
+| Packaging / distribution | ⏳ editable install + console entry point; no PyPI publish |
+| Configuration management | ⏳ CLI flags + JSON files; no config-file layer yet |
+| Observability | ⏳ logging via print; no structured logging |
 
-Two generations of the engine coexist:
+The ⏳ rows are the honest gaps. The rest is real.
 
-| Engine | Role | Deck source |
-|---|---|---|
-| `pasyans-3.py` (1547 ln) | previous generation | pre-baked assets: `RGTCards/RGCard-<i>.tiff` + `RGTList.csv` edge matrix |
-| `pasyans-4.py` (1927 ln) | **current** | same, **plus** can build the whole deck **in memory** from a directory of numbered source images (`--sources`), no pre-baked assets needed |
+## Project history & milestones
 
-A `utils/` toolchain composes cards from source art (four triangular "wedges"
-per card), exports the asset tree the engine loads, and self-tests the geometry.
+### Lineage
 
-**Verified working:** `pasyans-4.py --self-test` passes **9/9** with
-`PYTHONPATH=utils` ✅. Without it, the engine crashes on import of `compose_set` ⚠️ (§7.1).
+The engine has evolved through a small family of single-file programs before
+today's package layout. The naming is part of the history, so it is recorded
+here explicitly:
 
----
+- **`pasyans-3.py`** — the monolithic predecessor: the full Tkinter engine, the
+  card compositor, and the `compose_set` toolchain in one file. **Archived** in
+  `docs/archive/pasyans-3.py`.
+- **`pasyans-4-sources.py`** — the first cut of the fourth-generation engine,
+  carrying the card *source* material. **Lost** (deleted in commit `a761448`);
+  recoverable from git — see [Artifacts](#artifacts-archive--lineage).
+- **`pasyans-4.py`** — the fourth-generation engine, and the file from which the
+  `pasyans/` package modules were extracted during the Phase 2 split. Renamed to
+  **`pasyans4.py`** (a valid module name) so it can back the `pypasyans` console
+  entry point.
+- **`pasyans/` package + `pasyans4.py`** — the current layout: a Tk-free
+  `model.py`, the web `webserver.py`, `deck.py`, `cli.py`, and the GUI entry
+  point.
 
-## 2. Repository Layout
+### Milestone timeline
+
+| Date | Milestone | Key commits |
+| --- | --- | --- |
+| 2026-11-10 | **Initial clean-history release** — engine, in-memory compositor, `compose_set` toolchain, README | `c3e1aa2`, `66d0b41`, `4186997` |
+| 2026-11-10 | **Image toolchain** — enhance/upscale/slice/contact-sheet, then extract → match → `make_card_defs` | `6719545`, `315647c`, `483647e`, `0c07b6a` |
+| 2026-11-10 | **Export + card-def generators** — `export_set` (PNG/PDF), LoremIpso/RGTC def tools | `3633999`, `6223732` |
+| 2026-11-10 | **Licensing** — PolyForm Noncommercial (code) + PolyForm NC (card art) | `2042958`, `4d3280d` |
+| 2026-11-11 | **Project rename/restart** — legacy assets cleaned up (retires `pasyans-4-sources.py`, BabaPetca set) | `a761448` |
+| 2026-11-11 | **Phase 0 — quality floor** — `pyproject.toml`, `lint.sh` (pyflakes + ruff), ruff config (tabs, 176 cols), pytest suite (deck + compose_set) | `5398474`, `658677c`, `2306138`, `8644523` |
+| 2026-11-11 | **Enterprise + web-bridge design docs** | `690409c`, `6a7313c` |
+| 2026-11-11 | **Web bridge Phase 1** — localhost REST/SSE, pairing, operator gate; hardened over review (thread-safe store, token timing, SSE backpressure, CORS) | `786910d`, `524319b`, `7700065` |
+| 2026-11-11 | **Web bridge Phase 2** — `BoardModel` extracted from the GUI (Tk-free, numpy) as the single source of truth; web bridge reads it | `5574574`, `6431724`, `2810435`, `6696883` |
+| 2026-11-12 | **Utils outputs default to the card-set directory** | `4bf5d15` |
+| 2026-11-12 | **Web bridge Phase 3** — operator can rotate cards from the web page; bridge exposed on the LAN (`0.0.0.0`) by default | `0775776`, `515827c` |
+| (current) | **Serving + config + packaging + CI** — card faces (`/card/`) and slot images (`/slot/`) served to the web; `--void-file`/`--slot-img-file`; `pypasyans` console entry point + `pasyans4.py` rename; GitHub Actions CI; CHANGELOG/CONTRIBUTING/SECURITY/Makefile/pre-commit | working tree |
+
+*(The 2026-11-10 "initial release" appears as several commits because the public
+history was rebuilt clean at the start; treat them as one release event.)*
+
+## Current state
+
+The project is a working Tkinter application with a packaged console entry
+point (`pypasyans`), a toolchain, a test suite, a linter, CI, and a live web
+bridge. The web bridge has completed all three planned phases and now also
+serves native-resolution card faces and per-slot background images.
+
+## Architecture
 
 ```
-PyPasyans/
-├── pasyans-4.py            current engine (tkinter GUI + in-memory wedge deck)   🔎
-├── pasyans-3.py            previous engine (pre-baked assets only)                🔎
-├── ScratchPad.py           59-line scratch script                                 🔎
-├── launnchCards.sh         launcher — BROKEN: runs missing RussianTarot.py        ⚠️
-├── utils/                  card-composition toolchain                             🔎
-│   ├── compose_set.py          core library (409 ln): sample_set, wedge geometry
-│   ├── export_set.py           emits engine asset tree (RGCard-<i>.tiff, RGTList.csv, RGTCards.csv)
-│   ├── make_set.py             DRAFT v0.1 set generator (pre-compose_set)
-│   ├── make_lorem_defs.py      builds Lorem Ipsum card-definition CSV
-│   ├── wedge_demo.py           renders one 4-wedge card + 4 views (geometry proposal, spec §3.3)
-│   └── test_wedge_compositor.py standalone test — broken cwd assumptions          ⚠️
-├── docs/
-│   ├── pasyans-card-spec.md    card geometry/format spec (394 ln)
-│   ├── RUNNING.md              run guide (CLI, IDLE, Python Launcher, BBEdit); facts checked 2026-10-26
-│   ├── pasyans-card-spec.md / Notes-Table 1.csv   (Notes CSV is empty — headers only) ⚠️
-│   └── Baba Petca-Baba Petca's Pasyans Cards.csv  card-definition sheet; columns present, data mostly unfilled
-├── RGTCards/               27 files: RGCard-<i>.tiff faces (engine needs 25 + RGTList.csv)
-├── LoremIpsoCards/         numbered art sources ("01-SunsEye.png" …) — engine convention: filename starts with source number
-├── LoremIpso2/             24 files: RGTCards.csv + deepimg-*.png art
-├── BabaPetcaCardImages/    56 deepimg-*.png art sources
-├── .spyproject/            Spyder IDE project config
-└── __pycache__/            note: contains "pasyans-4.cpython-312.py" (odd name — should be .pyc) ⚠️
+pasyans4.py          Tkinter GUI entry point (the `pypasyans` console command)
+pasyans-wizard.py    graphical launcher (builds the engine command line)
+pasyans/
+  model.py           BoardModel — Tk-free, numpy-backed board state + RNG
+  webserver.py       embedded REST + SSE web bridge (stdlib http.server only)
+  deck.py            card-set composition + the compose_set toolchain
+  cli.py             shared argument parsing
+  web/board.html     the web view (vanilla JS, no framework)
+utils/               build tools (compose_set, export_set, card-def generators)
+utils/tests/         the pytest suite
+docs/                this doc + per-phase design plans + archive/
 ```
 
-**No git repository, no venv, no requirements.txt / pyproject.toml / setup.py.** ⚠️
+The single most important structural fact: **all board state lives in one
+`BoardModel`** (`pasyans/model.py`). The Tkinter GUI and the web bridge are both
+thin views over it, so the desktop and the browser can never disagree about the
+board. This is the property that made the web bridge cheap to build and cheap to
+keep correct.
 
----
+## Artifacts: archive & lineage
 
-## 3. Domain Model & Conventions
+The project keeps its history legible in two places: files archived **in-tree**
+under `docs/archive/`, and files **retired from the tree** but still recoverable
+from git history.
 
-- **Signed card id:** `-n` = LEFT half of source `n`, `+n` = RIGHT half. Sources are 1..50. 🔎
-- **Wedge faces:** each card square is split by its diagonals into four wedges,
-  slots ordered **top, right, bottom, left**. Every wedge is used exactly once per
-  deck (100 wedge slots / 100 source-halves), and no face carries both halves of
-  one source. ✅ (enforced by `--self-test`)
-- **Edge matrix:** `RGTList.csv`, 25×4 signed `np.byte` (int8) — edges per card in
-  slot order. Matches are adjacent edges summing to **0**; a match must be
-  *completable by rotation* (board self-test reported 20 of 80 adjacencies). ✅
-- **Interpretations:** `RGTCards.csv`, 25×7 quoted strings; the engine indexes
-  column 6. ✅ (shape checked by self-test)
-- **Board:** `GRID_SIZE = 5`, 25 cards, `card_size` from `-s/--size` (default 300 px). 🔎
+### Current archive (`docs/archive/`)
 
----
+These are superseded but retained for reference — design notes, the pre-package
+monolith, and scratch harnesses:
 
-## 4. Engine: pasyans-4.py (current)
+| Artifact | What it is |
+| --- | --- |
+| `pasyans-3.py` | The pre-package monolithic engine (superseded by the `pasyans/` split) |
+| `requirements.txt` | Pre-`pyproject.toml` dependency list (superseded by PEP 621 metadata) |
+| `RUNNING.md` | Early run/build instructions (folded into the README) |
+| `DEBUG_PLAN_card_rotation.md` | Card-rotation debugging plan |
+| `DESIGN_csv_header_ingest.md` | Card-CSV header-ingest design notes |
+| `Notes-Table 1.csv` | Reference data table |
+| `ScratchPad.py`, `_scratch_match_harness.py`, `_extract_html.py`, `wedge_demo.py` | Scratch / investigation harnesses |
+| `_dec.txt`, `_dec2.txt`, `_dec3.txt`, `_fh.txt` | Decision / working notes |
+| `launnchCards.sh` | Early launch script (note the historical filename typo, kept as-is) |
 
-Structure (line numbers from this review): 🔎
+### Lost artifacts (recoverable from git)
 
-| Component | Line | Purpose |
-|---|---|---|
-| `CardDataGenerator` | 138 | edge values / card list generation |
-| `ImageCompositor` | 217 | composes card faces from halves (v3-era path) |
-| `WedgeCompositor` | 523 | **new in v4** — 4-wedge in-memory composition; delegates sampling to `utils/compose_set.py` |
-| `ScrollableFrame` | 623 | ttk board container |
-| `_build_arg_parser` | 659 | CLI (independently testable by design) |
-| `card_image_path` / `_load_or_generate_card_list` / `_load_card_defs` | 810/879/912 | asset resolution: pre-baked vs in-memory |
-| `find_matches` / `match_cards` / `click_card` / `show_card_rot` / `reset_cards` … | 1428–1808 | game loop, reveal, match highlighting |
+These were removed from the tree — mostly during the 2026-11-11 project
+rename/restart — but are **not gone**; git retains them.
 
-**CLI (verified flags):** `-s/--size` (default 300), `--seed`, `--dry-run`,
-`--self-test`, `--dump-cards <dir>` (writes faces + `sheet.png`),
-`--sources` (alias of `--source-images`; either implies `--random-cards`, so
-`RGTList.csv` is never read). ✅
+| Artifact | Retired in | Recovery |
+| --- | --- | --- |
+| `pasyans-4-sources.py` | `a761448` (rename/restart) | `git show a761448^:pasyans-4-sources.py` |
+| `BabaPetcaCardImages/` (card set + CSV) | `a761448` (rename/restart) | `git show a761448^:BabaPetcaCardImages/` |
+| `sessions/Deal-01-Code.json`, `sessions/Deal-01-Hand.json` | `4bf5d15` (outputs moved to the card-set dir) | `git show 4bf5d15^:sessions/` |
 
-**Note:** the GUI is built at **module level** — there is no
-`if __name__ == "__main__":` guard, so importing the file constructs the app.
-This is why the standalone test extracts source text instead of importing. 🔎
+To restore any of them to the working tree, use
+`git checkout <commit>^ -- <path>` (the `^` selects the parent of the deletion
+commit). They are listed here so the lineage is documented rather than silently
+lost.
 
----
+## Design decisions
 
-## 5. Toolchain: utils/
+### Single source of truth (Phase 2)
 
-- **`compose_set.py`** — the core library: `sample_set(rng, pool, n)` picks a legal
-  25-card set (signed ids, wedge discipline), geometry helpers, plan validation. 🔎
-- **`export_set.py`** — composes a set **and emits the exact asset tree**
-  `pasyans-3.py` loads into a working dir: `RGCard-<i>.tiff` (i = 0..24),
-  `RGTList.csv` (25×4 signed int8, REQUIRED), `RGTCards.csv` (25×7 quoted). 🔎
-- **`make_set.py`** — DRAFT v0.1, predates `compose_set`; kept for reference. 🔎
-- **`wedge_demo.py`** — geometry proof-of-concept (rotation+translation only, no
-  mirror/scale); marked *unconfirmed* against spec §3.3. 🔎
-- **`make_lorem_defs.py`** — generates the Lorem Ipsum definitions CSV. 🔎
-- **`test_wedge_compositor.py`** — standalone test that regex-extracts
-  `WedgeCompositor` source from `pasyans-4.py` (a workaround for the missing
-  `__main__` guard). ⚠️ Broken: it reads `pasyans-4.py` from cwd (needs repo root)
-  but expects sources at `../LoremIpsoCards` (needs `utils/` as cwd) — it cannot
-  pass from either location as written.
+`BoardModel` is a Tk-free, numpy-backed class holding all board state and the
+mystical RNG. The GUI and the web bridge both read it. This was the pivotal
+decision: once state lived in one place, the web bridge became a thin read/
+mutate view rather than a parallel implementation that could drift.
 
----
+### Web bridge: stdlib only
 
-## 6. Environment & Dependencies
+The bridge is built on Python's `http.server` (`BaseHTTPRequestHandler` +
+`ThreadingHTTPServer`) with no web framework. It exposes a small REST surface
+plus a Server-Sent-Events stream, with a polling fallback. Keeping it dependency
+-free was a deliberate constraint.
 
-Verified on this machine (2026-10-27): ✅
+### Pairing + operator approval
 
-| Item | Value |
-|---|---|
-| Python | 3.12.3 — `/usr/local/bin/python3` (framework build; matches IDLE per RUNNING.md) |
-| numpy | 2.5.4 |
-| Pillow | 10.3.0 |
-| tkinter | available (system Tcl/Tk) |
-| IDE | Spyder (`.spyproject/` present) |
+Clients `POST /pair` to mint a *pending* token; an operator on the loopback
+interface must approve it before any data route responds. Unapproved tokens get
+`401` on `/board`, `/events`, `/card/*`, and `/slot/*`; data routes return `423`
+until the operator opens the session.
 
-Runtime deps are therefore: **numpy, Pillow, tkinter** — undeclared anywhere ⚠️.
+### Least-privilege mutation
 
----
+Most paired peers are read-only — they watch the board and view card/slot images
+but cannot change anything. The single mutation available to an edit-capable
+token is `POST /op rotate_ccw`. That is the entire write surface.
 
-## 7. Known Issues & Risks
+### Native-resolution assets
 
-1. **`compose_set` import failure (highest priority).** `pasyans-4.py` (line 547)
-   and `pasyans-3.py` (lines 547, 975) do `import compose_set as _cs` with **no
-   `sys.path` handling anywhere in the repo**. From the repo root,
-   `--self-test`/`--dry-run` crash with `ModuleNotFoundError: compose_set`. ✅
-   Workaround: run with `PYTHONPATH=utils`. Proper fix: add a `sys.path.insert`
-   for `utils/` next to the script, or promote `compose_set` to a real package.
-2. **`test_wedge_compositor.py` cannot pass from any cwd** (contradictory path
-   assumptions, §5). ✅
-3. **`launnchCards.sh` is dead** — launches `python3 RussianTarot.py -s=200 -b=15 &`;
-   no `RussianTarot.py` exists (stale name for the engine) and `-b` is not a
-   current flag. ✅
-4. **No version control.** No `.git`; no history/rollback safety. ✅
-5. **No dependency manifest or venv.** Environment reproducibility relies on
-   RUNNING.md prose. ✅
-6. **Module-level GUI construction** in both engines — untestable by import,
-   hence the regex-extraction test hack. 🔎
-7. **Asset/data gaps:** `docs/Notes-Table 1.csv` is empty (headers only); the
-   Baba Petca definitions CSV has its column scheme but meanings/colours/
-   archetypes mostly unfilled; `RGTCards/` holds 27 files — reconcile against the
-   25 faces + `RGTList.csv` the engine expects. 🔎
-8. **`__pycache__/pasyans-4.cpython-312.py`** — a `.py`-named cache artifact;
-   likely a stray copy, safe to delete. 🔎
-9. **Security note (accepted for this walled-garden setting):** the engine reads
-   arbitrary image/CSV paths from CLI args and `subprocess` is imported; in a
-   shared/untrusted context, path inputs and CSV contents would need validation.
-   Fine here; flagged for the record.
+Card faces (`GET /card/<n>.png`) and slot background images
+(`GET /slot/<x>/<y>.png`) are served at native resolution and scaled by the
+browser via CSS `object-fit`, rather than being resized server-side. Slot images
+come from operator-supplied paths in `--slot-img-file`; a client can only ever
+request a slot by integer `(x, y)` coordinate, never an arbitrary path.
 
----
+## Security model
 
-## 8. Verified Runbook
+The web bridge is a **collaborative viewing layer for a trusted local network**
+("walled garden"), not a public web service. That assumption is by design and is
+documented in full in [SECURITY.md](../SECURITY.md). The accepted limitations of
+that model — no transport encryption (plain HTTP), operator-supplied asset paths
+served as-is to approved peers, and localhost-only operator controls — are
+called out there rather than hidden.
 
-```bash
-cd PyPasyans
+## Testing & CI
 
-# Self-test the wedge engine (currently REQUIRES PYTHONPATH):
-PYTHONPATH=utils python3 pasyans-4.py --sources LoremIpsoCards --seed 7 --self-test
-# → "self-test: 9/9 passed"  ✅
+- **Tests:** 87 tests (86 passing, 1 skipped) via `pytest`, covering deck logic,
+  the `compose_set` toolchain, `BoardModel` state, and the web bridge
+  (board/SSE/asset routes). The suite is headless — it needs no display.
+- **Lint:** `lint.sh` runs pyflakes, `ruff check`, and `ruff format --check`.
+- **CI:** GitHub Actions (`.github/workflows/ci.yml`) runs the lint and test
+  gates on Python 3.12 and 3.13 for every push and pull request to `main`.
+- **Pre-commit:** `.pre-commit-config.yaml` mirrors the same gates locally.
 
-# Build a deck and print it without opening a window:
-PYTHONPATH=utils python3 pasyans-4.py --sources LoremIpsoCards --seed 7 --dry-run
+## Future phases
 
-# Dump composed faces + sheet.png to a directory:
-PYTHONPATH=utils python3 pasyans-4.py --sources LoremIpsoCards --seed 7 --dump-cards /tmp/cards
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 1 | Web bridge: localhost REST/SSE, pairing, operator gate | ✅ done |
+| 2 | `BoardModel` split; web bridge reads the model | ✅ done |
+| 3 | Operator rotate from the web page; LAN exposure | ✅ done |
+| 4 | Type-checking gate (mypy/pyright) | ⏳ proposed |
+| 5 | Structured logging / observability | ⏳ proposed |
+| 6 | Config-file layer (beyond CLI + JSON) | ⏳ proposed |
 
-# Play (tkinter window):
-PYTHONPATH=utils python3 pasyans-4.py --sources LoremIpsoCards --seed 7 -s 300
-```
+## Known limitations
 
----
-
-## 9. Suggested Roadmap (not started — for planning only)
-
-1. Fix the `compose_set` import (sys.path shim or package-ify `utils/`); re-run
-   self-test without `PYTHONPATH`.
-2. Repair or retire `test_wedge_compositor.py`; make it cwd-independent
-   (`pathlib.Path(__file__)`-relative paths).
-3. Add `if __name__ == "__main__": main()` guards to both engines.
-4. `git init` + `.gitignore` (`__pycache__/`, `.DS_Store`, dumps) + commit.
-5. Add `requirements.txt` (numpy, Pillow) or a `pyproject.toml`.
-6. Fix or delete `launnchCards.sh`.
-7. Fill the Baba Petca definitions CSV / remove the empty Notes CSV.
-8. Longer-term: fold v3-only paths into v4, or document v3 as frozen legacy.
-
----
-
-## 10. Review Method & Coverage
-
-- Read in full: `docs/RUNNING.md`, `ScratchPad.py`, `launnchCards.sh`, all CSV
-  headers, directory inventories.
-- Structure-extracted + key sections read: `pasyans-4.py`, `pasyans-3.py`,
-  all six `utils/*.py` modules, `docs/pasyans-card-spec.md` headings.
-- Executed: dependency check, `--self-test` (fail without `PYTHONPATH`, 9/9 pass
-  with it), standalone test from both cwds, `--dry-run`.
-- Not executed: the interactive GUI window (headless review), `--dump-cards`,
-  `export_set.py` end-to-end.
+- **No transport encryption.** The bridge is plain HTTP; do not expose it beyond
+  a trusted LAN.
+- **No type-checking gate.** Type hints are present but not enforced by CI yet
+  (Phase 4).
+- **Not packaged for distribution.** Editable install + console entry point only;
+  no PyPI publish.
+- **Single mutation.** The web write surface is intentionally minimal (rotate);
+  richer remote editing is out of scope for the walled-garden model.

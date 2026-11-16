@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to PyPasyans are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- **Web bridge** (`pasyans/webserver.py`): an embedded, `--port`-gated REST +
+  SSE layer over the authoritative `BoardModel` — pairing with operator
+  approve/deny, a read-only friend role, a single collaborative mutation
+  (`POST /op rotate_ccw`), native-resolution card faces (`GET /card/<n>.png`),
+  and a live `/events` stream with a polling fallback.
+- **Void list from JSON**: `--void-file` loads a list of `[col, row]` cells to
+  exclude from play, merged with the `--void` CLI string (either or both).
+- **Per-slot background images**: `--slot-img-file` maps `[col, row, imgpath]`
+  entries to an image scaled to fit that slot; the same images are surfaced to
+  the web view via `GET /slot/<x>/<y>.png`.
+- **CI**: GitHub Actions workflow running `lint.sh` and `pytest` on Python
+  3.12 and 3.13 for every push and pull request.
+- **Project docs**: `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, a
+  convenience `Makefile`, and a `pre-commit` configuration.
+
+## [0.5.0]
+
+### Added
+- In-memory card compositor and the `compose_set` toolchain that builds complete
+  card sets (faces + `sheet.png`) from a directory of numbered source images.
+- `BoardModel` (`pasyans/model.py`): a Tk-free, numpy-backed extraction of board
+  state and the mystical RNG — the single source of truth reused by the GUI and
+  the web bridge.
+- Tkinter GUI with progressive card reveal, rotation, and natural-pair
+  detection.
+- Module split (`pasyans/` package: `cli`, `deck`, `model`, `webserver`) from
+  the monolithic `pasyans-3.py`.
+
+## [0.4.0] and earlier
+
+- Early engine lineage (`pasyans-3.py`, now archived) for the Russian Gypsy
+  Fortune Telling tradition.
+
+[Unreleased]: https://github.com/woody-woodruff/PyPasyans/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/woody-woodruff/PyPasyans/releases/tag/v0.5.0

@@ -1,0 +1,20 @@
+# Pre-commit hooks mirroring the CI gates (lint.sh + ruff format).
+# Enable with: pre-commit install
+# See CONTRIBUTING.md.
+
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: pyflakes
+        name: pyflakes
+        entry: python3 -m pyflakes
+        language: system
+        files: \.py$
+        exclude: ^docs/archive/
