@@ -29,6 +29,9 @@ expose this to an untrusted network without a TLS-terminating reverse proxy.
 from __future__ import annotations
 
 import json
+import mimetypes
+import os
+import pathlib
 import secrets
 import threading
 import time
@@ -80,6 +83,9 @@ class PairingStore:
 		self._by_token: dict[str, Client] = {}
 		#: Master door.  Closed until the operator opens it (see open_session).
 		self._session_open: bool = False
+		#: IPs the operator has blocked.  Requests from these are silently
+		#: dropped for the remainder of the process (see :meth:`block`).
+		self._blocked_ips: set[str] = set()
 
 	def pair(self, name: str, ip: str) -> Client:
 		"""Mint a **pending** client and return it (D6: approval is separate)."""
@@ -110,6 +116,27 @@ class PairingStore:
 			if client is not None:
 				client.status = DENIED
 			return client
+
+	def block(self, token: str) -> Client | None:
+		"""Block the IP behind ``token`` and deny it.
+
+		Like :meth:`deny`, but additionally records the client's IP so every
+		later request from it is silently dropped for the remainder of the
+		process (see :meth:`is_blocked`).  Returns the client, or ``None`` if
+		the token is unknown.
+		"""
+		with self._lock:
+			client = self._by_token.get(token)
+			if client is None:
+				return None
+			client.status = DENIED
+			self._blocked_ips.add(client.ip)
+			return client
+
+	def is_blocked(self, ip: str) -> bool:
+		"""True iff ``ip`` has been blocked by the operator this session."""
+		with self._lock:
+			return ip in self._blocked_ips
 
 	def get(self, token: str) -> Client | None:
 		"""Look up a client by token regardless of status."""
@@ -182,190 +209,18 @@ class PairingStore:
 #: ``/card/<n>.png?rot=`` and the view live-refreshes off the ``/events`` SSE
 #: stream (D10).  Clicking a card issues the single web mutation, ``POST /op``
 #: rotate_ccw (D13), and only when the server reports this token may edit.
-_BOARD_HTML = """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pasyans</title>
-<style>
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px;
-         background: #1e1b2e; color: #e8e6f0; }
-  h1 { font-size: 1.3rem; margin: 0 0 12px; }
-  #status { color: #b9b4d0; }
-  #pair input { padding: 6px; font-size: 1rem; }
-  #pair button, .cell { cursor: pointer; }
-  #board { display: grid; gap: 6px; margin-top: 12px; }
-  .cell { background: #2c2842; border-radius: 6px; aspect-ratio: 0.7;
-          display: flex; align-items: center; justify-content: center;
-          overflow: hidden; }
-  .cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .cell.empty { cursor: default; }
-  #detail { margin-top: 14px; max-width: 520px; }
-  #detail h2 { font-size: 1.1rem; margin: 0 0 4px; }
-  #detail .interp { color: #c9c4e0; margin: 2px 0; }
-  .hidden { display: none; }
-</style>
-</head>
-<body>
-<h1>Pasyans</h1>
-
-<!-- pairing: shown when there is no token yet -->
-<div id="pair">
-  <p>Enter your name to request access to the board.</p>
-  <form id="pairForm" autocomplete="off">
-    <input id="name" name="name" placeholder="Your name" required>
-    <button type="submit">Request access</button>
-  </form>
-</div>
-
-<!-- waiting: shown when paired but not yet able to see the board -->
-<div id="waiting" class="hidden">
-  <p id="status">Waiting for approval…</p>
-</div>
-
-<!-- board: shown once the operator has opened the session and approved us -->
-<div id="boardView" class="hidden">
-  <p id="role"></p>
-  <div id="board"></div>
-  <div id="detail"></div>
-</div>
-
-<script>
-const TOKEN_KEY = 'pasyans_token';
-let token = localStorage.getItem(TOKEN_KEY);
-let canEdit = false;
-let boardDims = null;
-
-const $ = (id) => document.getElementById(id);
-function show(which) {
-  $('pair').classList.toggle('hidden', which !== 'pair');
-  $('waiting').classList.toggle('hidden', which !== 'waiting');
-  $('boardView').classList.toggle('hidden', which !== 'board');
-}
-
-async function api(path, opts) {
-  opts = opts || {};
-  opts.headers = Object.assign({'x-auth-token': token || ''}, opts.headers || {});
-  const res = await fetch(path, opts);
-  let body = null;
-  try { body = await res.json(); } catch (e) {}
-  return {status: res.status, body};
-}
-
-// Pairing form.
-$('pairForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const name = $('name').value.trim();
-  if (!name) return;
-  const {status, body} = await api('/pair', {
-    method: 'POST',
-    headers: {'content-type': 'application/json'},
-    body: JSON.stringify({name})
-  });
-  if (status === 200 && body && body.id) {
-    token = body.id;
-    localStorage.setItem(TOKEN_KEY, token);
-    show('waiting');
-    $('status').textContent = 'Requested access as ' + name + ' — waiting for approval.';
-    connect();
-  }
-});
-
-// Render the board grid from a /board payload.
-function render(payload) {
-  boardDims = payload;
-  canEdit = !!payload.can_edit;
-  $('role').textContent = canEdit ? 'You can turn cards (click one).' : 'Read-only: watching the board.';
-  const grid = $('board');
-  grid.style.gridTemplateColumns = 'repeat(' + payload.grid_cols + ', 1fr)';
-  grid.innerHTML = '';
-  for (const cell of payload.board) {
-    const box = document.createElement('div');
-    box.className = 'cell' + (cell.card === null ? ' empty' : '');
-    if (cell.card !== null) {
-      const img = document.createElement('img');
-      img.src = '/card/' + cell.card + '.png?rot=' + (cell.rot % 4) + '&token=' + encodeURIComponent(token);
-      img.alt = 'card ' + cell.card;
-      box.appendChild(img);
-      box.addEventListener('click', () => onCell(cell.x, cell.y, cell.card));
-    }
-    grid.appendChild(box);
-  }
-}
-
-// Click a card -> the single web mutation (rotate CCW).  Read-only -> ignored.
-async function onCell(x, y, card) {
-  showDetail(card);
-  if (!canEdit) return;
-  const {status} = await api('/op', {
-    method: 'POST',
-    headers: {'content-type': 'application/json'},
-    body: JSON.stringify({op: 'rotate_ccw', x: x, y: y})
-  });
-  // A 200 bumps the model version; the SSE tick re-renders.  403 -> lost edit.
-  if (status === 403) { canEdit = false; $('role').textContent = 'Read-only: watching the board.'; }
-}
-
-// Card detail (explanatory text straight from card_defs — never hard-coded).
-function showDetail(card) {
-  const defs = boardDims && boardDims.card_defs;
-  if (!defs || !defs[card]) { $('detail').innerHTML = ''; return; }
-  const d = defs[card];
-  let html = '<h2>' + escapeHtml(d.name || d.title) + '</h2>';
-  (d.interpretations || []).forEach((t) => { html += '<p class="interp">' + escapeHtml(t) + '</p>'; });
-  $('detail').innerHTML = html;
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-}
-
-// Fetch the board; route to the right view based on the status code.
-async function refresh() {
-  if (!token) { show('pair'); return; }
-  const {status, body} = await api('/board');
-  if (status === 200) { show('board'); render(body); }
-  else if (status === 401) { show('waiting'); $('status').textContent = 'Waiting for approval…'; }
-  else if (status === 423) { show('waiting'); $('status').textContent = 'The board is closed right now.'; }
-  else { show('waiting'); $('status').textContent = 'Something went wrong.'; }
-}
-
-// Live refresh off the SSE stream (D10).  Reconnect if it drops; if SSE keeps
-// failing (a proxy that buffers the stream, etc.) fall back to plain polling so
-// the board still updates.  The poll is bounded to a few seconds and stops the
-// moment SSE recovers.
-let es = null;
-let sseFails = 0;
-let pollTimer = null;
-function startPolling() {
-  if (pollTimer) return;
-  pollTimer = setInterval(refresh, 4000);
-}
-function stopPolling() {
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-}
-function connect() {
-  if (!token || es) return;
-  es = new EventSource('/events?token=' + encodeURIComponent(token));
-  es.onopen = () => { sseFails = 0; stopPolling(); };
-  es.onmessage = (ev) => { try { refresh(); } catch (e) {} };
-  es.onerror = () => {
-    es.close(); es = null; sseFails++;
-    if (sseFails >= 2) startPolling();  // SSE looks broken; poll meanwhile.
-    setTimeout(connect, 3000);          // keep trying to upgrade back to SSE.
-  };
-}
-
-// Boot.
-if (!token) { show('pair'); } else { show('waiting'); refresh(); connect(); }
-</script>
-</body>
-</html>
-"""
+# Board page template lives in pasyans/web/board.html and is read fresh
+# at serve time, so the HTML/JS can be edited without touching Python.
+_WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
-def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None):
+def _load_board_html() -> str:
+	"""Read the board page template from pasyans/web/board.html."""
+	with open(os.path.join(_WEB_DIR, "board.html"), encoding="utf-8") as f:
+		return f.read()
+
+
+def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None, slot_images=None):
 	"""Build a request-handler class bound to ``store`` (and the board model).
 
 	Kept as a factory so the handler closes over the store/model without
@@ -497,6 +352,41 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 			self.end_headers()
 			self.wfile.write(data)
 
+		def _send_slot_png(self, slot_images) -> None:
+			"""Serve a custom slot background image (--slot-img-file).
+
+			Path is ``/slot/<x>/<y>.png``.  The raw file bytes are sent as-is with
+			a ``mimetypes``-derived content type; the browser scales to fit via CSS
+			``object-fit``.  404 when that slot has no image or the file is gone.
+			"""
+			stem = self.path.split("?", 1)[0]
+			_parts = stem.split("/")
+			if len(_parts) < 4:
+				self._send_json(400, {"error": "bad slot path"})
+				return
+			try:
+				x = int(_parts[2])
+				y = int(_parts[3].split(".", 1)[0])
+			except ValueError:
+				self._send_json(400, {"error": "bad slot coords"})
+				return
+			_img = (slot_images or {}).get((x, y))
+			if _img is None:
+				self._send_json(404, {"error": "no slot image"})
+				return
+			try:
+				data = pathlib.Path(_img).read_bytes()
+			except OSError:
+				self._send_json(404, {"error": "slot image unreadable"})
+				return
+			ctype = mimetypes.guess_type(str(_img))[0] or "application/octet-stream"
+			self.send_response(200)
+			self.send_header("content-type", ctype)
+			self.send_header("content-length", str(len(data)))
+			self.send_header("cache-control", "public, max-age=86400")
+			self.end_headers()
+			self.wfile.write(data)
+
 		def _handle_op(self, model, data: dict) -> None:
 			"""Apply the single web mutation (D13): ``rotate_ccw`` on a cell.
 
@@ -522,28 +412,31 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 				self._send_json(400, {"error": "cell out of bounds"})
 				return
 			drawn = model.click(x, y)
-			self._send_json(200, {
-				"ok": True,
-				"version": model.version,
-				"cell": {"x": x, "y": y, "drawn": drawn},
-			})
+			self._send_json(
+				200,
+				{
+					"ok": True,
+					"version": model.version,
+					"cell": {"x": x, "y": y, "drawn": drawn},
+				},
+			)
 
 		# -- routes ----------------------------------------------------------- #
 		# -- routes ----------------------------------------------------------- #
 		def do_GET(self):
+			if store.is_blocked(self.client_address[0]):
+				self.close_connection = True
+				return
 			path = self.path.split("?", 1)[0]
 			if path == "/":
-				self._send_html(200, _BOARD_HTML)
+				self._send_html(200, _load_board_html())
 				return
 			if path == "/operator/pending":
 				# Localhost-only operator surface (D6).
 				if not self._is_local():
 					self._send_json(403, {"error": "operator route is localhost-only"})
 					return
-				pending = [
-					{"id": c.token, "name": c.name, "ip": c.ip}
-					for c in store.pending()
-				]
+				pending = [{"id": c.token, "name": c.name, "ip": c.ip} for c in store.pending()]
 				self._send_json(200, {"pending": pending})
 				return
 			# Phase 2 data routes (GET /board, GET /events).  The operator session
@@ -559,7 +452,10 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 				if model is None:
 					self._send_json(503, {"error": "no board attached"})
 					return
-				self._send_json(200, _board_payload(model, card_defs, can_edit=store.can_edit(self._token())))
+				self._send_json(
+					200,
+					_board_payload(model, card_defs, can_edit=store.can_edit(self._token()), slot_images=slot_images),
+				)
 				return
 			if path == "/events":
 				if not store.is_open():
@@ -589,9 +485,25 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 					return
 				self._send_card_png(card_png)
 				return
+			if path.startswith("/slot/"):
+				# Custom slot background image (--slot-img-file).  Gated like the
+				# board: open session + approved token (read-only friends may view
+				# slot art too).  The raw file bytes are served as-is; the browser
+				# scales to fit via CSS ``object-fit``.
+				if not store.is_open():
+					self._send_json(423, {"error": "session closed"})
+					return
+				if not store.is_approved(self._token()):
+					self._send_json(401, {"error": "not paired/approved"})
+					return
+				self._send_slot_png(slot_images)
+				return
 			self._send_json(404, {"error": "not found"})
 
 		def do_POST(self):
+			if store.is_blocked(self.client_address[0]):
+				self.close_connection = True
+				return
 			path = self.path.split("?", 1)[0]
 			if path == "/pair":
 				data = self._read_json()
@@ -625,6 +537,18 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 					self._send_json(404, {"error": "unknown token"})
 					return
 				self._send_json(200, {"id": client.token, "status": client.status})
+				return
+			if path == "/operator/block":
+				if not self._is_local():
+					self._send_json(403, {"error": "operator route is localhost-only"})
+					return
+				data = self._read_json()
+				token = str(data.get("id") or "")
+				client = store.block(token)
+				if client is None:
+					self._send_json(404, {"error": "unknown token"})
+					return
+				self._send_json(200, {"id": client.token, "status": client.status, "blocked": True})
 				return
 			if path == "/operator/open":
 				# Master door.  Localhost-only: the interactive user drives this.
@@ -662,7 +586,7 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 	return Handler
 
 
-def _board_payload(model, card_defs, can_edit: bool = False) -> dict:
+def _board_payload(model, card_defs, can_edit: bool = False, slot_images=None) -> dict:
 	"""Build the ``GET /board`` JSON body from the model + optional card defs.
 
 	Board cells come straight from ``model.board_dict()`` (the single authority).
@@ -670,9 +594,15 @@ def _board_payload(model, card_defs, can_edit: bool = False) -> dict:
 	/ interpretations) so explanatory text is never hard-coded in HTML — keeps
 	i18n open (Q19): translating later means translating the card-list CSV, not
 	the page.  ``version`` is included so a client can reconcile against the SSE
-	stream (D10).
+	stream (D10).  Each cell that has a custom background image (from
+	``--slot-img-file``) is flagged ``img: true`` so the view fetches
+	``/slot/<x>/<y>.png`` for it.
 	"""
 	payload = {"version": model.version, "can_edit": bool(can_edit), **model.board_dict()}
+	if slot_images:
+		for cell in payload["board"]:
+			if (cell["x"], cell["y"]) in slot_images:
+				cell["img"] = True
 	if card_defs is not None:
 		payload["card_defs"] = [
 			{
@@ -686,7 +616,15 @@ def _board_payload(model, card_defs, can_edit: bool = False) -> dict:
 	return payload
 
 
-def start_server(store: PairingStore, port: int, host: str = "0.0.0.0", model=None, card_defs=None, card_png=None):
+def start_server(
+	store: PairingStore,
+	port: int,
+	host: str = "0.0.0.0",
+	model=None,
+	card_defs=None,
+	card_png=None,
+	slot_images=None,
+):
 	"""Start a ``ThreadingHTTPServer`` on ``host:port`` and return it.
 
 	The caller owns the returned server and must call ``shutdown()`` /
@@ -697,7 +635,7 @@ def start_server(store: PairingStore, port: int, host: str = "0.0.0.0", model=No
 	(the authoritative ``BoardModel``) and the optional ``card_defs`` array enable
 	the Phase 2 ``/board`` + ``/events`` and Phase 3 ``/op`` routes.
 	"""
-	httpd = ThreadingHTTPServer((host, port), _make_handler(store, model, card_defs, card_png))
+	httpd = ThreadingHTTPServer((host, port), _make_handler(store, model, card_defs, card_png, slot_images))
 	thread = threading.Thread(target=httpd.serve_forever, daemon=True)
 	thread.start()
 	httpd._pasyans_thread = thread  # keep a handle so it is not GC'd
