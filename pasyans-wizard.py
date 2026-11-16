@@ -1,6 +1,6 @@
-"""pasyans-wizard.py -- graphical launcher for pasyans-4.py.
+"""pasyans-wizard.py -- graphical launcher for pasyans4.py.
 
-A Tkinter front-end that builds the ``pasyans-4.py`` command line from form
+A Tkinter front-end that builds the ``pasyans4.py`` command line from form
 controls (dropdowns first, prompted text as a validated fallback) and launches
 the engine as a **child process**.
 
@@ -11,17 +11,15 @@ to dodge, so the wizard hands off via ``subprocess`` instead.
 
 NOTE: deliberately NO shebang line -- PythonLauncher quotes a shebang like
 ``#!/usr/bin/env python3`` as a single path token and fails.  With no shebang it
-uses its default interpreter, same as pasyans-4.py.  Run from a shell with
+uses its default interpreter, same as pasyans4.py.  Run from a shell with
 ``python3 pasyans-wizard.py``.
 
 Directory dropdowns
 -------------------
 * ``--sources`` candidates are CWD sub-directories that carry a ``RGTCards*.csv``
   art/definitions sheet (e.g. ``LoremIpsoCards/RGTCards_Lorem.csv``).  This is
-  the "directories with a RGTCards...csv" filter.
-* ``--wdir`` candidates are CWD sub-directories (plus the CWD itself) that
-  contain ``RGTCards/RGTList.csv`` -- the edge matrix the engine hard-requires
-  (it exits 1 without it unless ``--random-cards``/``--sources`` stand in).
+   the "directories with a RGTCards...csv" filter.
+
 
 Every option is validated before launch; the assembled command is previewed so
 you can see exactly what will run.
@@ -37,7 +35,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 # The engine this wizard drives, resolved next to this file.
 _HERE = pathlib.Path(__file__).resolve().parent
-ENGINE = _HERE / "pasyans-4.py"
+ENGINE = _HERE / "pasyans4.py"
 
 # Sensible dropdown presets; every numeric option also offers "Other..." which
 # prompts for and validates a free value.
@@ -46,7 +44,7 @@ BORDER_PRESETS = [0, 2, 3, 5, 8, 10]
 EDGE_RANGE_PRESETS = [4, 6, 8, 10, 12, 16, 20]
 # Board dimensions are independent of the deck: cards run out (cells > cards)
 # or go unused (cards > cells).  Default 5x5 matches the engine.
-GRID_DIM_PRESETS = [3, 4, 5, 6, 7, 8]
+GRID_DIM_PRESETS = [2, 3, 4, 5, 6, 7, 8]
 SPLIT_AXES = ["random", "h", "v"]
 
 # Run modes are mutually exclusive in the engine (they are checked in precedence
@@ -63,8 +61,8 @@ _OTHER = "Other\u2026"  # "Other…" sentinel used in numeric comboboxes
 def find_source_dirs(root: pathlib.Path) -> list[str]:
 	"""Sub-directories of *root* that carry a ``RGTCards*.csv`` definitions sheet.
 
-	These are valid ``--sources``/``--source-images`` candidates: a directory of
-	numbered card art that also ships its own ``RGTCards*.csv``.
+	These are valid ``--sources`` candidates: a directory of numbered card art
+	that also ships its own ``RGTCards*.csv``.
 
 	Args:
 	    root: Directory to scan (non-recursive, top level only).
@@ -78,33 +76,7 @@ def find_source_dirs(root: pathlib.Path) -> list[str]:
 	for child in sorted(root.iterdir()):
 		if not child.is_dir() or child.name.startswith((".", "__")):
 			continue
-		if list(child.glob("RGTCards*.csv")):
-			out.append(child.name)
-	return out
-
-
-def find_wdir_roots(root: pathlib.Path) -> list[str]:
-	"""Directories usable as ``--wdir``: those containing ``RGTCards/RGTList.csv``.
-
-	The engine reads ``<wdir>/RGTCards/RGTList.csv`` and exits 1 if it is absent
-	(unless ``--random-cards``/``--sources`` supply the deck instead).  The scan
-	root itself is included when it qualifies.
-
-	Args:
-	    root: Directory to scan (non-recursive, top level only).
-
-	Returns:
-	    Sorted relative paths (as strings); ``"."`` for the scan root itself.
-	"""
-	out: list[str] = []
-	if not root.is_dir():
-		return out
-	if (root / "RGTCards" / "RGTList.csv").is_file():
-		out.append(".")
-	for child in sorted(root.iterdir()):
-		if not child.is_dir() or child.name.startswith((".", "__")):
-			continue
-		if (child / "RGTCards" / "RGTList.csv").is_file():
+		if looks_like_sources_dir(child):
 			out.append(child.name)
 	return out
 
@@ -132,11 +104,6 @@ def looks_like_sources_dir(path: pathlib.Path) -> bool:
 	return path.is_dir() and bool(list(path.glob("RGTCards*.csv")))
 
 
-def looks_like_wdir(path: pathlib.Path) -> bool:
-	"""True if *path* is a directory holding ``RGTCards/RGTList.csv``."""
-	return (path / "RGTCards" / "RGTList.csv").is_file()
-
-
 # ---------------------------------------------------------------------------
 # Command assembly (pure, testable)
 # ---------------------------------------------------------------------------
@@ -145,15 +112,14 @@ class ConfigError(ValueError):
 
 
 def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
-	"""Assemble the ``pasyans-4.py`` argv from wizard values.
+	"""Assemble the ``pasyans4.py`` argv from wizard values.
 
 	Args:
 	    cfg: Mapping of collected values.  Keys (all optional unless noted):
 	        ``mode`` (str, required, one of :data:`MODES`), ``size``, ``border``,
 	        ``edge_range`` (int), ``seed`` (int or None), ``split_axis`` (str),
-	        ``random_cards`` (bool), ``no_duplicates`` (bool), ``sources``
-	        (str path or None), ``wdir`` (str path or None), ``dump_cards``
-	        (str path or None).
+	        ``no_duplicates`` (bool), ``sources``
+	        (str path or None), ``dump_cards`` (str path or None).
 	    cwd: Current working directory, used to resolve relative directory
 	        values and to validate them.
 
@@ -204,6 +170,20 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 	if cfg.get("debug"):
 		argv += ["--debug"]
 
+	# --- idle-safe (store_true; engine default is already True) ----------
+	# The engine flag is ``action="store_true", default=True`` so there is no
+	# CLI way to turn it OFF -- emitting it only ever reaffirms the safe
+	# default.  The checkbox is therefore a no-op when checked and a no-op
+	# when cleared; it is exposed for transparency, not control.
+	if cfg.get("idle_safe"):
+		argv += ["--idle-safe"]
+
+	# --- web bridge ------------------------------------------------------
+	port = cfg.get("port")
+	if port not in (None, ""):
+		_require_int(port, "Port", lo=1, hi=65535)
+		argv += ["--port", str(port)]
+
 	# --- split axis (only meaningful without --sources, but harmless) ----
 	split_axis = cfg.get("split_axis")
 	if split_axis:
@@ -212,24 +192,17 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 		argv += ["--split-axis", split_axis]
 
 	# --- random deck options ---------------------------------------------
-	random_cards = bool(cfg.get("random_cards"))
-	if random_cards:
-		argv.append("--random-cards")
-		edge_range = cfg.get("edge_range")
-		if edge_range is not None:
-			_require_int(edge_range, "Edge range", lo=1, hi=1000)
-			if cfg.get("no_duplicates") and int(edge_range) < 4:
-				raise ConfigError("--no-duplicates needs --edge-range >= 4 (32 distinct edges).")
-			argv += ["--edge-range", str(edge_range)]
+	edge_range = cfg.get("edge_range")
+	if edge_range is not None:
+		_require_int(edge_range, "Edge range", lo=1, hi=1000)
+		if cfg.get("no_duplicates") and int(edge_range) < 4:
+			raise ConfigError("--no-duplicates needs --edge-range >= 4 (32 distinct edges).")
+		argv += ["--edge-range", str(edge_range)]
 
 	if cfg.get("no_duplicates"):
-		if not random_cards:
-			raise ConfigError("--no-duplicates only applies with --random-cards.")
 		argv.append("--no-duplicates")
 
 	if cfg.get("match_once"):
-		if not random_cards:
-			raise ConfigError("--match-once only applies with --random-cards.")
 		argv.append("--match-once")
 
 	# --- directories (validated) -----------------------------------------
@@ -239,17 +212,8 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 		if not src.exists():
 			raise ConfigError(f"Sources directory does not exist: {src}")
 		if not looks_like_sources_dir(src):
-			raise ConfigError(f"{src} has no RGTCards*.csv sheet; it is not a recognised source-images directory.")
+			raise ConfigError(f"{src} has no RGTCards*.csv sheet; it is not a recognised --sources directory.")
 		argv += ["--sources", str(src)]
-
-	wdir = cfg.get("wdir")
-	if wdir:
-		wd = (cwd / wdir) if not pathlib.Path(wdir).is_absolute() else pathlib.Path(wdir)
-		if not wd.is_dir():
-			raise ConfigError(f"--wdir is not a directory: {wd}")
-		if not looks_like_wdir(wd) and not (random_cards or sources):
-			raise ConfigError(f"{wd} has no RGTCards/RGTList.csv. Pick a valid wdir, or enable --random-cards/--sources to build the deck without it.")
-		argv += ["--wdir", str(wd)]
 
 	# --- run mode --------------------------------------------------------
 	if mode == "dry-run":
@@ -301,13 +265,18 @@ class _Choice(tk.StringVar):
 	real value in :attr:`custom`; :meth:`value` returns the real value.
 	"""
 
-	def __init__(self, master=None, presets=(), *, prompt=None, validate=None):
+	def __init__(self, master=None, presets=(), *, prompt=None, validate=None, default=None):
 		super().__init__(master)
 		self.presets = list(presets)
 		self._prompt = prompt  # callable() -> raw string or None
 		self._validate = validate  # callable(raw) -> accepted value or raises
 		self.custom = None  # accepted free value, or None
-		if self.presets:
+		# Initial value: an explicit default if given (and present in the
+		# presets), else the first preset.  Keeps dropdown ordering intact
+		# while letting the caller pick the starting selection.
+		if default is not None and default in self.presets:
+			self.set(default)
+		elif self.presets:
 			self.set(self.presets[0])
 
 	def value(self):
@@ -336,7 +305,7 @@ class _Choice(tk.StringVar):
 
 
 class WizardApp(tk.Tk):
-	"""Main wizard window: build a pasyans-4.py command and launch it."""
+	"""Main wizard window: build a pasyans4.py command and launch it."""
 
 	def __init__(self, cwd: pathlib.Path):
 		super().__init__()
@@ -345,32 +314,33 @@ class WizardApp(tk.Tk):
 		self.resizable(False, False)
 
 		self.var_mode = tk.StringVar(value="play")
-		self.var_size = self._int_choice(SIZE_PRESETS, 1, 4096, "Card size (px)")
-		self.var_border = self._int_choice(BORDER_PRESETS, 0, 100, "Border (px)")
+		self.var_size = self._int_choice(SIZE_PRESETS, 1, 4096, "Card size (px)", default=200)
+		self.var_border = self._int_choice(BORDER_PRESETS, 0, 100, "Border (px)", default=3)
 		self.var_edge = self._int_choice(EDGE_RANGE_PRESETS, 1, 1000, "Edge range")
-		self.var_rows = self._int_choice(GRID_DIM_PRESETS, 1, 64, "Grid rows")
-		self.var_cols = self._int_choice(GRID_DIM_PRESETS, 1, 64, "Grid columns")
+		self.var_rows = self._int_choice(GRID_DIM_PRESETS, 1, 64, "Grid rows", default=5)
+		self.var_cols = self._int_choice(GRID_DIM_PRESETS, 1, 64, "Grid columns", default=5)
 		self.var_seed = tk.StringVar(value="")
 		self.var_void = tk.StringVar(value="")
 		self.var_debug = tk.BooleanVar(value=False)
 		self.var_split = tk.StringVar(value="random")
-		self.var_random = tk.BooleanVar(value=False)
 		self.var_nodup = tk.BooleanVar(value=False)
 		self.var_matchonce = tk.BooleanVar(value=False)
+		self.var_idle_safe = tk.BooleanVar(value=True)
+		self.var_port = tk.StringVar(value="")
 		self.var_sources = self._dir_choice(find_source_dirs(cwd), "sources")
-		self.var_wdir = self._dir_choice(find_wdir_roots(cwd), "wdir")
 		self.var_dump = self._dir_choice(find_output_dirs(cwd), "dump")
 
 		self._build()
 		self._refresh_preview()
 
 	# -- widget factories --------------------------------------------------
-	def _int_choice(self, presets, lo, hi, label):
+	def _int_choice(self, presets, lo, hi, label, default=None):
 		var = _Choice(
 			self,
 			[str(p) for p in presets] + [_OTHER],
 			prompt=lambda: simpledialog.askstring(label, f"{label} (integer):", parent=self),
 			validate=lambda raw: str(_require_int_return(raw, label, lo, hi)),
+			default=(str(default) if default is not None else None),
 		)
 		return var
 
@@ -410,8 +380,7 @@ class WizardApp(tk.Tk):
 		frm = ttk.LabelFrame(self, text="Directories")
 		frm.grid(row=row, column=0, sticky="we", **pad)
 		self._dir_row(frm, 0, "Sources (--sources)", self.var_sources)
-		self._dir_row(frm, 1, "Asset root (--wdir)", self.var_wdir)
-		self._dir_row(frm, 2, "Dump target (--dump-cards)", self.var_dump)
+		self._dir_row(frm, 1, "Dump target (--dump-cards)", self.var_dump)
 		row += 1
 
 		# Deck options
@@ -425,22 +394,16 @@ class WizardApp(tk.Tk):
 		ttk.Entry(frm, textvariable=self.var_seed, width=12).grid(row=4, column=1, sticky="w", pady=2)
 		ttk.Checkbutton(
 			frm,
-			text="Random cards",
-			variable=self.var_random,
-			command=self._refresh_preview,
-		).grid(row=5, column=1, sticky="w")
-		ttk.Checkbutton(
-			frm,
 			text="No duplicates",
 			variable=self.var_nodup,
 			command=self._refresh_preview,
-		).grid(row=6, column=1, sticky="w")
+		).grid(row=5, column=1, sticky="w")
 		ttk.Checkbutton(
 			frm,
 			text="Match once",
 			variable=self.var_matchonce,
 			command=self._refresh_preview,
-		).grid(row=7, column=1, sticky="w")
+		).grid(row=6, column=1, sticky="w")
 		self._combo_row(frm, 8, "Grid rows", self.var_rows)
 		self._combo_row(frm, 9, "Grid cols", self.var_cols)
 		ttk.Label(frm, text="Void cells").grid(row=10, column=0, sticky="e", padx=6, pady=2)
@@ -449,6 +412,19 @@ class WizardApp(tk.Tk):
 		row += 1
 
 		# Preview + actions
+		# Web bridge
+		frm = ttk.LabelFrame(self, text="Web bridge")
+		frm.grid(row=row, column=0, sticky="we", **pad)
+		ttk.Label(frm, text="Port (--port)").grid(row=0, column=0, sticky="e", padx=6, pady=2)
+		ttk.Entry(frm, textvariable=self.var_port, width=10).grid(row=0, column=1, sticky="w", pady=2)
+		ttk.Checkbutton(
+			frm,
+			text="Idle-safe (engine default; no CLI off-switch)",
+			variable=self.var_idle_safe,
+			command=self._refresh_preview,
+		).grid(row=1, column=1, sticky="w")
+		row += 1
+
 		frm = ttk.LabelFrame(self, text="Command")
 		frm.grid(row=row, column=0, sticky="we", **pad)
 		self.preview = ttk.Label(frm, text="", wraplength=560, justify="left")
@@ -496,12 +472,12 @@ class WizardApp(tk.Tk):
 			"void": self.var_void.get().strip(),
 			"debug": bool(self.var_debug.get()),
 			"split_axis": self.var_split.get(),
-			"random_cards": self.var_random.get(),
 			"no_duplicates": self.var_nodup.get(),
 			"match_once": self.var_matchonce.get(),
 			"sources": self.var_sources.value(),
-			"wdir": self.var_wdir.value(),
 			"dump_cards": self.var_dump.value(),
+			"idle_safe": bool(self.var_idle_safe.get()),
+			"port": self.var_port.get().strip(),
 		}
 
 	def _refresh_preview(self):
@@ -519,7 +495,7 @@ class WizardApp(tk.Tk):
 			messagebox.showerror("Cannot launch", str(exc))
 			return
 		try:
-			# Run via the interpreter: pasyans-4.py has no execute bit and, by
+			# Run via the interpreter: pasyans4.py has no execute bit and, by
 			# design, no shebang, so exec'ing it directly raises EACCES.
 			subprocess.Popen([sys.executable, *argv], cwd=str(self.cwd))
 		except OSError as exc:

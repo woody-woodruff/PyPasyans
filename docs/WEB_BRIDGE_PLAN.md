@@ -3,26 +3,28 @@
 Status: **rev 5 — Web bridge complete (2026-10-28).** Phases 0–3 plus the
 operator-session gate, per-friend edit permission, Tk approval dialog, card images
 over HTTP, the browser board page, and Polish are all built and green (87 tests
-pass, ruff clean). Persistence (D8) and the block list (D7) were dropped by partner
-decision. See "Build status" below for what exists and where. Original rev-3
-decisions below are unchanged and still binding.
+pass, ruff clean). Persistence (D8) was dropped by partner decision; the block list
+(D7) is now built (see "Per-friend edit permission" below). See "Build status" below
+for what exists and where. Original rev-3 decisions below are unchanged and still
+binding.
 
 ## Build status (resume point)
 
-All code is in the `pasyans/` package + `pasyans-4.py` (Tk app) + `utils/tests/`.
+All code is in the `pasyans/` package + `pasyans4.py` (Tk app) + `utils/tests/`.
 Run tests with `python3 -m pytest utils/tests -q`; lint with `python3 -m ruff check`.
 
 **Phase 0 — model extraction: DONE.** `pasyans/model.py` holds the pure
 `BoardModel` (numpy state + mystical RNG, no Tk). `find_matches`/`match_cards`/
-`click`/`reset`/`zero` delegate to it from `pasyans-4.py`. Tests:
+`click`/`reset`/`zero` delegate to it from `pasyans4.py`. Tests:
 `utils/tests/test_model.py`. (Fixed the stale `test_deck.py` rotation-table scrape
 to read `_MP00/_MP10/_MP01/_MP11` from `model.py`.)
 
 **Phase 1 — identity & pairing: DONE.** `pasyans/webserver.py`: `PairingStore`
-(thread-safe; `secrets.token_urlsafe(32)` bearer tokens; pending/approved/denied).
-Routes: `GET /` (pairing page), `POST /pair`, localhost-only `POST
-/operator/approve|deny`, `GET /operator/pending`. Server starts only with
-`--port` (added to `pasyans/cli.py`).
+(thread-safe; `secrets.token_urlsafe(32)` bearer tokens; pending/approved/denied;
+plus a session-scoped blocked-IP set). Routes: `GET /` (pairing page), `POST /pair`,
+localhost-only `POST /operator/approve|deny|block`, `GET /operator/pending`. A blocked
+IP is silently dropped (connection closed, no HTTP response) for the rest of the
+process. Server starts only with `--port` (added to `pasyans/cli.py`).
 
 **Phase 2 — board + SSE: DONE.** `GET /board` (board JSON + `version` + `card_defs`
 text for i18n) and `GET /events` (SSE pushing `{version}` on change). A monotonic
@@ -40,9 +42,11 @@ closed, checked *before* approval so nothing leaks. Localhost-only `POST
 **Per-friend edit permission + Tk dialog (partner add-on): DONE.** `Client.allow_edits`
 granted at approval; `can_edit()` gates `POST /op` (`403` for read-only/unapproved);
 `/board` + `/events` still only need `is_approved`. Tk `open_pairing_dialog()`
-(pasyans-4.py) lists pending friends with an **Allow edits** checkbox + Approve/Deny,
+(pasyans4.py) lists pending friends with an **Allow edits** checkbox + Approve/Deny/Block,
 auto-refreshing every 2s. A "☺ Friends" button (column 6) opens it; greyed out
-unless `--port` was supplied.
+unless `--port` was supplied. **Block** (D7) records the friend's IP in a session-scoped
+set; every later request from that IP is silently dropped (connection closed, no HTTP
+response) for the rest of the process.
 
 **Card images over HTTP (D11): DONE.** `GET /card/<n>.png?rot=<0-3>` serves a
 native-resolution face as PNG. The faces live in the Tk app's lazily-built `images`
@@ -54,7 +58,7 @@ approved; read-only friends may watch faces); 404 when a face isn't built yet so
 browser retries on the next SSE tick.
 
 **Browser board page: DONE.** `GET /` is now a single self-contained page
-(`_BOARD_HTML`) driving pairing → waiting → board. It consumes `/board` (state +
+(`pasyans/web/board.html`, read fresh at serve time) driving pairing → waiting → board. It consumes `/board` (state +
 `can_edit` flag), `/events` (SSE live refresh), `/card/<n>.png?rot=` (faces), and
 `POST /op` (click-to-rotate, only when `can_edit`). Explanatory text comes from
 `card_defs` served through `/board` — nothing hard-coded, so i18n stays open (Q19).
@@ -67,16 +71,13 @@ to SSE when it recovers.
 
 **Dropped (partner decision):** Persistence (D8) — no peer file; approved friends do
 NOT survive a restart (re-pair each session). Only the board's own save/load
-(existing app feature) is kept. Block list (D7) — not built; "Deny" only marks that
-client denied, it does not refuse re-pairing from an IP.
+(existing app feature) is kept. **Block list (D7) — built:** "Deny" only marks that
+client denied (it may re-pair), whereas "Block" records the IP and silently drops every
+later request from it for the rest of the process.
 
 **Walled-garden caveats (accepted for trusted-LAN use):** server binds `0.0.0.0` by
 default; bearer tokens travel in cleartext (no TLS); the operator boundary is the
 loopback interface. Not for untrusted networks.
-
-## Architecture (as decided)
-
-The **Python GUI app stays the app** (D1c, Q18): Tk remains the prim
 
 ## Architecture (as decided)
 
@@ -88,7 +89,7 @@ is **off unless explicitly enabled** — the server only starts when a port is
 supplied on the command line (D12: no default port).
 
 ```
-pasyans-4.py (Tk, mainloop) ──┐
+pasyans4.py (Tk, mainloop) ──┐
                               ├── BoardModel (pasyans/model.py) ── ops + on_change
 pasyans/webserver.py (thread) ┘        ▲
    GET / · POST /pair · GET /board · GET /card/<n>.png · GET /events (SSE) · POST /op

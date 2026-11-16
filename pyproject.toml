@@ -25,6 +25,9 @@ dependencies = [
     "Pillow>=10.0",
 ]
 
+[project.scripts]
+pypasyans = "pasyans4:main"
+
 [project.optional-dependencies]
 dev = [
     "pyflakes>=3.2",
@@ -44,7 +47,7 @@ indent-style = "tab"
 
 [tool.ruff.lint]
 # E4/E7/E9 = pycodestyle essentials (E501 line length deliberately off:
-# pasyans-4.py carries a few very long legacy lines).
+# pasyans4.py carries a few very long legacy lines).
 # F = pyflakes (superset of the standalone pyflakes run in lint.sh).
 # I = isort, UP = pyupgrade, RUF = ruff-specific,
 # B = bugbear, TRY/BLE/ISC/EXE = the extras this codebase actually trips.
@@ -59,7 +62,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 # GUI scripts legitimately do broad excepts around Tk/file dialogs.
-"pasyans-4.py" = ["BLE001", "TRY300", "E402"]
+"pasyans4.py" = ["BLE001", "TRY300", "E402"]
 "pasyans-wizard.py" = ["BLE001", "E402"]
 # Tests mutate module-level class attrs as fixtures; sys.path bootstrap precedes imports.
 "utils/tests/*.py" = ["RUF012", "E402"]

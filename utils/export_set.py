@@ -184,7 +184,7 @@ def main() -> None:
 		"--wdir",
 		default=None,
 		type=pathlib.Path,
-		help="working dir to emit into; default: the --sources dir (assets live with the images). Run with: python pasyans-4.py --wdir <wdir>",
+		help="working dir to emit into; default: the --sources dir (assets live with the images). Run with: python pasyans4.py --wdir <wdir>",
 	)
 	ap.add_argument("--seed", default=None, type=int)
 	ap.add_argument("--edge-range", default=12, type=int, dest="edge_range")

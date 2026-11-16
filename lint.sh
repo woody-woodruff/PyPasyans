@@ -11,14 +11,14 @@ python3 -m pyflakes \
     pasyans/*.py \
     utils/*.py \
     utils/tests/*.py \
-    pasyans-4.py \
+    pasyans4.py \
     pasyans-wizard.py
 echo "pyflakes: clean"
 
 python3 -m ruff check \
-    pasyans/ utils/ pasyans-4.py pasyans-wizard.py
+    pasyans/ utils/ pasyans4.py pasyans-wizard.py
 echo "ruff: clean"
 
 python3 -m ruff format --check \
-    pasyans/ utils/ pasyans-4.py pasyans-wizard.py
+    pasyans/ utils/ pasyans4.py pasyans-wizard.py
 echo "ruff format: clean"

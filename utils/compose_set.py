@@ -66,7 +66,7 @@ class DeckError(ValueError):
 	that breaks the wedge disciplines.
 
 	Library code raises this, NOT SystemExit -- a library must not terminate the
-	host process.  The CLI in main() turns it into an exit; pasyans-4.py catches
+	host process.  The CLI in main() turns it into an exit; pasyans4.py catches
 	it and reports it in the engine's own way.
 	"""
 

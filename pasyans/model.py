@@ -3,7 +3,7 @@ pasyans.model -- pure board state for the Pasyans engines.
 
 Phase 0 of the Web Server Plan (docs/WEB_BRIDGE_PLAN.md): a faithful, Tk-free
 extraction of the board state and rules that currently live as module globals
-and free functions in ``pasyans-4.py``.  This module holds **only** the model
+and free functions in ``pasyans4.py``.  This module holds **only** the model
 (numpy state + the mystical RNG); it imports no Tkinter, PIL, or file-dialog
 code.  The GUI keeps its own globals for now and is *not* yet rewired to use
 this class -- that is a later, behaviour-preserving slice.
@@ -15,12 +15,13 @@ State arrays (all ``(grid_cols, grid_rows)`` numpy.byte unless noted)
     mat_cnt   how many matches a cell participates in.
     mat_rots  rotation that displays a match; cleared to the sentinel ``-5``.
     currs     the edge value that produced the match.
-    nats      reserved (matches ``rots`` init sentinel ``UNSET_ROT``).
+    nats      1 when a cell is part of a *natural* match — both cards of the
+              pair were dealt already in their match rotation; else 0.
     matches   list of ``[edge_value, position_code, grid_position]``.
     deck      list of remaining card ids (drawn from on first click).
     void_cells  set of ``(x, y)`` slots excluded from play.
 
-``rots`` sign encoding (INTENTIONAL OVERLOAD, copied from pasyans-4.py)
+``rots`` sign encoding (INTENTIONAL OVERLOAD, copied from pasyans4.py)
     ``rots < 0``   hidden (``UNSET_ROT`` sentinel) or locked by a match.
     ``rots >= 0``  visible and free to rotate.
     A locked rotation-0 is stored as ``-4`` because ``-0 == 0`` would be
@@ -34,7 +35,7 @@ card re-seeds the random state, creating a direct coupling between the timing
 of the user's actions and the outcome of the reading.  Do not remove this
 behaviour without discussion.
 
-The model reseeds the *global* ``random`` module exactly as ``pasyans-4.py``
+The model reseeds the *global* ``random`` module exactly as ``pasyans4.py``
 does, so a later rewire of the GUI onto this class is behaviour-identical.
 """
 
@@ -49,7 +50,7 @@ from pasyans.deck import UNSET_CARD, UNSET_ROT
 __all__ = ["BoardModel"]
 
 #: ``mat_rots`` clear sentinel (INTENTIONAL: not ``UNSET_ROT``; copied verbatim
-#: from ``find_matches`` in pasyans-4.py so the extraction stays faithful).
+#: from ``find_matches`` in pasyans4.py so the extraction stays faithful).
 _MAT_ROTS_CLEAR = -5
 
 # Edge-to-rotation maps (INTENTIONAL OVERLOAD).  Edge column ``i`` sits at slot
@@ -90,7 +91,7 @@ class BoardModel:
 		self.rots = np.full((grid_cols, grid_rows), UNSET_ROT, dtype=np.byte)
 		self.org_rots = np.zeros((grid_cols, grid_rows), dtype=np.byte)
 		self.mat_rots = np.zeros((grid_cols, grid_rows), dtype=np.byte)
-		self.nats = np.full((grid_cols, grid_rows), UNSET_ROT, dtype=np.byte)
+		self.nats = np.zeros((grid_cols, grid_rows), dtype=np.byte)
 		self.currs = np.full((grid_cols, grid_rows), UNSET_ROT, dtype=np.byte)
 		self.mat_cnt = np.zeros((grid_cols, grid_rows), dtype=np.byte)
 		self.matches: list[list[int]] = []
@@ -120,6 +121,7 @@ class BoardModel:
 		self.currs.fill(UNSET_ROT)
 		self.mat_cnt.fill(0)
 		self.mat_rots.fill(_MAT_ROTS_CLEAR)
+		self.nats.fill(0)
 
 		for x in range(self.grid_cols):
 			for y in range(self.grid_rows):
@@ -142,6 +144,11 @@ class BoardModel:
 									self.currs[x1, y1] = self.card_list[b, j]
 									self.mat_rots[x, y] = _MP00[i]
 									self.mat_rots[x1, y1] = _MP10[j]
+									# Natural match: both cards were dealt already
+									# in the rotation that produces this match.
+									if self.org_rots[x, y] == _MP00[i] and self.org_rots[x1, y1] == _MP10[j]:
+										self.nats[x, y] = 1
+										self.nats[x1, y1] = 1
 									if not any(a2[0] == a1 for a2 in self.matches):
 										self.matches.append(
 											[
@@ -166,6 +173,11 @@ class BoardModel:
 									self.currs[x1, y1] = self.card_list[b, j]
 									self.mat_rots[x, y] = _MP01[i]
 									self.mat_rots[x1, y1] = _MP11[j]
+									# Natural match: both cards were dealt already
+									# in the rotation that produces this match.
+									if self.org_rots[x, y] == _MP01[i] and self.org_rots[x1, y1] == _MP11[j]:
+										self.nats[x, y] = 1
+										self.nats[x1, y1] = 1
 									if not any(a2[0] == a1 for a2 in self.matches):
 										self.matches.append(
 											[
@@ -238,7 +250,7 @@ class BoardModel:
 		Locked rotation 0 is stored as ``-4`` (negating 0 gives 0, which would be
 		indistinguishable from a free card).
 
-		NOTE (seam for the GUI rewire): ``pasyans-4.py`` additionally skips cells
+		NOTE (seam for the GUI rewire): ``pasyans4.py`` additionally skips cells
 		whose card image has not been generated yet (``images[card] is None``).
 		That is a rendering concern with no analogue in the pure model, so the
 		model locks every matched cell; resolve during the rewire slice.
@@ -265,7 +277,7 @@ class BoardModel:
 
 		Each board cell is ``{"x", "y", "card", "rot"}`` with ``card``/``rot``
 		``None`` for empty cells.  Mirrors the ``board`` list written by
-		``save_session`` in ``pasyans-4.py``.
+		``save_session`` in ``pasyans4.py``.
 		"""
 		board = []
 		for x in range(self.grid_cols):
@@ -278,6 +290,7 @@ class BoardModel:
 						"y": y,
 						"card": card if occupied else None,
 						"rot": int(self.rots[x, y]) if occupied else None,
+						"natural": bool(self.nats[x, y]) if occupied else False,
 					}
 				)
 		return {
@@ -303,7 +316,7 @@ class BoardModel:
 
 		Validates grid/deck dimensions, then repopulates ``card_list``,
 		``spread``, and ``rots``.  Mirrors the state mutation in
-		``load_session`` in ``pasyans-4.py`` (minus the file dialog).
+		``load_session`` in ``pasyans4.py`` (minus the file dialog).
 		"""
 		if int(data["grid_rows"]) != self.grid_rows or int(data["grid_cols"]) != self.grid_cols or int(data["deck_size"]) != self.deck_size:
 			raise ValueError(f"session is {data['grid_cols']}x{data['grid_rows']} deck {data['deck_size']}, app is {self.grid_cols}x{self.grid_rows} deck {self.deck_size}")

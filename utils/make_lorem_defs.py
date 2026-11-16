@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 make_lorem_defs.py -- extract LoremIpsoCards/RGTCards_Lorem.csv into the format
-the engine actually loads, so pasyans-3.py / pasyans-4.py can use the Lorem deck.
+the engine actually loads, so pasyans-3.py / pasyans4.py can use the Lorem deck.
 
 Why this file exists
 --------------------
@@ -37,7 +37,7 @@ Usage
 -----
     python3 make_lorem_defs.py                       # -> /tmp/pasyans_lorem
     python3 make_lorem_defs.py --wdir ./LoremDeck
-    python3 pasyans-4.py --wdir /tmp/pasyans_lorem   # engine uses the Lorem text
+    python3 pasyans4.py --wdir /tmp/pasyans_lorem   # engine uses the Lorem text
 
 The shipped PyPasyans/RGTCards/RGTCards.csv is never touched: output always
 goes to <wdir>/RGTCards/RGTCards.csv, which is how the engine selects a deck.
@@ -210,7 +210,7 @@ def main() -> None:
 	if errs:
 		raise SystemExit(f"[ERROR] output failed the engine-loader check ({len(errs)} problem(s))")
 	print("engine-loader check: OK")
-	print(f"run it:  python3 pasyans-4.py --wdir {args.wdir}")
+	print(f"run it:  python3 pasyans4.py --wdir {args.wdir}")
 
 
 if __name__ == "__main__":

@@ -1,14 +1,15 @@
 """
-pasyans-4.py
+pasyans4.py
 ============
 PyPasyans — a Pasyans divination-deck GUI.
 
-Variant of pasyans-3.py that can build the whole deck IN MEMORY from a directory
-of numbered source images, standing in for both the pre-built card faces
-(``RGCard-<i>.tiff``) and the ``RGTList.csv`` edge matrix::
+Variant of pasyans-3.py that builds the whole deck IN MEMORY from a directory
+of numbered source images: source art is composited into faces and edge values
+are generated in memory (the legacy pre-built faces and ``RGTList.csv`` edge
+matrix have been retired)::
 
-    python3 pasyans-4.py --sources /path/to/LoremIpsoCards --seed 7
-    python3 pasyans-4.py --sources /path/to/LoremIpsoCards --dry-run   # no window
+    python3 pasyans4.py --sources /path/to/LoremIpsoCards --seed 7
+    python3 pasyans4.py --sources /path/to/LoremIpsoCards --dry-run   # no window
 
 Conventions this file depends on:
   * source filenames start with their number (``07-Name.png`` -> source 7);
@@ -16,15 +17,18 @@ Conventions this file depends on:
   * each face is four wedges (slots top/left/bottom/right — counter-clockwise,
     the scan sheet's native wedge order); every wedge is used
     once per deck and no face carries both halves of one source;
-  * ``--sources`` is an alias of ``--source-images``, and either implies
-    ``--random-cards`` (so ``RGTList.csv`` is not read).
-Without ``--sources`` behaviour is identical to pasyans-3.py.
+  * ``--sources`` is the single source
+    of truth for the deck — art and a definitions CSV are used where present,
+    and generated (random edges + procedural placeholder faces) where missing.
+Without ``--sources`` the engine still composes a full deck in memory, using
+procedural placeholder faces and generated edge values throughout.
 
 A 5×5 grid of 25 cards is laid face-down; the player clicks each card to
 reveal it in a randomly assigned orientation.  Adjacent cards whose touching
 edges carry complementary values (sum == 0) form a *match*, highlighted with
-a coloured border.  The interpretation of each match is looked up from either
-``RGTCards.csv`` or generated dynamically when ``--random-cards`` is active.
+a coloured border.  The interpretation of each match is looked up from a
+definitions CSV inside ``--sources`` when present, or generated dynamically
+otherwise.
 
 Card-edge matching
 ------------------
@@ -64,32 +68,32 @@ source image pool) are read at startup so generation itself is fast.
 
 Asset layout
 ------------
-All assets are resolved relative to ``--wdir`` (default ``"."``):
+``--sources`` is the single source of truth for the deck.  The engine composes
+every face in memory and uses whatever the directory provides, generating the
+rest:
 
 .. code-block:: text
 
-    <wdir>/
-      RGTCards/
-        RGTList.csv         — edge-value matrix  (25 rows × 4 cols, signed int)
-        RGTCards.csv        — card definitions   (25 rows × N cols, str)
-        RGCard-0.tiff       — pre-built card face images (optional)
-        …
-        RGCard-24.tiff
-      <source-images-dir>/  — pool of RGBA source images for compositing
-        *.png / *.tiff …
+    <sources-dir>/          — the deck's single source of truth
+      *.png / *.tiff …      — numbered source images for compositing (optional;
+                              procedural placeholder faces stand in where absent)
+      RGTCards.csv          — engine-format card definitions (optional; dynamic
+                              interpretation text stands in where absent)
+      RGTCards_<name>.csv   — art-sheet variant, accepted when it carries the
+                              engine's edge columns
+
+With no ``--sources`` the engine still builds a full deck in memory from
+generated edge values and procedural placeholder faces.
 
 Usage
 -----
 .. code-block:: bash
 
-    # Use pre-built card assets (original behaviour)
-    python pasyans.py [--size 300] [--border 5] [--wdir .]
+    # Compose a deck from a source-image directory (art + defs used where present)
+    python pasyans.py --sources ./sources [--size 300] [--border 5]
 
-    # Randomly generated edge values, composited images
-    python pasyans.py --random-cards --source-images ./sources --edge-range 12
-
-    # Random edges, no duplicate values per card, custom split axis
-    python pasyans.py --random-cards --no-duplicates --split-axis v
+    # Generated edges, no duplicate values per card, custom split axis
+    python pasyans.py --sources ./sources --no-duplicates --split-axis v
 
 :author:  <your name>
 :version: 0.2.0
@@ -111,6 +115,7 @@ import io
 import json
 import pathlib
 import random
+import socket
 import sys
 import threading
 import tkinter as tk
@@ -151,7 +156,6 @@ from pasyans.deck import (
 	UNSET_CARD,
 	UNSET_ROT,
 	CardDataGenerator,
-	ImageCompositor,
 	WedgeCompositor,
 )
 from pasyans.model import BoardModel
@@ -169,10 +173,21 @@ __all__: list[str] = []  # nothing is intended to be imported from this module
 GRID_ROWS: int = GRID_SIZE
 GRID_COLS: int = GRID_SIZE
 
+#: Purple inset ring drawn just inside the match-count border on a *natural*
+#: match (a pair dealt already in its matching rotation).  Thinner than the
+#: match border so both rings stay visible.
+NATURAL_COLOR = (128, 0, 128)
+nat_border: int = 3
+
 #: Cells excluded from play via ``--void`` (normalised in main()).  A set of
 #: ``(x, y)`` tuples; void cells never hold a card and render as a plain
 #: background-coloured tile instead of a card back.
 void_cells: set = set()
+
+#: Background images for individual slots, loaded from ``--slot-img-file``.
+#: Maps ``(x, y)`` -> ``pathlib.Path`` of an image scaled to fit that slot and
+#: shown in place of the card back.  Independent of the deck and grid.
+slot_images: dict = {}
 ############################################################################################################################
 # ScrollableFrame
 ############################################################################################################################
@@ -211,26 +226,6 @@ class ScrollableFrame(ttk.Frame):
 		canvas.grid(sticky="news")
 
 
-def card_image_path(n: int) -> pathlib.Path:
-	"""Return the pre-built asset path for card face image *n*.
-
-	Only relevant when ``--random-cards`` is *not* set and pre-built tiffs
-	exist.  When the compositor is active this function is not called.
-
-	Args:
-	    n: Card index in ``[0, DECK_SIZE)``.
-
-	Returns:
-	    pathlib.Path: Path to ``RGCard-<n>.tiff``.
-
-	.. todo::
-	    Remove this function once the compositor path is the only supported
-	    workflow; at that point pre-built tiffs become an unsupported legacy
-	    path.
-	"""
-	return card_dir / f"RGCard-{n}.tiff"
-
-
 """Number of cards along each axis of the spread."""
 """Total number of unique cards in the deck (``25``)."""
 """Sentinel in ``spread[x, y]`` — slot not yet drawn."""
@@ -252,52 +247,21 @@ INTENTIONAL TRIXY DATA USE: The value -63 is chosen because:
 def _load_or_generate_card_list() -> np.ndarray:
 	"""Return the ``(DECK_SIZE, 4)`` edge-value matrix.
 
-	If ``--random-cards`` is set, generates fresh values via
-	:class:`CardDataGenerator` (using whatever RNG state is current at
-	startup).  Otherwise loads from ``RGTList.csv``.
-
-	A debug override is honoured first: if ``CardList.csv`` exists in
-	``card_dir`` it pins the deck regardless of ``--random-cards``, so the
-	compositor path can be exercised deterministically while debugging.
+	The deck is always generated in memory via :class:`CardDataGenerator`,
+	using whatever RNG state is current at startup (pinned by ``--seed`` when
+	given).  The legacy ``RGTList.csv`` edge matrix has been retired along with
+	``RGTCards/``.
 
 	Returns:
 	    numpy.ndarray: Shape ``(DECK_SIZE, 4)``, dtype ``np.byte``.
-
-	Raises:
-	    SystemExit: If ``--random-cards`` is *not* set and ``RGTList.csv``
-	                cannot be found.
 	"""
-	# ---- Debug override: fixed card list -----------------------------------
-	# CardList.csv uses the same native [T,L,B,R] convention as RGTList.csv.
-	# While it exists it wins over --random-cards; rename or delete it to
-	# return to normal behaviour.
-	debug_card_list_csv = card_dir / "CardList.csv"
-	if debug_card_list_csv.exists():
-		print(f"[DEBUG] fixed card list in use: {debug_card_list_csv}", file=sys.stderr)
-		return np.loadtxt(debug_card_list_csv, dtype=np.byte, delimiter=",")
-
-	if args.random_cards:
-		gen = CardDataGenerator(
-			deck_size=DECK_SIZE,
-			edge_range=args.edge_range,
-			allow_duplicates=not args.no_duplicates,
-			match_once=args.match_once,
-		)
-		return gen.generate()
-
-	if not card_list_csv.exists():
-		print(
-			f"[ERROR] {card_list_csv} not found.  Use --random-cards to generate edge values procedurally.",
-			file=sys.stderr,
-		)
-		sys.exit(1)
-
-	# The scan sheet lists each card's wedges right-to-left (counter-clockwise)
-	# as [T,L,B,R].  That IS the engine's native convention: edge column i sits
-	# at counter-clockwise slot i (T=0, L=1, B=2, R=3), matching the CCW turn of
-	# Image.rotate(r * 90).  No reordering is applied — the scan sheet is the
-	# source of truth and round-trips unchanged through save/load.
-	return np.loadtxt(card_list_csv, dtype=np.byte, delimiter=",")
+	gen = CardDataGenerator(
+		deck_size=DECK_SIZE,
+		edge_range=args.edge_range,
+		allow_duplicates=not args.no_duplicates,
+		match_once=args.match_once,
+	)
+	return gen.generate()
 
 
 def _find_defs_csv(src_dir: pathlib.Path) -> pathlib.Path | None:
@@ -307,11 +271,10 @@ def _find_defs_csv(src_dir: pathlib.Path) -> pathlib.Path | None:
 	is ``RGTCards.csv``; other ``RGTCards*.csv`` variants (e.g.
 	``RGTCards_Lorem.csv``) are accepted only when they carry the engine's
 	shape (``DECK_SIZE`` rows x >= 7 columns) -- raw definition sheets with
-	a different schema are skipped so the caller's wdir fallback stays in
-	charge.
+	a different schema are skipped, leaving the deck on dynamic text.
 
 	Args:
-	    src_dir: The ``--source-images`` directory being used for the deck.
+	    src_dir: The ``--sources`` directory being used for the deck.
 
 	Returns:
 	    Path to a usable definitions CSV, or ``None``.
@@ -345,14 +308,14 @@ def _load_card_defs() -> np.ndarray | None:
 	"""Load ``RGTCards.csv`` if it exists; return ``None`` otherwise.
 
 	Interpretations are optional — if the CSV is missing (e.g. when running
-	with ``--random-cards`` and no asset directory), the "Show Details" button
+	with no ``--sources`` directory), the "Show Details" button
 	is hidden.
 
 	Returns:
 	    numpy.ndarray or None: Shape ``(DECK_SIZE, N)``, dtype ``str``, or
 	    ``None`` if the file cannot be found.
 	"""
-	if not card_defs_csv.exists():
+	if card_defs_csv is None or not card_defs_csv.exists():
 		return None
 
 	# Art-sheet format (header naming 'Image Name'/'ID'): remap into the
@@ -635,6 +598,7 @@ def card_png(card: int, rot: int) -> bytes | None:
 	_card_png_cache[key] = data
 	return data
 
+
 #: Card index -> image source (``'prebuilt'`` | ``'compositor'``), recorded
 #: at lazy-generation time so debug dumps can show which path produced the
 #: base image (relevant to the rotation-convention investigation).
@@ -685,12 +649,27 @@ def quit_clicked() -> None:
 	sys.exit(69)
 
 
+def _copy_share_link(win) -> None:
+	"""Copy the LAN share link (http://<host>.local:<port>) to the clipboard.
+
+	The port is read from the live server so it stays correct even when the
+	operator passed --port 0 (an OS-assigned port). Falls back to a no-op
+	message if the web bridge is somehow not running.
+	"""
+	if _web_server is None:
+		return
+	port = _web_server.server_address[1]
+	link = f"http://{socket.gethostname()}.local:{port}"
+	win.clipboard_clear()
+	win.clipboard_append(link)
+
+
 def open_pairing_dialog() -> None:
 	"""Operator approval window (D6): approve/deny pending web friends.
 
 	Only reachable when the web bridge is running (``_pairing_store`` is set).
 	Lists each pending client (name, IP, first-seen) with an **Allow edits**
-	checkbox and Approve / Deny buttons.  Unchecking "Allow edits" approves the
+	checkbox and Approve / Deny / Block buttons.  Unchecking "Allow edits" approves the
 	friend read-only — they can watch the board over SSE but cannot turn cards
 	(``POST /op``).  The list auto-refreshes on a timer while the window is open.
 	"""
@@ -705,6 +684,9 @@ def open_pairing_dialog() -> None:
 
 	header = ttk.Label(win, text="Pending requests", style="TLabel")
 	header.pack(anchor="w", padx=8, pady=(8, 2))
+
+	copy_btn = ttk.Button(win, text="Copy share link", command=lambda: _copy_share_link(win))
+	copy_btn.pack(anchor="w", padx=8, pady=(0, 4))
 
 	list_frame = ttk.Frame(win)
 	list_frame.pack(fill="both", expand=True, padx=8, pady=4)
@@ -734,8 +716,13 @@ def open_pairing_dialog() -> None:
 				store.deny(c.token)
 				_refresh()
 
+			def _block(c=client):
+				store.block(c.token)
+				_refresh()
+
 			ttk.Button(row, text="Approve", command=_approve, style="Gold.TButton").pack(side="left", padx=2)
 			ttk.Button(row, text="Deny", command=_deny, style="Danger.TButton").pack(side="left", padx=2)
+			ttk.Button(row, text="Block", command=_block, style="Danger.TButton").pack(side="left", padx=2)
 
 	# Rebuild the list periodically while the window lives.
 	def _tick():
@@ -868,7 +855,26 @@ def set_bttn_clrs() -> None:
 
 				color = MATCH_COLORS.get(int(mat_cnt[x, y]), (200, 200, 200))
 				timg = Image.new("RGB", (card_size, card_size), color)
-				timg.paste(imgobj, (mat_border, mat_border))
+				if nats[x, y]:
+					# Natural match: a purple inset ring just inside the match
+					# border.  The card face is inset one ``nat_border`` further
+					# so both rings stay visible.
+					ImageDraw.Draw(timg).rectangle(
+						[
+							mat_border,
+							mat_border,
+							card_size - 1 - mat_border,
+							card_size - 1 - mat_border,
+						],
+						outline=NATURAL_COLOR,
+						width=nat_border,
+					)
+					face = inner - (2 * nat_border)
+					imgobj = images[card].resize((face, face))
+					imgobj = imgobj.rotate(abs(int(rots[x, y])) * 90)
+					timg.paste(imgobj, (mat_border + nat_border, mat_border + nat_border))
+				else:
+					timg.paste(imgobj, (mat_border, mat_border))
 				pimages[(y * GRID_COLS) + x].paste(timg)
 
 
@@ -938,7 +944,7 @@ def click_card(x: int, y: int) -> None:
 	Lazy image generation
 	~~~~~~~~~~~~~~~~~~~~~
 	When a new card slot is filled, its PIL Image is generated by the
-	:data:`compositor` (or loaded from the pre-built tiff if available) and
+	:data:`compositor` and
 	cached in :data:`images`.  A loading overlay is shown and
 	``root.update_idletasks()`` is called to force a repaint before the
 	(synchronous) generation begins, giving the user visual feedback.
@@ -995,23 +1001,12 @@ def click_card(x: int, y: int) -> None:
 
 		# ---- Lazy image generation ----------------------------------------
 		if images[card] is None:
-			pre_built = card_image_path(card)
-			if not args.random_cards and pre_built.exists():
-				# The physical RGTCards/ scans are the source of truth: their
-				# wedge values already sit at CCW slots (column i = slot i), but
-				# the art was scanned a quarter-turn off upright, so level it at
-				# load for the ``rotate(r * 90)`` display.  (The in-memory
-				# compositor bakes upright to the same CCW convention and needs
-				# no correction.)  Direction here is CW (-90); flip to +90 if
-				# the art reads the wrong way round.
-				with _images_lock:
-					images[card] = Image.open(pre_built).resize((card_size, card_size), Image.LANCZOS).rotate(-90)
-					_img_src[card] = "prebuilt"
-			else:
-				# Generate via compositor (source pool or procedural fallback).
-				with _images_lock:
-					images[card] = compositor.generate_face(card)
-					_img_src[card] = "compositor"
+			# Compose the face in memory (source pool or procedural
+			# placeholder fallback).  The legacy pre-built RGCard-<i>.tiff
+			# path was retired along with RGTCards/.
+			with _images_lock:
+				images[card] = compositor.generate_face(card)
+				_img_src[card] = "compositor"
 
 		_hide_loading()
 		_status_msg.set(f"Card {card} revealed at ({x}, {y}).")
@@ -1056,9 +1051,14 @@ def show_match_details() -> None:
 
 	curry = 10
 	for c in sorted(matches):
+		# ``location`` encodes the cell as ``GRID_COLS * y + (x + 1)``; decode it
+		# and read ``nats`` so the marker matches the purple inset border.
+		_loc = int(c[2]) - 1
+		_nat = nats[_loc % GRID_COLS, _loc // GRID_COLS]
+		_nat_tag = "  ·  NATURAL" if _nat else ""
 		ttk.Label(
 			frm,
-			text=f"{c[0]} - {card_defs[c[0] - 1, 6]} in position {c[1]}    (location {c[2]})",
+			text=f"{c[0]} - {card_defs[c[0] - 1, 6]} in position {c[1]}    (location {c[2]}){_nat_tag}",
 			style="TLabel",
 		).grid(column=0, row=curry, columnspan=GRID_COLS, sticky="w", padx=4)
 		curry += 1
@@ -1079,8 +1079,8 @@ def save_session() -> None:
 
 	Captures:
 	  * ``card_list`` — the in-memory edge matrix (25x4).  Saved verbatim so an
-	    on-the-fly deck (``--sources`` / ``--random-cards``) can be inspected or
-	    reloaded even though it was never written to ``RGTList.csv``.
+	    on-the-fly deck (``--sources``) can be inspected or
+	    reloaded even though it was never written to a CSV.
 	  * ``board`` — every grid position with the card id sitting there (or
 	    ``null`` if the post is still empty) and the currently displayed
 	    rotation of each occupied post (raw signed ``rots`` value, so the lock
@@ -1202,9 +1202,7 @@ def main() -> None:
 		canvas, \
 		card_defs, \
 		card_defs_csv, \
-		card_dir, \
 		card_list, \
-		card_list_csv, \
 		card_size, \
 		cols, \
 		compositor, \
@@ -1244,7 +1242,6 @@ def main() -> None:
 		status_frm, \
 		t0, \
 		w, \
-		wdir, \
 		x, \
 		x_scrollbar, \
 		y, \
@@ -1260,12 +1257,31 @@ def main() -> None:
 	# Void cells: normalise --void [col, row] pairs into absolute (x, y)
 	# tuples.  Positive indices count from the top/left, negative from the
 	# bottom/right (Python-style).  Fail loudly on anything malformed.
+	# The void list may come from a JSON file (--void-file, read first) and/or a
+	# CLI string (--void, merged on top).  Both are independent of the deck and
+	# grid, so any void file can be loaded with any deck/grid.
+	_void_pairs: list = []
+	if args.void_file is not None:
+		try:
+			_parsed = json.loads(args.void_file.read_text(encoding="utf-8"))
+			if not isinstance(_parsed, list):
+				raise TypeError("expected a JSON list of [col, row] pairs")
+			_void_pairs += _parsed
+		except OSError as exc:
+			_parser.error(f"--void-file: {exc}")
+		except (TypeError, ValueError) as exc:
+			_parser.error(f"--void-file: {exc}")
 	if args.void:
 		try:
-			pairs = json.loads(args.void)
-			if not isinstance(pairs, list):
+			_parsed = json.loads(args.void)
+			if not isinstance(_parsed, list):
 				raise TypeError("expected a JSON list of [col, row] pairs")
-			for col, row in pairs:
+			_void_pairs += _parsed
+		except (json.JSONDecodeError, TypeError, ValueError) as exc:
+			_parser.error(f"--void: {exc}")
+	if _void_pairs:
+		try:
+			for col, row in _void_pairs:
 				x = int(col) if int(col) >= 0 else GRID_COLS + int(col)
 				y = int(row) if int(row) >= 0 else GRID_ROWS + int(row)
 				if not (0 <= x < GRID_COLS and 0 <= y < GRID_ROWS):
@@ -1274,19 +1290,45 @@ def main() -> None:
 		except (ValueError, TypeError) as exc:
 			_parser.error(f"--void: {exc}")
 
-	# Fail loudly on a bad source directory.  Silently falling back to procedural
+	# Slot background images come from their own JSON file (--slot-img-file),
+	# independent of the deck and grid: any slot-image file loads with any
+	# deck/grid.  Each entry is [col, row, "imgpath"]; a null imgpath is skipped.
+	# Negative indices count from the bottom/right, like --void.
+	if args.slot_img_file is not None:
+		try:
+			_slot_raw = json.loads(args.slot_img_file.read_text(encoding="utf-8"))
+			if not isinstance(_slot_raw, list):
+				raise TypeError("expected a JSON list of [col, row, imgpath] entries")
+			for _entry in _slot_raw:
+				if not isinstance(_entry, list) or len(_entry) < 3:
+					raise TypeError(f"slot entry {_entry!r} is not [col, row, imgpath]")
+				_col, _row, _img = _entry[0], _entry[1], _entry[2]
+				if _img is None:
+					continue
+				_x = int(_col) if int(_col) >= 0 else GRID_COLS + int(_col)
+				_y = int(_row) if int(_row) >= 0 else GRID_ROWS + int(_row)
+				if not (0 <= _x < GRID_COLS and 0 <= _y < GRID_ROWS):
+					raise ValueError(f"slot [{_col}, {_row}] lies outside the grid")
+				_path = pathlib.Path(_img)
+				if not _path.is_file():
+					raise ValueError(f"slot image {_img!r} not found")
+				slot_images[(_x, _y)] = _path
+		except OSError as exc:
+			_parser.error(f"--slot-img-file: {exc}")
+		except (TypeError, ValueError) as exc:
+			_parser.error(f"--slot-img-file: {exc}")
 	# placeholders is what makes a typo'd path look like a crash under a GUI
 	# launcher: the window opens with flat coloured cards and nothing says why.
 	if args.source_images is not None:
 		if not args.source_images.exists():
 			print(
-				f"[ERROR] --source-images path does not exist: {args.source_images}",
+				f"[ERROR] --sources path does not exist: {args.source_images}",
 				file=sys.stderr,
 			)
 			raise SystemExit(2)
 		if not args.source_images.is_dir():
 			print(
-				f"[ERROR] --source-images is not a directory: {args.source_images}",
+				f"[ERROR] --sources is not a directory: {args.source_images}",
 				file=sys.stderr,
 			)
 			raise SystemExit(2)
@@ -1295,31 +1337,18 @@ def main() -> None:
 	# beachballed shell: IDLE is itself Tk, and a second Tk mainloop driven from its
 	# shell can stall the shell while the game window waits for events.
 
-	# A source-image directory means the deck is composed in memory, so neither the
-	# pre-built faces nor RGTList.csv are required.  Imply --random-cards rather than
-	# demanding it: asking for --source-images is asking for a deck that does not
-	# exist on disk.
-	if args.source_images is not None and not args.random_cards:
-		args.random_cards = True
-		print("[INFO] --source-images given: implying --random-cards, edge values are generated in memory (RGTList.csv is not read).")
-
 	card_size = args.size  #: Width/height of a rendered card in pixels.
 	mat_border = args.border  #: Highlight-border thickness in pixels.
-	wdir = args.wdir  #: Root asset directory.
 
 	# ---------------------------------------------------------------------------
 	# Asset paths
 	# ---------------------------------------------------------------------------
 
-	card_dir = wdir / "RGTCards"
-	card_list_csv = card_dir / "RGTList.csv"
-	card_defs_csv = card_dir / "RGTCards.csv"
-
-	# Definitions belong with the art: when a source-image directory is in
-	# use, prefer an engine-format definitions CSV found IN THAT DIRECTORY
-	# over the wdir copy (falls back to wdir when none is present).
-	if args.source_images is not None:
-		card_defs_csv = _find_defs_csv(pathlib.Path(args.source_images)) or card_defs_csv
+	#: Definitions live with the art: an engine-format definitions CSV inside
+	#: the ``--sources`` directory, if it carries one.  ``None`` when no
+	#: ``--sources`` is given or it has no defs sheet — the engine then falls
+	#: back to dynamic interpretation text.
+	card_defs_csv = _find_defs_csv(pathlib.Path(args.source_images)) if args.source_images is not None else None
 
 	#: Edge-value matrix.  Shape ``(DECK_SIZE, 4)``, dtype ``np.byte``.
 	card_list = _load_or_generate_card_list()
@@ -1327,24 +1356,17 @@ def main() -> None:
 	#: Card-interpretation matrix, or ``None`` if definitions are unavailable.
 	card_defs = _load_card_defs()
 
-	#: Compositor used for all card face generation.
-	#: With --source-images the deck is composed in memory (WedgeCompositor), which
-	#: stands in for the pre-built RGCard-<i>.tiff faces AND for RGTList.csv.
-	#: Without it, behaviour is unchanged from pasyans-3.py (ImageCompositor).
-	if args.source_images is not None:
-		compositor = WedgeCompositor(
-			source_dir=args.source_images,
-			card_size=card_size,
-			seed=args.seed,
-			bg_colour=(15, 10, 30),
-		)
-	else:
-		compositor = ImageCompositor(
-			source_dir=args.source_images,
-			card_size=card_size,
-			split_axis=args.split_axis,
-			bg_colour=(15, 10, 30),
-		)
+	#: Compositor used for all card face generation.  The deck is always
+	#: composed in memory (WedgeCompositor): source art where --sources
+	#: provides it, procedural placeholder faces otherwise.  The legacy
+	#: pre-built RGCard-<i>.tiff / RGTList.csv path (ImageCompositor) has
+	#: been retired along with RGTCards/.
+	compositor = WedgeCompositor(
+		source_dir=args.source_images,
+		card_size=card_size,
+		seed=args.seed,
+		bg_colour=(15, 10, 30),
+	)
 
 	# -----------------------------------------------------------------------
 	# Edge id == wedge id: when the compositor built a deck plan, the plan's
@@ -1354,9 +1376,8 @@ def main() -> None:
 	# convention card_list uses — so deriving the edge matrix from the plan
 	# makes the numbers on the art match the edge values by construction.
 	# Matching is unaffected: values match when they sum to zero, and each
-	# source n contributes exactly one -n and one +n wedge.  This overrides
-	# CardList.csv while a plan is active (the CSV still pins the pre-built
-	# path); the plan is seed-deterministic, so runs stay reproducible.
+	# source n contributes exactly one -n and one +n wedge.  The plan is
+	# seed-deterministic, so runs stay reproducible.
 	# -----------------------------------------------------------------------
 	_plan = getattr(compositor, "plan", None)
 	if _plan is not None:
@@ -1369,7 +1390,7 @@ def main() -> None:
 	if args.dry_run:
 		plan = getattr(compositor, "plan", None)
 		if plan is None:
-			print("dry run: no in-memory deck (--sources not given); faces come from pre-built assets or procedural placeholders.")
+			print("dry run: no in-memory deck (--sources not given); faces come from procedural placeholders.")
 		else:
 			flat = [w for card in plan for w in card]
 			print(f"dry run: {len(plan)} faces, {len(flat)} wedge slots, {len(set(flat))} distinct wedges   seed={args.seed}")
@@ -1440,7 +1461,7 @@ def main() -> None:
 	if args.dry_run:
 		plan = getattr(compositor, "plan", None)
 		if plan is None:
-			print("dry run: no in-memory deck (--sources not given); faces come from pre-built assets / procedural placeholders.")
+			print("dry run: no in-memory deck (--sources not given); faces come from procedural placeholders.")
 		else:
 			flat = [w for card in plan for w in card]
 			print(f"dry run: {len(plan)} faces, {len(flat)} wedge slots, {len(set(flat))} distinct wedges")
@@ -1727,7 +1748,11 @@ def main() -> None:
 	_void_pil = Image.new("RGB", (card_size, card_size), CLR_BG)
 	for _y in range(GRID_ROWS):
 		for _x in range(GRID_COLS):
-			_base = _void_pil if (_x, _y) in void_cells else _card_back_pil
+			if (_x, _y) in slot_images:
+				# Custom slot background, scaled to fit (deck/grid independent).
+				_base = Image.open(slot_images[(_x, _y)]).convert("RGB").resize((card_size, card_size))
+			else:
+				_base = _void_pil if (_x, _y) in void_cells else _card_back_pil
 			pimages.append(ImageTk.PhotoImage(_base.copy()))
 
 	############################################################################################################################
@@ -1850,7 +1875,14 @@ def main() -> None:
 	# ---------------------------------------------------------------------------
 	if args.port is not None:
 		_pairing_store = PairingStore()
-		_web_server = start_server(_pairing_store, args.port, model=model, card_defs=card_defs, card_png=card_png)
+		_web_server = start_server(
+			_pairing_store,
+			args.port,
+			model=model,
+			card_defs=card_defs,
+			card_png=card_png,
+			slot_images=slot_images,
+		)
 		_friends_btn.state(["!disabled"])  # web layer on: enable the approval dialog
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
 

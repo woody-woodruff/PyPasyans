@@ -1,16 +1,15 @@
 """
 pasyans.deck -- Pasyans divination-deck engine.
 
-Extracted verbatim from pasyans-4.py during the P2 module split.
-Contains the deck constants plus the three composition classes
-(CardDataGenerator, ImageCompositor, WedgeCompositor).
+Extracted verbatim from pasyans4.py during the P2 module split.
+Contains the deck constants plus the two composition classes
+(CardDataGenerator, WedgeCompositor).
 """
 
 import math
 import pathlib
 import random
 import sys
-from typing import ClassVar
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -154,316 +153,6 @@ class CardDataGenerator:
 		return result
 
 
-############################################################################################################################
-# ImageCompositor
-############################################################################################################################
-
-
-class ImageCompositor:
-	"""Generate card face and back images from a source-image pool.
-
-	Each card image is built by:
-
-	1. Picking two RGBA source images at random from the pool.
-	2. Optionally splitting each source along the configured axis (half is
-	   discarded; the kept half is padded back to full size with transparency
-	   so the next step blends correctly).
-	3. Optionally rotating each half by a random multiple of 90°.
-	4. Alpha-compositing the two layers onto a transparent base.
-	5. Flattening onto a solid background and resizing to ``card_size``.
-
-	When no source directory is provided, or the directory contains fewer than
-	two usable images, the compositor falls back to a procedurally generated
-	placeholder whose colour is derived from the card index.
-
-	Args:
-	    source_dir: Directory of RGBA source images.  ``None`` → always use
-	                the procedural fallback.
-	    card_size:  Width and height of the output image in pixels.
-	    split_axis: ``'h'`` splits top/bottom, ``'v'`` splits left/right,
-	                ``'random'`` chooses per card.
-	    bg_colour:  RGB background colour applied before alpha-flatten.
-
-	Attributes:
-	    source_images (List[PIL.Image.Image]): Loaded RGBA source pool.
-
-	.. todo::
-	    * Expose a ``--blend-mode`` option (multiply, screen, overlay …) so
-	      the visual style of composited cards can be tuned without code changes.
-	    * Cache generated faces to disk under ``wdir`` so a run can be resumed
-	      after the program is closed (requires storing the RNG seed too).
-	"""
-
-	#: Image file suffixes considered when scanning the source directory.
-	SUPPORTED_SUFFIXES: ClassVar[set[str]] = {".png", ".tiff", ".tif", ".webp", ".bmp"}
-
-	def __init__(
-		self,
-		source_dir: pathlib.Path | None,
-		card_size: int,
-		split_axis: str = "random",
-		bg_colour: tuple[int, int, int] = (15, 10, 30),  # deep indigo
-	) -> None:
-		self.card_size = card_size
-		self.split_axis = split_axis
-		self.bg_colour = bg_colour
-		self.source_images: list[Image.Image] = []
-
-		if source_dir is not None and source_dir.is_dir():
-			self._load_source_pool(source_dir)
-
-	# ------------------------------------------------------------------
-	# Public interface
-	# ------------------------------------------------------------------
-
-	def generate_back(self) -> Image.Image:
-		"""Generate a decorative card-back image (face-down state).
-
-		The pattern is a gold-on-indigo diamond lattice with a subtle radial
-		vignette, giving the deck a mystical / tarot-like appearance.
-
-		Returns:
-		    PIL.Image.Image: ``card_size × card_size`` RGB image.
-		"""
-		sz = self.card_size
-		img = Image.new("RGB", (sz, sz), self.bg_colour)
-		drw = ImageDraw.Draw(img)
-
-		# --- diamond lattice -------------------------------------------
-		step = max(sz // 8, 12)
-		colour = (180, 145, 60)  # antique gold
-
-		for gx in range(-step, sz + step, step):
-			for gy in range(-step, sz + step, step):
-				# alternate rows offset by half a step
-				ox = step // 2 if ((gy // step) % 2) else 0
-				cx, cy = gx + ox, gy
-				hs = step // 3
-				diamond = [
-					(cx, cy - hs),
-					(cx + hs, cy),
-					(cx, cy + hs),
-					(cx - hs, cy),
-				]
-				drw.polygon(diamond, outline=colour)
-
-		# --- border frame -----------------------------------------------
-		pad = max(sz // 20, 6)
-		drw.rectangle([pad, pad, sz - pad - 1, sz - pad - 1], outline=colour, width=2)
-		inner = pad * 2
-		drw.rectangle(
-			[inner, inner, sz - inner - 1, sz - inner - 1],
-			outline=(120, 95, 35),
-			width=1,
-		)
-
-		# --- radial vignette (darkens corners) -------------------------
-		vignette = Image.new("L", (sz, sz), 0)
-		vdrw = ImageDraw.Draw(vignette)
-		cx_f, cy_f = sz / 2, sz / 2
-		r_max = math.sqrt(cx_f**2 + cy_f**2)
-		for rx in range(sz):
-			for ry in range(sz):
-				dist = math.sqrt((rx - cx_f) ** 2 + (ry - cy_f) ** 2)
-				# brightness falls off quadratically from centre to corners
-				bright = max(0, int(220 * (1 - (dist / r_max) ** 1.8)))
-				vdrw.point((rx, ry), fill=bright)
-		vignette = vignette.filter(ImageFilter.GaussianBlur(radius=sz // 8))
-
-		# Blend the lattice darkened by the vignette mask
-		darkened = Image.new("RGB", (sz, sz), (0, 0, 0))
-		img = Image.composite(img, darkened, vignette)
-
-		# Re-draw the frame on top of the vignette so it stays sharp
-		drw2 = ImageDraw.Draw(img)
-		drw2.rectangle([pad, pad, sz - pad - 1, sz - pad - 1], outline=colour, width=2)
-		drw2.rectangle(
-			[inner, inner, sz - inner - 1, sz - inner - 1],
-			outline=(120, 95, 35),
-			width=1,
-		)
-
-		return img
-
-	def generate_face(self, card_index: int) -> Image.Image:
-		"""Generate the face image for card *card_index*.
-
-		Uses the source pool if at least two images are available; otherwise
-		falls back to :meth:`_placeholder`.
-
-		Args:
-		    card_index: Index of the card (``0``–``DECK_SIZE-1``).  Used only
-		                for the fallback colour when no source pool exists.
-
-		Returns:
-		    PIL.Image.Image: ``card_size × card_size`` RGB image.
-
-		Note:
-		    The RNG state at call time drives source selection, split axis
-		    choice, and rotation.  Because :func:`click_card` re-seeds from
-		    system entropy before calling here, each reveal is influenced by
-		    the exact moment the user clicked.
-		"""
-		if len(self.source_images) >= 2:
-			return self._composite_from_sources(card_index)
-		return self._placeholder(card_index)
-
-	# ------------------------------------------------------------------
-	# Private helpers
-	# ------------------------------------------------------------------
-
-	def _load_source_pool(self, source_dir: pathlib.Path) -> None:
-		"""Load all supported RGBA images from *source_dir* into the pool.
-
-		Images that cannot be opened are silently skipped with a warning
-		printed to ``stderr`` so the program can continue with a reduced pool.
-
-		Args:
-		    source_dir: Directory to scan.
-		"""
-		paths = sorted(p for p in source_dir.iterdir() if p.suffix.lower() in self.SUPPORTED_SUFFIXES)
-		for path in paths:
-			try:
-				img = Image.open(path).convert("RGBA")
-				self.source_images.append(img)
-			except Exception as exc:  # noqa: BLE001 -- deliberate skip-with-warning
-				print(f"[ImageCompositor] skipping {path.name}: {exc}", file=sys.stderr)
-
-		print(
-			f"[ImageCompositor] loaded {len(self.source_images)} source images from {source_dir}",
-			file=sys.stderr,
-		)
-
-	def _split_and_pad(self, img: Image.Image, axis: str, keep_first: bool) -> Image.Image:
-		"""Split *img* along *axis* and pad the kept half back to original size.
-
-		The discarded half is replaced with full transparency so alpha
-		compositing with the second layer blends naturally without a hard seam.
-
-		Args:
-		    img:        RGBA source image (will be resized to ``card_size``
-		                internally).
-		    axis:       ``'h'`` (horizontal split → top / bottom halves) or
-		                ``'v'`` (vertical split → left / right halves).
-		    keep_first: ``True`` → keep top/left half;
-		                ``False`` → keep bottom/right half.
-
-		Returns:
-		    PIL.Image.Image: Full-size RGBA image with one half transparent.
-
-		INTENTIONAL OVERLOAD: The axis parameter and keep_first flag are overloaded
-		in the compositing workflow. For horizontal splits ('h'), we keep top/bottom
-		halves. For vertical splits ('v'), we keep left/right halves. The same axis
-		value produces different crop coordinates depending on whether we're keeping
-		the first or second half - this is intentional trixy data use that reduces
-		code duplication.
-
-		.. todo::
-		    Experiment with splitting at a random position (not always the exact
-		    midpoint) once the compositor is visually validated, for more organic
-		    card faces.
-		"""
-		sz = self.card_size
-		src = img.resize((sz, sz), Image.LANCZOS)
-
-		if axis == "h":
-			mid = sz // 2
-			box = (0, 0, sz, mid) if keep_first else (0, mid, sz, sz)
-			offset = (0, 0) if keep_first else (0, mid)
-		else:  # 'v'
-			mid = sz // 2
-			box = (0, 0, mid, sz) if keep_first else (mid, 0, sz, sz)
-			offset = (0, 0) if keep_first else (mid, 0)
-
-		half = src.crop(box)
-		canvas = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
-		canvas.paste(half, offset)
-		return canvas
-
-	def _composite_from_sources(self, card_index: int) -> Image.Image:
-		"""Build a card face by compositing two randomly chosen source images.
-
-		Workflow per card:
-
-		1. Sample two distinct source images from the pool (with replacement if
-		   the pool has only two images).
-		2. Determine the split axis (per-card random, or fixed by ``split_axis``).
-		3. For each source: split → keep one half → rotate by random × 90°.
-		4. Alpha-composite layer B over layer A on a transparent base.
-		5. Flatten onto :attr:`bg_colour` background and return as RGB.
-
-		Args:
-		    card_index: Passed through to ``_placeholder`` as a fallback only.
-
-		Returns:
-		    PIL.Image.Image: ``card_size × card_size`` RGB image.
-		"""
-		sz = self.card_size
-
-		# Step 1 — pick two distinct sources
-		idx_a = random.randrange(len(self.source_images))
-		idx_b = idx_a
-		if len(self.source_images) > 2:
-			while idx_b == idx_a:
-				idx_b = random.randrange(len(self.source_images))
-		else:
-			idx_b = (idx_a + 1) % len(self.source_images)
-
-		src_a = self.source_images[idx_a]
-		src_b = self.source_images[idx_b]
-
-		# Step 2 — split axis
-		axis = random.choice(["h", "v"]) if self.split_axis == "random" else self.split_axis
-
-		# Step 3 — split, keep complementary halves, rotate
-		# TODO: when the visual style is finalised, consider exposing
-		#       keep_first as a weighted choice rather than always True/False.
-		layer_a = self._split_and_pad(src_a, axis, keep_first=True)
-		layer_b = self._split_and_pad(src_b, axis, keep_first=False)
-
-		rot_a = random.randrange(4) * 90
-		rot_b = random.randrange(4) * 90
-		if rot_a:
-			layer_a = layer_a.rotate(rot_a)
-		if rot_b:
-			layer_b = layer_b.rotate(rot_b)
-
-		# Step 4 — composite B over A
-		composite = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
-		composite = Image.alpha_composite(composite, layer_a)
-		composite = Image.alpha_composite(composite, layer_b)
-
-		# Step 5 — flatten onto background
-		bg = Image.new("RGB", (sz, sz), self.bg_colour)
-		bg.paste(composite, mask=composite.split()[3])  # alpha channel as mask
-
-		return bg
-
-	def _placeholder(self, card_index: int) -> Image.Image:
-		"""Return a solid-colour placeholder for *card_index*.
-
-		Used when the source pool is empty.  The colour cycles through a
-		visually distinct palette so cards remain individually identifiable
-		during development even without source images.
-
-		Args:
-		    card_index: Card index ``[0, DECK_SIZE)``.  Drives colour selection.
-
-		Returns:
-		    PIL.Image.Image: ``card_size × card_size`` RGB image.
-		"""
-		sz = self.card_size
-		n = card_index * 10
-		col = (255 - n, abs(127 - n), abs(n + 127) % 256)
-		img = Image.new("RGB", (sz, sz), col)
-
-		# Draw a simple card-index label so placeholder cards are identifiable
-		drw = ImageDraw.Draw(img)
-		label_col = (255, 255, 255) if sum(col) < 380 else (0, 0, 0)
-		drw.text((sz // 2 - 10, sz // 2 - 10), str(card_index), fill=label_col)
-		return img
-
-
 class WedgeCompositor:
 	"""In-memory four-wedge compositor.
 
@@ -498,12 +187,12 @@ class WedgeCompositor:
 		self.plan = None
 		self._back = None
 
-		#: kept only for parity with ImageCompositor's attributes
+		#: absolute paths of the accepted source images (populated from the pool)
 		self.source_images: list[pathlib.Path] = []
 
 		if source_dir is None:
 			print(
-				"[WARN] WedgeCompositor with no --source-images: faces will be procedural placeholders.",
+				"[WARN] WedgeCompositor with no --sources: faces will be procedural placeholders.",
 				file=sys.stderr,
 			)
 			return
@@ -554,10 +243,78 @@ class WedgeCompositor:
 		return face
 
 	def generate_back(self) -> Image.Image:
-		"""Card back -- delegated to ImageCompositor with an empty source pool."""
-		if self._back is None:
-			self._back = ImageCompositor(None, self.card_size, "random", self.bg_colour)
-		return self._back.generate_back()
+		"""Generate a decorative card-back image (face-down state).
+
+		The pattern is a gold-on-indigo diamond lattice with a subtle radial
+		vignette, giving the deck a mystical / tarot-like appearance.  Built
+		once and cached in :attr:`_back`.
+
+		Returns:
+		    PIL.Image.Image: ``card_size × card_size`` RGB image.
+		"""
+		if self._back is not None:
+			return self._back
+
+		sz = self.card_size
+		img = Image.new("RGB", (sz, sz), self.bg_colour)
+		drw = ImageDraw.Draw(img)
+
+		# --- diamond lattice -------------------------------------------
+		step = max(sz // 8, 12)
+		colour = (180, 145, 60)  # antique gold
+
+		for gx in range(-step, sz + step, step):
+			for gy in range(-step, sz + step, step):
+				# alternate rows offset by half a step
+				ox = step // 2 if ((gy // step) % 2) else 0
+				cx, cy = gx + ox, gy
+				hs = step // 3
+				diamond = [
+					(cx, cy - hs),
+					(cx + hs, cy),
+					(cx, cy + hs),
+					(cx - hs, cy),
+				]
+				drw.polygon(diamond, outline=colour)
+
+		# --- border frame -----------------------------------------------
+		pad = max(sz // 20, 6)
+		drw.rectangle([pad, pad, sz - pad - 1, sz - pad - 1], outline=colour, width=2)
+		inner = pad * 2
+		drw.rectangle(
+			[inner, inner, sz - inner - 1, sz - inner - 1],
+			outline=(120, 95, 35),
+			width=1,
+		)
+
+		# --- radial vignette (darkens corners) -------------------------
+		vignette = Image.new("L", (sz, sz), 0)
+		vdrw = ImageDraw.Draw(vignette)
+		cx_f, cy_f = sz / 2, sz / 2
+		r_max = math.sqrt(cx_f**2 + cy_f**2)
+		for rx in range(sz):
+			for ry in range(sz):
+				dist = math.sqrt((rx - cx_f) ** 2 + (ry - cy_f) ** 2)
+				# brightness falls off quadratically from centre to corners
+				bright = max(0, int(220 * (1 - (dist / r_max) ** 1.8)))
+				vdrw.point((rx, ry), fill=bright)
+		vignette = vignette.filter(ImageFilter.GaussianBlur(radius=sz // 8))
+
+		# Blend the lattice darkened by the vignette mask
+		darkened = Image.new("RGB", (sz, sz), (0, 0, 0))
+		img = Image.composite(img, darkened, vignette)
+
+		# Re-draw the border frame on top so the vignette doesn't dim it
+		drw2 = ImageDraw.Draw(img)
+		drw2.rectangle([pad, pad, sz - pad - 1, sz - pad - 1], outline=colour, width=2)
+		drw2.rectangle(
+			[inner, inner, sz - inner - 1, sz - inner - 1],
+			outline=(120, 95, 35),
+			width=1,
+		)
+
+		self._back = img
+		return img
 
 
 ############################################################################################################################

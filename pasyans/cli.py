@@ -1,7 +1,7 @@
 """
 pasyans.cli -- command-line argument parser for the Pasyans engines.
 
-Extracted verbatim from pasyans-4.py during the P2 module split.
+Extracted verbatim from pasyans4.py during the P2 module split.
 """
 
 import argparse
@@ -98,6 +98,25 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 		type=str,
 	)
 	p.add_argument(
+		"--void-file",
+		help="Path to a JSON file holding the void list (same format as --void: a "
+		"list of [col, row] pairs).  Independent of the deck and grid -- any void "
+		"file can be loaded with any deck/grid.  If both --void-file and --void are "
+		"given, the file is read first and --void is merged on top.",
+		default=None,
+		type=pathlib.Path,
+	)
+	p.add_argument(
+		"--slot-img-file",
+		help="Path to a JSON file mapping board slots to background images.  A list "
+		'of [col, row, "imgpath"] entries (imgpath may be null to skip a slot).  '
+		"Each image is scaled to fit its slot and shown in place of the card back.  "
+		"Independent of the deck and grid -- any slot-image file can be loaded with "
+		"any deck/grid.  Also passed to the web board.",
+		default=None,
+		type=pathlib.Path,
+	)
+	p.add_argument(
 		"--debug",
 		help="Show the debug text panel at the bottom of the window (hidden by default).  Card clicks log state lines to it, newest first.",
 		action="store_true",
@@ -110,29 +129,17 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 		default=5,
 		type=int,
 	)
-	p.add_argument(
-		"--wdir",
-		help="Root directory containing the RGTCards asset folder (default: the project directory this script lives in).",
-		default=pathlib.Path(__file__).resolve().parent.parent,
-		type=pathlib.Path,
-	)
 
 	# ---- random card-data generation -----------------------------------
 	p.add_argument(
-		"--random-cards",
-		help="Generate edge values randomly instead of loading from RGTList.csv.",
-		action="store_true",
-		default=False,
-	)
-	p.add_argument(
 		"--no-duplicates",
-		help="When --random-cards is set, ensure no edge value appears twice on the same card.  Requires --edge-range >= 4.",
+		help="Ensure no edge value appears twice on the same card.  Requires --edge-range >= 4.",
 		action="store_true",
 		default=False,
 	)
 	p.add_argument(
 		"--match-once",
-		help="When --random-cards is set, build cards so any two cards share at "
+		help="Build cards so any two cards share at "
 		"most one edge magnitude (a pair can match at most once).  Applied "
 		"best-effort: when the magnitude pool is too small to satisfy every "
 		"pair, the least-overlapping deck is produced.  Requires "
@@ -142,7 +149,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 	)
 	p.add_argument(
 		"--edge-range",
-		help="Maximum absolute edge value when --random-cards is set.  Values are drawn from [-N, -1] ∪ [1, N].",
+		help="Maximum absolute edge value for the generated deck.  Values are drawn from [-N, -1] ∪ [1, N].",
 		default=12,
 		type=int,
 		dest="edge_range",
@@ -150,13 +157,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 	# ---- image compositor ----------------------------------------------
 	p.add_argument(
-		"--source-images",
 		"--sources",
 		help="Directory of source images used to composite card faces.  Each file "
 		"must be numbered with LEADING digits (e.g. 07-SomeName.png); that "
 		"number is its source id, and -n/+n pick its left/right half.  "
-		"'--sources' is accepted as an alias.  Falls back to procedural "
-		"placeholders if omitted or if too few numbered images are found.",
+		"Falls back to procedural placeholders if omitted or if too few "
+		"numbered images are found.",
 		default=None,
 		type=pathlib.Path,
 		dest="source_images",
