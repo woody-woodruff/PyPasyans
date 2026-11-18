@@ -35,8 +35,11 @@ import pathlib
 import secrets
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from .model import UNSET_CARD
 
 __all__ = ["Client", "PairingStore", "start_server"]
 
@@ -49,6 +52,28 @@ __all__ = ["Client", "PairingStore", "start_server"]
 PENDING = "pending"
 APPROVED = "approved"
 DENIED = "denied"
+
+#: How many recent browser clicks the store keeps for the operator to read.
+#: Bounded so a long session cannot grow the log without limit.
+_CLICK_LOG_MAX = 200
+
+
+@dataclass
+class ClickEvent:
+	"""One card-turn request from a paired browser, recorded for the operator.
+
+	``seq`` is a store-wide monotonic counter so the Tk app can poll for
+	"everything after the last click I showed" without missing or repeating
+	entries.  ``name`` is captured at record time (not looked up later) so the
+	log stays accurate even if the client is renamed or denied afterwards.
+	"""
+
+	seq: int
+	token: str
+	name: str
+	x: int
+	y: int
+	ts: float
 
 
 @dataclass
@@ -68,6 +93,7 @@ class Client:
 	first_seen: float
 	status: str = PENDING
 	allow_edits: bool = False
+	allow_play: bool = False
 
 
 class PairingStore:
@@ -86,6 +112,17 @@ class PairingStore:
 		#: IPs the operator has blocked.  Requests from these are silently
 		#: dropped for the remainder of the process (see :meth:`block`).
 		self._blocked_ips: set[str] = set()
+		#: Browser card-clicks, oldest first, bounded so a long session cannot
+		#: grow without limit.  The operator reads them with :meth:`clicks_since`
+		#: (the Tk app polls, matching the SSE version-poll convention).
+		self._clicks: deque[ClickEvent] = deque(maxlen=_CLICK_LOG_MAX)
+		self._click_seq: int = 0
+		#: Operator replies awaiting delivery, keyed by client token.
+		self._replies: dict[str, list[str]] = {}
+		#: Broadcast match-details text (Tk "Show Details"), plus a sequence so
+		#: each SSE stream emits only on change.  Same shape as ``model.version``.
+		self._details: str = ""
+		self._details_seq: int = 0
 
 	def pair(self, name: str, ip: str) -> Client:
 		"""Mint a **pending** client and return it (D6: approval is separate)."""
@@ -95,18 +132,25 @@ class PairingStore:
 			self._by_token[token] = client
 		return client
 
-	def approve(self, token: str, allow_edits: bool = False) -> Client | None:
+	def approve(self, token: str, allow_edits: bool = False, allow_play: bool = False) -> Client | None:
 		"""Approve a pending client by token; returns it, or ``None`` if unknown.
 
-		``allow_edits`` is the per-friend permission granted at approval time:
-		``False`` (default) is read-only (watch only), ``True`` lets the friend
-		issue ``POST /op``.  Re-approving updates the permission.
+		Two independent permissions are granted at approval time:
+
+		* ``allow_edits`` -- may turn an **occupied** card (``POST /op`` on a cell
+		  that already holds one).
+		* ``allow_play`` -- may assign a card to an **empty** slot (``POST /op`` on
+		  an unassigned cell, which draws from the deck).
+
+		Both default ``False`` (read-only: watch only).  They are kept separate so
+		a friend may be granted one without the other.  Re-approving updates both.
 		"""
 		with self._lock:
 			client = self._by_token.get(token)
 			if client is not None:
 				client.status = APPROVED
 				client.allow_edits = bool(allow_edits)
+				client.allow_play = bool(allow_play)
 			return client
 
 	def deny(self, token: str) -> Client | None:
@@ -163,6 +207,19 @@ class PairingStore:
 			client = self._by_token.get(token)
 			return client is not None and client.status == APPROVED and client.allow_edits
 
+	def can_play(self, token: str | None) -> bool:
+		"""True iff ``token`` maps to an approved client granted play rights.
+
+		Independent of :meth:`can_edit`: a friend may be granted one without the
+		other.  ``POST /op`` checks this when the target cell is **empty** (the
+		action assigns a card to an unassigned slot).
+		"""
+		if not token:
+			return False
+		with self._lock:
+			client = self._by_token.get(token)
+			return client is not None and client.status == APPROVED and client.allow_play
+
 	def pending(self) -> list[Client]:
 		"""Snapshot of pending clients (for the operator surface)."""
 		with self._lock:
@@ -195,6 +252,63 @@ class PairingStore:
 		with self._lock:
 			return self._session_open
 
+	# ---- browser clicks / operator replies --------------------------------- #
+
+	def record_click(self, token: str, x: int, y: int) -> ClickEvent | None:
+		"""Record a browser card-turn for the operator to read.
+
+		Returns the :class:`ClickEvent`, or ``None`` if the token is unknown.
+		The client's name is snapshotted here so the log stays readable even if
+		the client is later renamed, denied or blocked.
+		"""
+		with self._lock:
+			client = self._by_token.get(token)
+			if client is None:
+				return None
+			self._click_seq += 1
+			event = ClickEvent(seq=self._click_seq, token=token, name=client.name, x=x, y=y, ts=time.time())
+			self._clicks.append(event)
+			return event
+
+	def clicks_since(self, since: int = 0) -> list[ClickEvent]:
+		"""Clicks with ``seq > since``, oldest first (the Tk app polls this)."""
+		with self._lock:
+			return [e for e in self._clicks if e.seq > since]
+
+	def queue_reply(self, token: str, text: str) -> bool:
+		"""Queue an operator reply for ``token``; True if the token is known."""
+		text = (text or "").strip()
+		if not text:
+			return False
+		with self._lock:
+			if token not in self._by_token:
+				return False
+			self._replies.setdefault(token, []).append(text)
+			return True
+
+	def take_replies(self, token: str) -> list[str]:
+		"""Pop and return any pending operator replies for ``token``."""
+		with self._lock:
+			return self._replies.pop(token, [])
+
+	def set_details(self, records: list) -> None:
+		"""Publish the broadcast match-details records (Tk "Show Details").
+
+		Broadcast, not per-token: the match table is the same for every paired
+		session, so it rides a single monotonically-increasing sequence rather
+		than a per-client queue.  Each ``/events`` stream emits it on change.
+		``records`` is a list of plain dicts (card/name/position/location/
+		natural/interpretation/short_title) derived once in the Tk app.
+		"""
+		with self._lock:
+			self._details = records
+			self._details_seq += 1
+
+	def details_state(self) -> tuple[int, list]:
+		"""Current ``(seq, records)`` of the broadcast details, for the SSE poll."""
+		with self._lock:
+			return self._details_seq, self._details
+
 
 # --------------------------------------------------------------------------- #
 # HTTP layer (Phase 1)
@@ -220,7 +334,7 @@ def _load_board_html() -> str:
 		return f.read()
 
 
-def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None, slot_images=None):
+def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None, slot_images=None, card_size=None):
 	"""Build a request-handler class bound to ``store`` (and the board model).
 
 	Kept as a factory so the handler closes over the store/model without
@@ -239,6 +353,27 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 		def _is_local(self) -> bool:
 			"""True when the peer is loopback (the operator boundary, D6)."""
 			return self.client_address[0] in ("127.0.0.1", "::1")
+
+		def _auth_reason(self, token: str | None) -> str:
+			"""Why ``token`` is not usable, so the page can route correctly.
+
+			``"pending"`` means an operator approval is still outstanding, so the
+			waiting screen is the right place to be.  Every other value means the
+			token will never become usable and the friend must pair again — a
+			``"stale"`` token is one the store has no record of (the usual case
+			after a server restart, when a browser still holds an old token),
+			``"denied"`` and ``"blocked"`` are operator decisions.  Without this
+			distinction all of those look like a bare 401 and the page waits
+			forever on an approval that will never arrive.
+			"""
+			if store.is_blocked(self.client_address[0]):
+				return "blocked"
+			if not token:
+				return "stale"
+			client = store.get(token)
+			if client is None:
+				return "stale"
+			return "denied" if client.status == DENIED else "pending"
 
 		def _send_json(self, code: int, payload: dict) -> None:
 			body = json.dumps(payload).encode("utf-8")
@@ -305,6 +440,7 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 			self.send_header("connection", "close")
 			self.end_headers()
 			last = None
+			last_dseq = 0
 			try:
 				while True:
 					version = model.version
@@ -312,6 +448,21 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 						self.wfile.write(f"data: {json.dumps({'version': version})}\n\n".encode())
 						self.wfile.flush()
 						last = version
+					# Operator replies ride the same stream as ``event: msg`` so a
+					# reply arrives without a board change (and so the browser
+					# needs no second connection or polling loop of its own).
+					for text in store.take_replies(self._token() or ""):
+						self.wfile.write(b"event: msg\ndata: " + json.dumps({"text": text}).encode() + b"\n\n")
+						self.wfile.flush()
+					# Match details ride the same stream as ``event: details``: a
+					# broadcast plain-text table the Tk user reveals on demand.
+					# Emitted only when the sequence advances, so a re-click after
+					# placing more cards pushes the freshly-recomputed table.
+					dseq, drecs = store.details_state()
+					if dseq != last_dseq:
+						self.wfile.write(b"event: details\ndata: " + json.dumps({"matches": drecs}).encode() + b"\n\n")
+						self.wfile.flush()
+						last_dseq = dseq
 					time.sleep(0.5)
 			except (BrokenPipeError, ConnectionResetError, OSError):
 				# Client disconnected; end the stream quietly.
@@ -411,7 +562,22 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 			if not (0 <= x < model.grid_cols and 0 <= y < model.grid_rows):
 				self._send_json(400, {"error": "cell out of bounds"})
 				return
+			# The two rights are independent and chosen by the target cell's
+			# state: an empty slot is a *play* (assign a card from the deck), an
+			# occupied cell is an *edit* (turn the card already there).  Bounds
+			# are validated above, so ``spread[y, x]`` is safe here.
+			if model.spread[y, x] == UNSET_CARD:
+				if not store.can_play(self._token()):
+					self._send_json(403, {"error": "not permitted to play cards"})
+					return
+			elif not store.can_edit(self._token()):
+				self._send_json(403, {"error": "not permitted to edit"})
+				return
 			drawn = model.click(x, y)
+			# Record the turn for the operator's click log (the Tk app polls
+			# ``store.clicks_since`` and can reply; see ``queue_reply``).  Done
+			# after the mutation so a rejected op never appears as a click.
+			store.record_click(self._token() or "", x, y)
 			self._send_json(
 				200,
 				{
@@ -439,6 +605,32 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 				pending = [{"id": c.token, "name": c.name, "ip": c.ip} for c in store.pending()]
 				self._send_json(200, {"pending": pending})
 				return
+			if path == "/operator/clicks":
+				# Localhost-only operator surface (D6).  The Tk app polls this to
+				# see which friend turned which card, then answers via POST
+				# /operator/reply.  ``since`` is the caller's cursor so repeated
+				# polls return only what is new and never repeat a line.
+				if not self._is_local():
+					self._send_json(403, {"error": "operator route is localhost-only"})
+					return
+				# Lazy import keeps the module import-time surface small (same
+				# convention as ``_token``).
+				from urllib.parse import parse_qs, urlparse
+
+				qs = parse_qs(urlparse(self.path).query)
+				try:
+					since = int(qs.get("since", ["0"])[0])
+				except ValueError:
+					since = 0
+				events = store.clicks_since(since)
+				self._send_json(
+					200,
+					{
+						"clicks": [{"seq": e.seq, "name": e.name, "x": e.x, "y": e.y, "ts": e.ts} for e in events],
+						"last": events[-1].seq if events else since,
+					},
+				)
+				return
 			# Phase 2 data routes (GET /board, GET /events).  The operator session
 			# gate is the master door: while closed, NO friend sees anything — not
 			# even whether they are approved — so it is checked BEFORE approval.
@@ -447,14 +639,23 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 					self._send_json(423, {"error": "session closed"})
 					return
 				if not store.is_approved(self._token()):
-					self._send_json(401, {"error": "not paired/approved"})
+					# ``reason`` is what lets the page tell "the operator still
+					# has to approve you" from "this token will never work".
+					# Without it both are a bare 401 and a dead token sits on the
+					# waiting screen forever.
+					self._send_json(
+						401,
+						{"error": "not paired/approved", "reason": self._auth_reason(self._token())},
+					)
 					return
 				if model is None:
 					self._send_json(503, {"error": "no board attached"})
 					return
 				self._send_json(
 					200,
-					_board_payload(model, card_defs, can_edit=store.can_edit(self._token()), slot_images=slot_images),
+					_board_payload(
+						model, card_defs, can_edit=store.can_edit(self._token()), can_play=store.can_play(self._token()), slot_images=slot_images, card_size=card_size
+					),
 				)
 				return
 			if path == "/events":
@@ -520,11 +721,27 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 					return
 				data = self._read_json()
 				token = str(data.get("id") or "")
-				client = store.approve(token, allow_edits=bool(data.get("allow_edits")))
+				client = store.approve(token, allow_edits=bool(data.get("allow_edits")), allow_play=bool(data.get("allow_play")))
 				if client is None:
 					self._send_json(404, {"error": "unknown token"})
 					return
-				self._send_json(200, {"id": client.token, "status": client.status, "allow_edits": client.allow_edits})
+				self._send_json(200, {"id": client.token, "status": client.status, "allow_edits": client.allow_edits, "allow_play": client.allow_play})
+				return
+			if path == "/operator/reply":
+				# Operator's answer to a friend's click.  Localhost-only (D6); the
+				# text is queued on the store and pushed to that one client over
+				# its existing SSE stream as ``event: msg`` — no new connection,
+				# and no reply ever reaches a different friend.
+				if not self._is_local():
+					self._send_json(403, {"error": "operator route is localhost-only"})
+					return
+				data = self._read_json()
+				token = str(data.get("id") or "")
+				if not store.queue_reply(token, str(data.get("text") or "")):
+					# Unknown token, or blank text (nothing worth delivering).
+					self._send_json(404, {"error": "unknown token or empty reply"})
+					return
+				self._send_json(200, {"queued": True})
 				return
 			if path == "/operator/deny":
 				if not self._is_local():
@@ -566,14 +783,17 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 				self._send_json(200, {"open": False})
 				return
 			if path == "/op":
-				# Phase 3: the only web mutation (D13) — rotate a card CCW.
-				# Session gate first: while closed, no friend mutates anything.
+				# Phase 3: the only web mutation (D13) — turn a card or play into
+				# an empty slot.  Session gate first: while closed, no friend
+				# mutates anything.
 				if not store.is_open():
 					self._send_json(423, {"error": "session closed"})
 					return
-				if not store.can_edit(self._token()):
-					# Covers both "not approved" and "approved read-only".
-					self._send_json(403, {"error": "not permitted to edit"})
+				if not (store.can_edit(self._token()) or store.can_play(self._token())):
+					# Covers "not approved" and "approved read-only" (neither
+					# privilege).  The specific right needed is decided per-cell
+					# in ``_handle_op`` (empty slot -> play, occupied -> edit).
+					self._send_json(403, {"error": "not permitted"})
 					return
 				if model is None:
 					self._send_json(503, {"error": "no board attached"})
@@ -586,7 +806,7 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 	return Handler
 
 
-def _board_payload(model, card_defs, can_edit: bool = False, slot_images=None) -> dict:
+def _board_payload(model, card_defs, can_edit: bool = False, can_play: bool = False, slot_images=None, card_size=None) -> dict:
 	"""Build the ``GET /board`` JSON body from the model + optional card defs.
 
 	Board cells come straight from ``model.board_dict()`` (the single authority).
@@ -598,7 +818,13 @@ def _board_payload(model, card_defs, can_edit: bool = False, slot_images=None) -
 	``--slot-img-file``) is flagged ``img: true`` so the view fetches
 	``/slot/<x>/<y>.png`` for it.
 	"""
-	payload = {"version": model.version, "can_edit": bool(can_edit), **model.board_dict()}
+	payload = {"version": model.version, "can_edit": bool(can_edit), "can_play": bool(can_play), **model.board_dict()}
+	# The Tk app renders each card as a square ``card_size`` px; the page sizes
+	# its slots from this so the two views match (defect 1).  ``None`` when the
+	# server was started without a model, in which case the page falls back to
+	# its own default.
+	if card_size is not None:
+		payload["card_size"] = int(card_size)
 	if slot_images:
 		for cell in payload["board"]:
 			if (cell["x"], cell["y"]) in slot_images:
@@ -624,6 +850,7 @@ def start_server(
 	card_defs=None,
 	card_png=None,
 	slot_images=None,
+	card_size=None,
 ):
 	"""Start a ``ThreadingHTTPServer`` on ``host:port`` and return it.
 
@@ -635,7 +862,10 @@ def start_server(
 	(the authoritative ``BoardModel``) and the optional ``card_defs`` array enable
 	the Phase 2 ``/board`` + ``/events`` and Phase 3 ``/op`` routes.
 	"""
-	httpd = ThreadingHTTPServer((host, port), _make_handler(store, model, card_defs, card_png, slot_images))
+	httpd = ThreadingHTTPServer(
+		(host, port),
+		_make_handler(store, model, card_defs, card_png, slot_images, card_size=card_size),
+	)
 	thread = threading.Thread(target=httpd.serve_forever, daemon=True)
 	thread.start()
 	httpd._pasyans_thread = thread  # keep a handle so it is not GC'd

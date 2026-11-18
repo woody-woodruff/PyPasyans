@@ -22,6 +22,7 @@ from pasyans.webserver import APPROVED, DENIED, PENDING, PairingStore, start_ser
 # PairingStore (pure logic)
 # --------------------------------------------------------------------------- #
 
+
 def test_pair_mints_pending_client():
 	store = PairingStore()
 	client = store.pair("alice", "10.0.0.5")
@@ -70,6 +71,7 @@ def test_pending_and_approved_snapshots():
 # --------------------------------------------------------------------------- #
 # HTTP helpers + fixtures
 # --------------------------------------------------------------------------- #
+
 
 def _post(url, payload):
 	data = json.dumps(payload).encode("utf-8")
@@ -121,6 +123,7 @@ def server():
 # --------------------------------------------------------------------------- #
 # Phase 1: pairing + operator routes
 # --------------------------------------------------------------------------- #
+
 
 def test_index_serves_pairing_page(server):
 	_store, base = server
@@ -176,6 +179,7 @@ def test_unknown_token_approve_is_404(server):
 # Phase 2: board payload + SSE (server attached to a real BoardModel)
 # --------------------------------------------------------------------------- #
 
+
 def _model():
 	import numpy as np
 
@@ -199,10 +203,10 @@ def board_server():
 		httpd.server_close()
 
 
-def _approve(store, base, name="gina", allow_edits=True):
+def _approve(store, base, name="gina", allow_edits=True, allow_play=True):
 	_code, data = _post(f"{base}/pair", {"name": name})
 	token = data["id"]
-	_post(f"{base}/operator/approve", {"id": token, "allow_edits": allow_edits})
+	_post(f"{base}/operator/approve", {"id": token, "allow_edits": allow_edits, "allow_play": allow_play})
 	return token
 
 
@@ -274,7 +278,7 @@ def test_events_sse_pushes_version(board_server):
 	try:
 		frame = resp.readline().decode("utf-8")  # "data: {...}"
 		assert frame.startswith("data: ")
-		event = json.loads(frame[len("data: "):].strip())
+		event = json.loads(frame[len("data: ") :].strip())
 		assert "version" in event
 	finally:
 		resp.close()
@@ -283,6 +287,7 @@ def test_events_sse_pushes_version(board_server):
 # --------------------------------------------------------------------------- #
 # Phase 3: the single web mutation (POST /op rotate_ccw)
 # --------------------------------------------------------------------------- #
+
 
 def test_op_blocked_until_approved(board_server):
 	_store, base, _model = board_server
@@ -329,13 +334,48 @@ def test_op_rejects_bad_coords(board_server):
 
 def test_readonly_friend_can_watch_but_not_edit(board_server):
 	store, base, _model = board_server
-	token = _approve(store, base, name="watcher", allow_edits=False)
+	token = _approve(store, base, name="watcher", allow_edits=False, allow_play=False)
 	# Read-only friend can read the board...
 	assert _get(f"{base}/board", token=token)[0] == 200
-	# ...but cannot turn cards.
+	# ...but cannot turn cards. A friend with neither right is stopped at the
+	# /op route gate ("not permitted") before the per-cell play/edit decision.
+	code, body = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})
+	assert code == 403
+	assert "permitted" in json.loads(body)["error"]
+
+
+def test_play_only_friend_can_draw_but_not_turn(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base, name="player", allow_edits=False, allow_play=True)
+	# An empty slot is a play -> allowed.
+	code, _ = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})
+	assert code == 200
+	# Now (0,0) is occupied -> turning it needs edit rights, which this friend lacks.
 	code, body = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})
 	assert code == 403
 	assert "edit" in json.loads(body)["error"]
+
+
+def test_edit_only_friend_can_turn_but_not_draw(board_server):
+	store, base, model = board_server
+	token = _approve(store, base, name="editor", allow_edits=True, allow_play=False)
+	# Occupy (0,0) first via the model directly (the operator's own deal).
+	model.click(0, 0)
+	# Turning the occupied card is allowed...
+	code, _ = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})
+	assert code == 200
+	# ...but drawing into an empty slot (1,1) needs play rights, which this friend lacks.
+	code, body = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 1, "y": 1})
+	assert code == 403
+	assert "play" in json.loads(body)["error"]
+
+
+def test_board_payload_reports_can_play(board_server):
+	store, base, _model = board_server
+	player = _approve(store, base, name="pl", allow_edits=False, allow_play=True)
+	payload = json.loads(_get(f"{base}/board", token=player)[1])
+	assert payload["can_play"] is True
+	assert payload["can_edit"] is False
 
 
 def test_approve_route_reports_allow_edits(board_server):
@@ -350,6 +390,7 @@ def test_approve_route_reports_allow_edits(board_server):
 # --------------------------------------------------------------------------- #
 # Operator session gate (interactive user opens the door first)
 # --------------------------------------------------------------------------- #
+
 
 def test_session_closed_by_default():
 	assert PairingStore().is_open() is False
@@ -409,10 +450,7 @@ def test_unapproved_still_blocked_after_open(board_server):
 
 # A 1x1 transparent PNG; the provider hands these back so we exercise the route
 # plumbing (gating, rot parsing, content-type) without needing real card art.
-_FAKE_PNG = bytes.fromhex(
-	"89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
-	"0000000d4944415478da63fcffff3f0300050201000d6a0e2b0000000049454e44ae426082"
-)
+_FAKE_PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63fcffff3f0300050201000d6a0e2b0000000049454e44ae426082")
 
 
 def _png_provider(card, rot):
@@ -498,3 +536,125 @@ def test_card_png_readonly_friend_can_watch(png_server):
 	# Read-only friends may see faces (they watch the board).
 	code, _ctype, _body = _get_raw(f"{base}/card/7.png?token={token}")
 	assert code == 200
+
+
+# --------------------------------------------------------------------------- #
+# Browser clicks: the operator sees them and can answer (ask: "see a click
+# message from a Browser and be able to respond").
+# --------------------------------------------------------------------------- #
+def test_click_is_logged_for_operator(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base)
+	code, _data = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 1, "y": 0})
+	assert code == 200
+	code, raw = _get(f"{base}/operator/clicks")
+	assert code == 200
+	click = json.loads(raw)["clicks"][-1]
+	assert click["name"] == "gina" and (click["x"], click["y"]) == (1, 0)
+	# The ``since`` cursor returns only what is new, so the Tk poll that shows
+	# the feed never repeats a line it has already drawn.
+	_code, newer = _get(f"{base}/operator/clicks?since={click['seq']}")
+	assert json.loads(newer)["clicks"] == []
+
+
+def test_denied_op_is_not_logged_as_a_click(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base, allow_edits=False, allow_play=False)
+	code, _data = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})
+	assert code == 403
+	# A rejected attempt is not a turn; recording it would put clicks in the
+	# operator's feed that never happened to the board.
+	assert json.loads(_get(f"{base}/operator/clicks")[1])["clicks"] == []
+
+
+def test_operator_reply_reaches_that_client_over_sse(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base)
+	_post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 1, "y": 0})
+	es = urllib.request.urlopen(f"{base}/events?token={token}", timeout=5)
+	try:
+		es.readline()  # prime: the initial version frame
+		assert _post(f"{base}/operator/reply", {"id": token, "text": "nice move"})[0] == 200
+		text = None
+		for _ in range(40):
+			line = es.readline().decode()
+			if not line.startswith("event: msg"):
+				continue
+			# Replies are a *named* event; the page listens with
+			# addEventListener('msg'), which onmessage would never see.
+			text = json.loads(es.readline().decode().split("data: ", 1)[1])["text"]
+			break
+		assert text == "nice move"
+	finally:
+		es.close()
+
+
+def test_operator_reply_rejects_unknown_token(board_server):
+	_store, base, _model = board_server
+	assert _post(f"{base}/operator/reply", {"id": "nope", "text": "hi"})[0] == 404
+
+
+def test_match_details_broadcast_reaches_client_over_sse(board_server):
+	# The Tk "Show Details" button calls ``store.set_details`` with structured
+	# records; it is a broadcast (not a per-client reply), delivered as a *named*
+	# SSE event the page reads with addEventListener('details').
+	store, base, _model = board_server
+	token = _approve(store, base)
+	es = urllib.request.urlopen(f"{base}/events?token={token}", timeout=5)
+	try:
+		es.readline()  # prime: the initial version frame
+		store.set_details(
+			[
+				{
+					"card": 7,
+					"name": "The Tower",
+					"position": 2,
+					"location": 5,
+					"natural": True,
+					"interpretation": "sudden change",
+					"short_title": "Tower",
+				}
+			]
+		)
+		matches = None
+		for _ in range(40):
+			line = es.readline().decode()
+			if not line.startswith("event: details"):
+				continue
+			matches = json.loads(es.readline().decode().split("data: ", 1)[1])["matches"]
+			break
+		assert matches and matches[0]["name"] == "The Tower"
+		assert matches[0]["natural"] is True
+		assert matches[0]["interpretation"] == "sudden change"
+	finally:
+		es.close()
+
+
+# --------------------------------------------------------------------------- #
+# Why a token was refused.  A stale token must not look like a pending request:
+# both are a 401, but only "pending" is worth waiting on -- the page bounces
+# every other reason back to the request-a-token page.
+# --------------------------------------------------------------------------- #
+def test_pending_token_reports_pending(board_server):
+	store, base, _model = board_server
+	tok = store.pair("gina", "127.0.0.1").token
+	code, raw = _get(f"{base}/board", token=tok)
+	assert code == 401
+	assert json.loads(raw)["reason"] == "pending"
+
+
+def test_unknown_token_is_stale_not_pending(board_server):
+	_store, base, _model = board_server
+	code, raw = _get(f"{base}/board", token="never-issued")
+	assert code == 401
+	assert json.loads(raw)["reason"] == "stale"
+
+
+def test_denied_token_is_not_reported_as_pending(board_server):
+	store, base, _model = board_server
+	tok = _approve(store, base)
+	store.deny(tok)
+	code, raw = _get(f"{base}/board", token=tok)
+	assert code == 401
+	# "pending" here is the bug this guards: the page would wait forever.
+	assert json.loads(raw)["reason"] == "denied"

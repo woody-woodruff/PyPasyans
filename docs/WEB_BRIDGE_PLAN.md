@@ -2,7 +2,7 @@
 
 Status: **rev 5 — Web bridge complete (2026-10-28).** Phases 0–3 plus the
 operator-session gate, per-friend edit permission, Tk approval dialog, card images
-over HTTP, the browser board page, and Polish are all built and green (87 tests
+over HTTP, the browser board page, and Polish are all built and green (98 tests
 pass, ruff clean). Persistence (D8) was dropped by partner decision; the block list
 (D7) is now built (see "Per-friend edit permission" below). See "Build status" below
 for what exists and where. Original rev-3 decisions below are unchanged and still
@@ -39,10 +39,14 @@ does no bounds-checking).
 closed, checked *before* approval so nothing leaks. Localhost-only `POST
 /operator/open|close`. The interactive (local) user drives this first.
 
-**Per-friend edit permission + Tk dialog (partner add-on): DONE.** `Client.allow_edits`
-granted at approval; `can_edit()` gates `POST /op` (`403` for read-only/unapproved);
-`/board` + `/events` still only need `is_approved`. Tk `open_pairing_dialog()`
-(pasyans4.py) lists pending friends with an **Allow edits** checkbox + Approve/Deny/Block,
+**Per-friend edit permission + Tk dialog (partner add-on): DONE.** Two independent
+privileges are granted at approval and kept separate: `Client.allow_edits` (turn an
+**occupied** card) and `Client.allow_play` (assign a card to an **empty** slot, drawing
+from the deck). `can_edit()` / `can_play()` gate `POST /op` -- the right one is chosen by
+the target cell's state in `_handle_op` (empty -> play, occupied -> edit); a friend with
+neither is stopped at the route gate (`403`), and `/board` + `/events` still only need
+`is_approved`. Tk `open_pairing_dialog()`
+(pasyans4.py) lists pending friends with **Allow edits** and **Play Cards** checkboxes + Approve/Deny/Block,
 auto-refreshing every 2s. A "☺ Friends" button (column 6) opens it; greyed out
 unless `--port` was supplied. **Block** (D7) records the friend's IP in a session-scoped
 set; every later request from that IP is silently dropped (connection closed, no HTTP

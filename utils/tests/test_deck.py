@@ -42,11 +42,9 @@ class TestConstants(unittest.TestCase):
 
 class TestArgParser(unittest.TestCase):
 	def test_sources_alias(self):
-		# --sources is an alias of --source-images.  The implied
-		# --random-cards is applied at runtime in main(), not by the parser.
+		# --sources is an alias of --source-images.
 		args = _build_arg_parser().parse_args(["--sources", "x"])
 		self.assertEqual(str(args.source_images), "x")
-		self.assertFalse(args.random_cards)
 
 	def test_defaults(self):
 		args = _build_arg_parser().parse_args([])

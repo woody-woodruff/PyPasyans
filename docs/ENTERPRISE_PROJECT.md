@@ -3,7 +3,7 @@
 > **Status: Active.** Phases 1–3 of the web bridge are complete and in use; the
 > project has since grown card-face and slot-image serving, JSON/CLI void
 > configuration, a packaged console entry point, and a CI/quality toolchain.
-> **Version 0.5.0.** 87 tests (86 passing, 1 skipped) on Python 3.12.
+> **Version 0.5.0.** 98 tests (97 passing, 1 skipped) on Python 3.12.
 
 This document is the project's living enterprise record: what "enterprise"
 means here, how the project got here (milestones and lineage), where it stands,
@@ -24,7 +24,7 @@ hobby codebase because they make it better:
 | Dependency declaration | ✅ `pyproject.toml` (PEP 621) with version pins |
 | Reproducible environments | ✅ `pip install -e ".[dev]"` |
 | Linting / static analysis | ✅ pyflakes + ruff (check + format) via `lint.sh` |
-| Automated tests | ✅ 87 tests (86 passing, 1 skipped), `pytest` |
+| Automated tests | ✅ 98 tests (97 passing, 1 skipped), `pytest` |
 | Continuous integration | ✅ GitHub Actions (lint + test on 3.12/3.13) |
 | Pre-commit quality gates | ✅ `.pre-commit-config.yaml` |
 | Documentation | ✅ this doc, phase plans, README, CHANGELOG |
@@ -198,7 +198,7 @@ called out there rather than hidden.
 
 ## Testing & CI
 
-- **Tests:** 87 tests (86 passing, 1 skipped) via `pytest`, covering deck logic,
+- **Tests:** 98 tests (97 passing, 1 skipped) via `pytest`, covering deck logic,
   the `compose_set` toolchain, `BoardModel` state, and the web bridge
   (board/SSE/asset routes). The suite is headless — it needs no display.
 - **Lint:** `lint.sh` runs pyflakes, `ruff check`, and `ruff format --check`.

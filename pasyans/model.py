@@ -215,11 +215,10 @@ class BoardModel:
 		else:
 			# Visible and free: advance rotation.
 			self.rots[x, y] = (r + 1) % 4
-		self.version += 1
-
 		if card == UNSET_CARD:
 			# ---- First click on this slot: draw ----------------------------
 			if not self.deck:
+				self.version += 1
 				return None  # deck empty -- nothing left to deal
 			card_idx = random.randrange(len(self.deck))
 			r1 = random.randrange(4)
@@ -227,8 +226,14 @@ class BoardModel:
 			self.org_rots[x, y] = r1
 			self.spread[x, y] = self.deck[card_idx]
 			del self.deck[card_idx]
+			# Bump version LAST, after the draw has mutated spread/deck, so a
+			# Tk/browser poll that observes the new version always sees a
+			# fully-drawn cell (no lost update where the version changed but
+			# the draw hadn't landed yet).
+			self.version += 1
 			return int(self.spread[x, y])
 
+		self.version += 1
 		return None
 
 	def reset(self) -> None:

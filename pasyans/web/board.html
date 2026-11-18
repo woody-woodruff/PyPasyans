@@ -12,10 +12,10 @@
   #pair input { padding: 6px; font-size: 1rem; }
   #pair button, .cell { cursor: pointer; }
   #board { display: grid; gap: 6px; margin-top: 12px; }
-  .cell { background: #2c2842; border-radius: 6px; aspect-ratio: 0.7;
+  .cell { background: #2c2842; border-radius: 6px; aspect-ratio: 1;
           display: flex; align-items: center; justify-content: center;
           overflow: hidden; }
-  .cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cell img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .cell.empty { cursor: default; }
   #detail { margin-top: 14px; max-width: 520px; }
   #detail h2 { font-size: 1.1rem; margin: 0 0 4px; }
@@ -33,6 +33,8 @@
     <input id="name" name="name" placeholder="Your name" required>
     <button type="submit">Request access</button>
   </form>
+  <!-- Why we bounced back here; empty for a first-time visitor. -->
+  <p id="pairNote"></p>
 </div>
 
 <!-- waiting: shown when paired but not yet able to see the board -->
@@ -45,12 +47,18 @@
   <p id="role"></p>
   <div id="board"></div>
   <div id="detail"></div>
+  <!-- Match Details revealed by the Tk user, pushed over SSE as
+       ``event: details``.  Plain text; stays up and refreshes on re-click. -->
+  <pre id="details" class="hidden"></pre>
+  <!-- Operator's reply to us, pushed over SSE as ``event: msg``. -->
+  <p id="opmsg" class="hidden"></p>
 </div>
 
 <script>
 const TOKEN_KEY = 'pasyans_token';
 let token = localStorage.getItem(TOKEN_KEY);
 let canEdit = false;
+let canPlay = false;
 let boardDims = null;
 
 const $ = (id) => document.getElementById(id);
@@ -82,6 +90,9 @@ $('pairForm').addEventListener('submit', async (e) => {
   if (status === 200 && body && body.id) {
     token = body.id;
     localStorage.setItem(TOKEN_KEY, token);
+    // Cleared here rather than in show(): a first-time visitor must see no
+    // note, and this is the one moment we know the token is good again.
+    $('pairNote').textContent = '';
     show('waiting');
     $('status').textContent = 'Requested access as ' + name + ' — waiting for approval.';
     connect();
@@ -92,16 +103,29 @@ $('pairForm').addEventListener('submit', async (e) => {
 function render(payload) {
   boardDims = payload;
   canEdit = !!payload.can_edit;
-  $('role').textContent = canEdit ? 'You can turn cards (click one).' : 'Read-only: watching the board.';
+  canPlay = !!payload.can_play;
+  $('role').textContent = roleText();
   const grid = $('board');
-  grid.style.gridTemplateColumns = 'repeat(' + payload.grid_cols + ', 1fr)';
+  // Size slots to the Tk app's card pixel size (square); fall back to a fluid
+  // track when the payload carries no card_size (e.g. server started headless).
+  const px = payload.card_size ? Math.round(payload.card_size) : 0;
+  grid.style.gridTemplateColumns =
+    'repeat(' + payload.grid_cols + ', ' + (px ? px + 'px' : '1fr') + ')';
   grid.innerHTML = '';
   for (const cell of payload.board) {
     const box = document.createElement('div');
     box.className = 'cell' + (cell.card === null ? ' empty' : '');
+    // Place by explicit coordinates.  ``board_dict()`` emits cells column-major
+    // (for x { for y }) while CSS grid auto-flow is row-major, so relying on
+    // array order alone transposes the web board against the Tk view (which
+    // grids column=x, row=y).  The board is square, so this fails silently.
+    box.style.gridColumn = String(cell.x + 1);
+    box.style.gridRow = String(cell.y + 1);
     if (cell.card !== null) {
       const img = document.createElement('img');
-      img.src = '/card/' + cell.card + '.png?rot=' + (cell.rot % 4) + '&token=' + encodeURIComponent(token);
+      // Tk paints a locked card at abs(rot) (show_card_rot uses abs()); JS % keeps
+      // the sign, so a raw negative rot would land on the wrong quarter-turn.
+      img.src = '/card/' + cell.card + '.png?rot=' + (Math.abs(cell.rot) % 4) + '&token=' + encodeURIComponent(token);
       img.alt = 'card ' + cell.card;
       box.appendChild(img);
       box.addEventListener('click', () => onCell(cell.x, cell.y, cell.card));
@@ -112,21 +136,40 @@ function render(payload) {
       img.alt = 'slot ' + cell.x + ',' + cell.y;
       box.appendChild(img);
     }
+    // Empty slots are clickable too: clicking one *plays* a card into it
+    // (draws from the deck).  The server decides play vs. edit by cell state.
+    if (cell.card === null) {
+      box.addEventListener('click', () => onCell(cell.x, cell.y, null));
+    }
     grid.appendChild(box);
   }
 }
 
-// Click a card -> the single web mutation (rotate CCW).  Read-only -> ignored.
+// Click a cell -> the single web mutation.  An empty slot *plays* a card into
+// it (needs Play Cards); an occupied card *turns* it (needs Allow edits).  The
+// server makes the same distinction; the client only gates the click for UX.
 async function onCell(x, y, card) {
-  showDetail(card);
-  if (!canEdit) return;
+  const empty = card === null;
+  if (!empty) showDetail(card);
+  if (empty ? !canPlay : !canEdit) return;
   const {status} = await api('/op', {
     method: 'POST',
     headers: {'content-type': 'application/json'},
     body: JSON.stringify({op: 'rotate_ccw', x: x, y: y})
   });
-  // A 200 bumps the model version; the SSE tick re-renders.  403 -> lost edit.
-  if (status === 403) { canEdit = false; $('role').textContent = 'Read-only: watching the board.'; }
+  // A 200 bumps the model version; the SSE tick re-renders.  403 -> lost right.
+  if (status === 403) {
+    if (empty) canPlay = false; else canEdit = false;
+    $('role').textContent = roleText();
+  }
+}
+
+// Human-readable summary of the rights this token currently holds.
+function roleText() {
+  if (canEdit && canPlay) return 'You can turn cards and play into empty slots.';
+  if (canEdit) return 'You can turn cards (click one).';
+  if (canPlay) return 'You can play cards into empty slots (click one).';
+  return 'Read-only: watching the board.';
 }
 
 // Card detail (explanatory text straight from card_defs — never hard-coded).
@@ -134,8 +177,12 @@ function showDetail(card) {
   const defs = boardDims && boardDims.card_defs;
   if (!defs || !defs[card]) { $('detail').innerHTML = ''; return; }
   const d = defs[card];
+  // Card identity only.  The position-specific interpretations (payload cols
+  // 1-4) are match-rotation text that Tk reveals solely via "Details"; a bare
+  // card click has no match context, so per "no match, no text" none is shown
+  // here.  The revealed match table lives in the #details panel.
   let html = '<h2>' + escapeHtml(d.name || d.title) + '</h2>';
-  (d.interpretations || []).forEach((t) => { html += '<p class="interp">' + escapeHtml(t) + '</p>'; });
+  if (d.short_title) { html += '<p class="interp">' + escapeHtml(d.short_title) + '</p>'; }
   $('detail').innerHTML = html;
 }
 
@@ -144,11 +191,40 @@ function escapeHtml(s) {
 }
 
 // Fetch the board; route to the right view based on the status code.
+// A token the server no longer accepts must not stay in localStorage. Without
+// this the page sits on "Waiting for approval…" forever for an approval that
+// can never arrive -- the usual cause is a stale token surviving a server
+// restart, but a denial or a block is the same dead end. Drop it, stop the
+// streams that would keep replaying it, and go back to the request page.
+function dropToken(reason) {
+  localStorage.removeItem(TOKEN_KEY);
+  token = null;
+  if (es) { es.close(); es = null; }
+  stopPolling();
+  const notes = {
+    stale: 'This board was restarted since you paired, so your old token is '
+         + 'no longer recognised. Please request access again.',
+    denied: 'The operator declined your last request. You can ask again below.',
+    blocked: 'This device is blocked on this board.',
+  };
+  show('pair');
+  // Set after show(), which otherwise leaves the note for a fresh visitor.
+  $('pairNote').textContent = notes[reason] || 'Your session is no longer valid — please request access again.';
+}
+
 async function refresh() {
   if (!token) { show('pair'); return; }
   const {status, body} = await api('/board');
   if (status === 200) { show('board'); render(body); }
-  else if (status === 401) { show('waiting'); $('status').textContent = 'Waiting for approval…'; }
+  else if (status === 401) {
+    // Only "pending" is a real wait. Anything else means this token will never
+    // become usable, so hand it back to the request page instead of sitting on
+    // the waiting screen forever. Default to pending if no reason came back,
+    // which preserves the old behaviour rather than logging anyone out.
+    const reason = (body && body.reason) || 'pending';
+    if (reason === 'pending') { show('waiting'); $('status').textContent = 'Waiting for approval…'; }
+    else dropToken(reason);
+  }
   else if (status === 423) { show('waiting'); $('status').textContent = 'The board is closed right now.'; }
   else { show('waiting'); $('status').textContent = 'Something went wrong.'; }
 }
@@ -172,6 +248,44 @@ function connect() {
   es = new EventSource('/events?token=' + encodeURIComponent(token));
   es.onopen = () => { sseFails = 0; stopPolling(); };
   es.onmessage = (ev) => { try { refresh(); } catch (e) {} };
+  // Operator replies arrive as a *named* event, so onmessage never sees them.
+  es.addEventListener('msg', (ev) => {
+    let d = null;
+    try { d = JSON.parse(ev.data); } catch (e) {}
+    if (!d || !d.text) return;
+    const el = $('opmsg');
+    el.textContent = 'Operator: ' + d.text;
+    el.classList.remove('hidden');
+  });
+  // Match Details are a *named* broadcast event (Tk "Show Details").  Each push
+  // carries the same records Tk paints, as named fields; the panel is rebuilt
+  // from scratch so it stays up and a re-click after placing more cards reveals
+  // the freshly-recomputed table.  Built with textContent (no innerHTML) so the
+  // operator's card text can never be interpreted as markup.
+  es.addEventListener('details', (ev) => {
+    let d = null;
+    try { d = JSON.parse(ev.data); } catch (e) {}
+    if (!d) return;
+    const el = $('details');
+    el.textContent = '';
+    const matches = d.matches || [];
+    matches.forEach(function (m) {
+      const row = document.createElement('div');
+      row.className = 'detail-row';
+      const head = document.createElement('div');
+      head.className = 'detail-head';
+      head.textContent = m.card + ' - ' + m.name +
+        ' in position ' + m.position + '    (location ' + m.location + ')' +
+        (m.natural ? '  ·  NATURAL' : '');
+      const body = document.createElement('div');
+      body.className = 'detail-body';
+      body.textContent = m.interpretation + '  [' + m.short_title + ']';
+      row.appendChild(head);
+      row.appendChild(body);
+      el.appendChild(row);
+    });
+    el.classList.toggle('hidden', matches.length === 0);
+  });
   es.onerror = () => {
     es.close(); es = null; sseFails++;
     if (sseFails >= 2) startPolling();  // SSE looks broken; poll meanwhile.
