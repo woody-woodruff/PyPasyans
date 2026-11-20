@@ -9,3 +9,8 @@ build/
 dist/
 .venv/
 sessions/pasyans_*.json
+
+# scratch / OS cruft
+out.txt
+.DS_Store
+**/.DS_Store

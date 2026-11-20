@@ -53,6 +53,7 @@ indent-style = "tab"
 # B = bugbear, TRY/BLE/ISC/EXE = the extras this codebase actually trips.
 select = ["E4", "E7", "E9", "F", "I", "UP", "RUF", "B", "TRY", "BLE", "ISC", "EXE"]
 ignore = [
+    "RUF022",  # __all__ is grouped by section (# deck / # model / ...) on purpose, not alphabetical
     "TRY003",  # long inline raise messages are this project's style (CLI/GUI tool)
     "TRY301",  # raise-inside-try for control flow is deliberate here
     "RUF001", "RUF002", "RUF003",  # ambiguous-unicode: docstrings use -> and *

@@ -565,8 +565,10 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 			# The two rights are independent and chosen by the target cell's
 			# state: an empty slot is a *play* (assign a card from the deck), an
 			# occupied cell is an *edit* (turn the card already there).  Bounds
-			# are validated above, so ``spread[y, x]`` is safe here.
-			if model.spread[y, x] == UNSET_CARD:
+			# are validated above, so ``spread[x, y]`` is safe here.  Arrays are
+			# shaped ``(grid_cols, grid_rows)`` -- index ``[x, y]`` like the model;
+			# ``[y, x]`` reads the transposed cell and misclassifies the op.
+			if model.spread[x, y] == UNSET_CARD:
 				if not store.can_play(self._token()):
 					self._send_json(403, {"error": "not permitted to play cards"})
 					return
@@ -825,10 +827,18 @@ def _board_payload(model, card_defs, can_edit: bool = False, can_play: bool = Fa
 	# its own default.
 	if card_size is not None:
 		payload["card_size"] = int(card_size)
-	if slot_images:
-		for cell in payload["board"]:
-			if (cell["x"], cell["y"]) in slot_images:
-				cell["img"] = True
+	# The card *face* is served by ``GET /image?card=<n>`` and is available for
+	# any cell that holds a card. Flag ``img`` whenever a number is present so
+	# the browser requests the face; the ``/image`` route 404s until the Tk app
+	# has built that face, and the browser retries on the next SSE tick -- so
+	# the image appears in the browser shortly after the Tk app renders it.
+	# (``slot`` is the separate, opt-in slot-background feature from
+	# ``--slot-img-file`` and stays gated on ``slot_images``.)
+	for cell in payload["board"]:
+		if cell["card"] is not None:
+			cell["img"] = True
+		if slot_images and (cell["x"], cell["y"]) in slot_images:
+			cell["slot"] = f"/slot/{cell['x']},{cell['y']}"
 	if card_defs is not None:
 		payload["card_defs"] = [
 			{

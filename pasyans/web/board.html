@@ -17,9 +17,6 @@
           overflow: hidden; }
   .cell img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .cell.empty { cursor: default; }
-  #detail { margin-top: 14px; max-width: 520px; }
-  #detail h2 { font-size: 1.1rem; margin: 0 0 4px; }
-  #detail .interp { color: #c9c4e0; margin: 2px 0; }
   .hidden { display: none; }
 </style>
 </head>
@@ -46,7 +43,6 @@
 <div id="boardView" class="hidden">
   <p id="role"></p>
   <div id="board"></div>
-  <div id="detail"></div>
   <!-- Match Details revealed by the Tk user, pushed over SSE as
        ``event: details``.  Plain text; stays up and refreshes on re-click. -->
   <pre id="details" class="hidden"></pre>
@@ -95,7 +91,10 @@ $('pairForm').addEventListener('submit', async (e) => {
     $('pairNote').textContent = '';
     show('waiting');
     $('status').textContent = 'Requested access as ' + name + ' — waiting for approval.';
-    connect();
+    // Poll for approval instead of opening /events now: the token isn't
+    // approved yet, so /events would only 401.  refresh() opens the stream
+    // once a poll lands a 200.
+    startPolling();
   }
 });
 
@@ -125,8 +124,18 @@ function render(payload) {
       const img = document.createElement('img');
       // Tk paints a locked card at abs(rot) (show_card_rot uses abs()); JS % keeps
       // the sign, so a raw negative rot would land on the wrong quarter-turn.
-      img.src = '/card/' + cell.card + '.png?rot=' + (Math.abs(cell.rot) % 4) + '&token=' + encodeURIComponent(token);
+      const face = '/card/' + cell.card + '.png?rot=' + (Math.abs(cell.rot) % 4) + '&token=' + encodeURIComponent(token);
+      img.src = face;
       img.alt = 'card ' + cell.card;
+      // A freshly-played card's face is generated lazily on the Tk main thread,
+      // so the first request can 503 until that paint lands.  Retry a few times
+      // with a cache-buster so the image appears without needing another click.
+      let faceTries = 0;
+      img.onerror = () => {
+        if (faceTries++ < 8) {
+          setTimeout(() => { img.src = face + '&cb=' + faceTries; }, 400);
+        }
+      };
       box.appendChild(img);
       box.addEventListener('click', () => onCell(cell.x, cell.y, cell.card));
     } else if (cell.img) {
@@ -150,15 +159,33 @@ function render(payload) {
 // server makes the same distinction; the client only gates the click for UX.
 async function onCell(x, y, card) {
   const empty = card === null;
-  if (!empty) showDetail(card);
-  if (empty ? !canPlay : !canEdit) return;
+  // An empty slot can be clicked by anyone authorised to act on the board:
+  // a player (canPlay) to play a card, or an editor (canEdit) to request the
+  // Tk app assign one. A read-only viewer (neither) is still blocked.
+  if (empty ? !(canPlay || canEdit) : !canEdit) return;
+  // Clicking an unassigned slot marks it occupied *locally* right away, so the
+  // browser immediately requests that slot's image instead of waiting for the
+  // next SSE tick. The server's authoritative board update (the SSE tick that
+  // follows the /op POST below) overwrites this optimistic flag, so everything
+  // else behaves exactly as before.
+  if (empty && boardDims) {
+    const cell = boardDims.board.find(
+      (c) => c.x === x && c.y === y);
+    if (cell) { cell.img = true; render(boardDims); }
+  }
   const {status} = await api('/op', {
     method: 'POST',
     headers: {'content-type': 'application/json'},
     body: JSON.stringify({op: 'rotate_ccw', x: x, y: y})
   });
-  // A 200 bumps the model version; the SSE tick re-renders.  403 -> lost right.
-  if (status === 403) {
+  // A 200 bumps the model version.  Pull the authoritative board right away so
+  // the optimistic ``img`` flag set above is overwritten immediately -- waiting
+  // only for the SSE tick let a stale optimistic mark bleed into the next click
+  // when the stream was slow or down.  The SSE tick still arrives and is a
+  // no-op re-render.  403 -> lost right.
+  if (status === 200) {
+    await refresh();
+  } else if (status === 403) {
     if (empty) canPlay = false; else canEdit = false;
     $('role').textContent = roleText();
   }
@@ -173,22 +200,6 @@ function roleText() {
 }
 
 // Card detail (explanatory text straight from card_defs — never hard-coded).
-function showDetail(card) {
-  const defs = boardDims && boardDims.card_defs;
-  if (!defs || !defs[card]) { $('detail').innerHTML = ''; return; }
-  const d = defs[card];
-  // Card identity only.  The position-specific interpretations (payload cols
-  // 1-4) are match-rotation text that Tk reveals solely via "Details"; a bare
-  // card click has no match context, so per "no match, no text" none is shown
-  // here.  The revealed match table lives in the #details panel.
-  let html = '<h2>' + escapeHtml(d.name || d.title) + '</h2>';
-  if (d.short_title) { html += '<p class="interp">' + escapeHtml(d.short_title) + '</p>'; }
-  $('detail').innerHTML = html;
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-}
 
 // Fetch the board; route to the right view based on the status code.
 // A token the server no longer accepts must not stay in localStorage. Without
@@ -215,7 +226,9 @@ function dropToken(reason) {
 async function refresh() {
   if (!token) { show('pair'); return; }
   const {status, body} = await api('/board');
-  if (status === 200) { show('board'); render(body); }
+  // Only now is the token confirmed valid *and* approved, so this is the one
+  // place the SSE stream is opened.  connect() is idempotent (guards on es).
+  if (status === 200) { show('board'); render(body); connect(); }
   else if (status === 401) {
     // Only "pending" is a real wait. Anything else means this token will never
     // become usable, so hand it back to the request page instead of sitting on
@@ -294,7 +307,7 @@ function connect() {
 }
 
 // Boot.
-if (!token) { show('pair'); } else { show('waiting'); refresh(); connect(); }
+if (!token) { show('pair'); } else { show('waiting'); refresh(); }
 </script>
 </body>
 </html>
