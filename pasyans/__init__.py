@@ -20,7 +20,7 @@ Security note: Input sanitization lives at the boundaries (cli.py,
 webserver.py). The core engine is pure computation.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.5.0"
 __author__ = "woody-woodruff"
 
 # --- deck: composition engine + theme/grid constants ---

@@ -2,12 +2,34 @@
 
 ## Overview
 
-This document describes the security posture of the PyPasyans divination deck engine.
+This document describes the **actual** security posture of the PyPasyans
+divination-deck engine. It is written to match the code as it exists, not an
+aspirational hardening plan.
 
-**Important:** PyPasyans is a *divination tool*, not a production application.
-It is designed for ritualistic use and personal exploration. The security
-measures below are appropriate for this use case but should not be relied
-upon for handling sensitive data or user authentication.
+PyPasyans is a *divination tool*, not a production service. The deployment
+model is a personal, **occasionally-reachable, LAN-only** process whose HTTP
+API serves exactly one purpose: driving this one app's board from a browser.
+The deliberate posture is **security by low value and low exposure** — the
+system is rarely up, hard to discover, does nothing an attacker would bother
+targeting, and holds no data worth stealing. That is a considered choice, not
+an oversight.
+
+If you intend to expose PyPasyans beyond a trusted LAN, or to point it at real
+data or real users, **this policy no longer applies** — you would need to add
+TLS, real authentication, rate limiting, and input validation that are
+intentionally absent here.
+
+---
+
+## Reporting a vulnerability
+
+Even given the above, if you find an issue that would matter in a *normal*
+deployment (e.g. the bearer-token / pairing gate can be bypassed, or a route
+serves files outside the intended set), please report it privately rather than
+in a public issue. Open a private advisory via GitHub's
+["Report a vulnerability"](https://github.com/woody-woodruff/PyPasyans/security/advisories/new)
+flow. We will triage it on its merits; we are not promising to fix things that
+only matter for a deployment model we have explicitly ruled out.
 
 ---
 
@@ -15,245 +37,134 @@ upon for handling sensitive data or user authentication.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                     PyPasyans Engine                            │
-├─────────────────┬─────────────────┬─────────────────────────────┤
-│   cli.py        │  webserver.py   │   deck.py / model.py        │
-│  (CLI entry)    │  (REST/SSE)     │   (Core engine, state)      │
-│                 │                 │                             │
-│  Input          │  Input          │  Pure computation           │
-│  sanitization   │  sanitization   │  (no I/O, no network)       │
-└─────────────────┴─────────────────┴─────────────────────────────┘
+│                        PyPasyans Engine                         │
+├──────────────────┬──────────────────┬───────────────────────────┤
+│  cli.py          │  webserver.py    │  deck.py / model.py       │
+│  (argparse only) │  (stdlib HTTP +  │  (core engine + board     │
+│                  │   SSE bridge)    │   state; deck does file   │
+│                  │                  │   I/O, model is pure)     │
+└──────────────────┴──────────────────┴───────────────────────────┘
 ```
 
----
-
-## Security Boundaries
-
-### 1. CLI Module (`pasyans/cli.py`)
-
-**Purpose:** Command-line interface with input sanitization.
-
-**Security measures:**
-- All CLI arguments are validated against strict schemas
-- File paths are resolved and checked for traversal attacks (`..`)
-- Shell metacharacters (`;`, `|`, `&`, `` ` ``, `$`, `!`) are rejected
-- Null bytes are rejected in all inputs
-- Path length is limited to 4096 characters (DoS prevention)
-- Hidden files (starting with `.`) are rejected
-- Integer/float inputs are validated for range and type
-- Boolean inputs accept only explicit values (`true/false`, `yes/no`, `1/0`, `on/off`)
-
-**Threats mitigated:**
-- Path traversal attacks
-- Shell injection
-- Null byte injection
-- Integer overflow (via range checks)
-- DoS via excessively long paths
-
-**Remaining risks:**
-- No rate limiting (CLI is local-only, low risk)
-- No input size limits (mitigated by path length check)
-- No output validation (user controls output location)
+The web server is Python's **standard-library `ThreadingHTTPServer`** (no
+framework). It runs **in the same process** as the Tkinter GUI and is a thin
+view over the single authoritative `BoardModel`.
 
 ---
 
-### 2. Webserver Module (`pasyans/webserver.py`)
+## What the web server actually does
 
-**Purpose:** REST API and SSE server for remote access.
+**Authentication / access control (this *does* exist):**
 
-**Security measures:**
-- All HTTP request parameters are validated against strict schemas
-- File uploads are validated for type, size, and content
-- CORS is configured with strict origins (configurable)
-- Request size limits are enforced (configurable, default 10MB)
-- Input sanitization is applied to all user-provided strings
-- Path traversal is prevented on all file operations
-- SQL injection is prevented (no database queries)
-- XSS is prevented via input sanitization and output encoding
+- Each browser pairs with the running app and is issued a **bearer token**
+  (`secrets.token_urlsafe(32)` — 256-bit, cryptographically random).
+- Pairing requires **operator approval** before a token becomes usable; a
+  pending client waits, a denied/blocked one does not.
+- The token is accepted from the `Authorization: Bearer …` header, the
+  `x-auth-token` header, or a `?token=` query parameter.
+- **Operator routes** (approve/deny/block, pending list) are gated to
+  **localhost only** (`client_address[0] in ("127.0.0.1", "::1")`).
 
-**Threats mitigated:**
-- Path traversal
-- SQL injection (no DB)
-- XSS (input sanitization + output encoding)
-- DoS via large requests (size limits)
-- CORS misconfiguration (strict origin policy)
-- Command injection (all inputs are validated, not executed)
+**What is intentionally NOT present (and why):**
 
-**Remaining risks:**
-- No authentication/authorization (by design — divination tool)
-- No rate limiting (configurable, default disabled)
-- No CSRF protection (stateless API design)
-- No HTTPS enforcement (server configuration is external)
-- No request logging (privacy by design)
+| Control | Status | Rationale |
+|---------|--------|-----------|
+| TLS / HTTPS | absent | LAN-only, low-value; no secrets on the wire worth sniffing |
+| CSRF protection | absent | API is token-header driven, not cookie/session based |
+| Rate limiting | absent | single trusted LAN; DoS of your own toy app is self-inflicted |
+| Request logging | absent | privacy-by-design; nothing sensitive to log |
+| Constant-time token compare | absent | tokens are 256-bit random; dict lookup, timing not exploitable here |
+| Input sanitization layer | absent | see below — there is no shell/SQL/exec surface to sanitize |
 
-**Configuration:**
-```python
-# In webserver.py, configure these at startup:
-server = WebServer(
-    host="127.0.0.1",      # Bind to localhost only
-    port=8080,
-    max_request_size=10 * 1024 * 1024,  # 10MB
-    cors_origins=["null"],  # Allow local development
-    rate_limit=None,       # No rate limiting (divination tool)
-)
-```
+**Default bind is `0.0.0.0`** (all interfaces) so LAN friends can reach it.
+That is the intended behaviour for this deployment, and it is the single
+biggest thing to understand about the posture: *if you are on an untrusted
+network, do not run the server.*
 
 ---
 
-### 3. Core Engine (`pasyans/deck.py`, `pasyans/model.py`)
+## Input handling — the honest version
 
-**Purpose:** Pure computation — no I/O, no network, no external dependencies.
+There is **no sanitization layer**. Earlier revisions of this document
+described one (path-traversal checks, shell-metacharacter rejection, null-byte
+rejection, "strict schemas"); **none of that exists in the code** and it was
+removed to stop overstating the posture.
 
-**Security measures:**
-- No file I/O (pure computation)
-- No network access
-- No external API calls
-- Type hints on all functions (static analysis possible)
-- Input validation at module boundaries (deck.py, model.py)
-- No use of `eval()`, `exec()`, or `__import__()`
-- No dynamic code execution
-- No use of `os.system()`, `subprocess`, or shell execution
+What is actually true:
 
-**Threats mitigated:**
-- Remote code execution (no network)
-- File system attacks (no file I/O)
-- Code injection (no dynamic execution)
-- Information leakage (no logging of sensitive data)
+- **`cli.py`** is a plain `argparse` parser. It does not reject shell
+  metacharacters or hidden files. It does not invoke a shell, so there is no
+  command-injection surface from its arguments.
+- **`webserver.py`** parses a small, fixed set of routes and integer path
+  segments (`/board/<x>/<y>`, `?since=<int>`). It serves only images the
+  server itself generated and tracked in memory (`slot_images` keyed by
+  `(x, y)`); it does not take an arbitrary filesystem path from the client.
+- **`deck.py`** *does* perform file I/O (reads source images, writes composed
+  PNGs) — contrary to an earlier claim that the engine does "no I/O". Paths
+  come from CLI/operator configuration, not from remote HTTP clients.
+- **`model.py`** is pure in-memory numpy state. It reseeds the global
+  `random` module on every interaction — an **intentional** design feature
+  (timing-coupled divination), not a CSPRNG concern for this use case.
 
-**Remaining risks:**
-- None — this is a pure computation module.
-
----
-
-## Input Validation Summary
-
-| Module | Input Type | Validation | Sanitization |
-|--------|-----------|------------|--------------|
-| `cli.py` | CLI args | Strict schema | Yes |
-| `cli.py` | File paths | Traversal check | Yes |
-| `cli.py` | Integers | Range check | Yes |
-| `cli.py` | Floats | Range check | Yes |
-| `cli.py` | Booleans | Explicit values | Yes |
-| `webserver.py` | HTTP params | Schema validation | Yes |
-| `webserver.py` | File uploads | Type/size/content | Yes |
-| `webserver.py` | Paths | Traversal check | Yes |
-| `deck.py` | Parameters | Range/type check | Yes |
-| `model.py` | Parameters | Range/type check | Yes |
+There is **no database, no shell execution, and no dynamic code execution**, so
+SQL injection, command injection, and code injection are not applicable — not
+"mitigated", simply absent.
 
 ---
 
-## Data Flow
-
-```
-User Input (CLI/HTTP)
-    ↓
-[Sanitization Layer]
-    ↓
-[Validation Layer]
-    ↓
-[Core Engine]
-    ↓
-[Output]
-```
-
-**Key principle:** All user input passes through the sanitization layer
-before reaching the core engine. The core engine trusts *nothing* — it
-expects all inputs to be validated externally.
-
----
-
-## Threat Model
+## Threat model
 
 ### Assets
-- Divination deck configurations (randomly generated)
-- Board state (user-controlled)
-- No sensitive data is stored or transmitted
+- The board state (ephemeral, regenerated per session).
+- The operator's ability to approve/deny pairings.
+- Nothing sensitive is stored or transmitted.
 
-### Threats Considered
+### Realistic threats for a LAN-only, low-value deployment
 
-| Threat | Likelihood | Impact | Mitigation |
-|--------|-----------|--------|------------|
-| Path traversal | Low | Low | Input validation |
-| Shell injection | Low | Low | Metacharacter rejection |
-| SQL injection | N/A | N/A | No database |
-| XSS | Low | Low | Input sanitization |
-| DoS (large requests) | Low | Low | Size limits |
-| Code injection | N/A | N/A | No dynamic execution |
-| Information leakage | Low | Low | No logging |
-| Authentication bypass | N/A | N/A | No auth required |
+| Threat | Relevance | Posture |
+|--------|-----------|---------|
+| Random internet scanning | Low | process is rarely up; no service advertised |
+| On-LAN unauthorized pairing | Medium | mitigated by operator-approval gate + localhost-only operator routes |
+| On-LAN token theft | Low | tokens are 256-bit random; LAN assumed trusted |
+| Path traversal via HTTP | Low | routes serve only server-generated, in-memory-tracked images |
+| Command / SQL / code injection | N/A | no shell, DB, or dynamic exec surface |
+| DoS | Low | self-inflicted only; not a concern for this deployment |
 
 ### Assumptions
-
-1. **No sensitive data is stored.** The engine generates random decks
-   and produces output. No user data is persisted.
-
-2. **No authentication is required.** This is a personal divination tool.
-   If used in a multi-user context, implement your own auth layer.
-
-3. **No HTTPS is enforced.** The server can be configured to use HTTPS
-   via standard reverse proxy (nginx, Apache, etc.).
-
-4. **No rate limiting is enabled by default.** For a personal tool, this
-   is acceptable. For production, add rate limiting.
-
-5. **No CSRF protection is implemented.** The API is stateless and
-   request-based. CSRF is not applicable to this design.
-
----
-
-## Recommendations for Production Use
-
-If you deploy PyPasyans in a production environment:
-
-1. **Add HTTPS:** Use a reverse proxy (nginx, Apache) to enforce TLS.
-2. **Add rate limiting:** Use a reverse proxy or application-level
-   rate limiting (e.g., `aiohttp` middleware).
-3. **Add authentication:** Implement a simple token-based auth if
-   multiple users will access the server.
-4. **Add logging:** Add structured logging (without sensitive data) for
-   debugging and monitoring.
-5. **Add input size limits:** Increase the request size limit if needed,
-   but cap it at a reasonable value (e.g., 100MB).
-6. **Add CORS configuration:** Restrict origins to your domain.
-7. **Add request timeouts:** Prevent hanging connections.
-8. **Add dependency pinning:** Use `pip-tools` or `poetry` to lock
-   dependency versions.
+1. **No sensitive data is stored.** The engine generates random decks and
+   renders images; nothing user-identifying is persisted.
+2. **The LAN is trusted.** Pairing approval protects against casual on-LAN
+   use, not against a determined local-network attacker.
+3. **No TLS is expected.** If you cross a trust boundary, add TLS in front
+   (a reverse proxy) — do not rely on this app for transport security.
 
 ---
 
 ## Dependencies
 
-All dependencies are pinned in `pyproject.toml`. No dependencies are
-executed with user input. No dependencies perform network calls on
-import.
+Runtime deps are pinned in `pyproject.toml`:
 
-**Pinned dependencies:**
-- `numpy` — numerical computation (no network)
+- `numpy` — numerical board state (no network)
 - `Pillow` — image generation (no network)
-- `aiohttp` — async web server (network is the server itself)
+
+The web server uses the **Python standard library only** (`http.server`,
+`secrets`, `json`, `mimetypes`). There is **no `aiohttp`** dependency — earlier
+text claiming so was incorrect and has been removed.
+
+---
+
+## Hardening beyond this policy
+
+If your deployment stops matching the assumptions above (public reachability,
+untrusted network, real data), the minimum additions are: bind to `127.0.0.1`
+or a specific interface, put TLS in front, add rate limiting, and replace the
+bearer-token gate with real authentication. None of that is implemented here by
+design.
 
 ---
 
 ## Version History
 
-| Version | Date | Security Changes |
-|---------|------|-----------------|
-| 0.1.0 | 2025-01-XX | Initial security review, input sanitization added |
-
----
-
-## Contact
-
-For security issues, contact: [security@pasyans.dev]
-
----
-
-## Disclaimer
-
-**PyPasyans is a divination tool.** It is not designed for handling
-sensitive data, user authentication, or production workloads. Use at
-your own risk.
-
-The security measures in this document are appropriate for a personal
-divination tool. They are not sufficient for a production application
-handling user data.
+| Version | Notes |
+|---------|-------|
+| 0.5.0 | Security policy rewritten to describe the **actual** posture (stdlib server, bearer-token pairing, no sanitization/TLS/rate-limit by design). Prior versions of this document described controls that were never implemented. |

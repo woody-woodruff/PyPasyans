@@ -3,7 +3,7 @@
 [![CI](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml/badge.svg)](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](https://www.python.org/downloads/)
 [![License: PolyForm NC](https://img.shields.io/badge/code-PolyForm%20NC%201.0.0-lightgrey)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-86%20passing-brightgreen)](#quick-start)
+[![Tests](https://img.shields.io/badge/tests-97%20passing-brightgreen)](#quick-start)
 [![Style: ruff](https://img.shields.io/badge/code%20style-ruff-blue)](https://github.com/astral-sh/ruff)
 
 A Python engine for **Pasyans** — a cartomancy (fortune-telling) deck. It pairs a
@@ -31,7 +31,7 @@ the model, compositor, toolchain, and web bridge without needing a display.
   (`make_set.py`), compose card faces (`compose_set.py`), and export sets
   (`export_set.py`).
 - **Tested** — `pytest` suite covering deck logic, the `compose_set` toolchain,
-  model state, and the web bridge (86 passing, 1 skipped on Python 3.12).
+  model state, and the web bridge (97 passing, 1 skipped on Python 3.12).
 
 ## Architecture at a glance
 

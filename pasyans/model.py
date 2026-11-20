@@ -96,8 +96,6 @@ class BoardModel:
 		self.mat_cnt = np.zeros((grid_cols, grid_rows), dtype=np.byte)
 		self.matches: list[list[int]] = []
 		self.deck: list[int] = list(range(self.deck_size))
-		self.matches: list[list[int]] = []
-		self.deck: list[int] = list(range(self.deck_size))
 
 		#: Monotonic change counter.  Bumped by every board-mutating operation
 		#: so the web bridge can push ``{version}`` over SSE (Web Server Plan,
