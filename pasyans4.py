@@ -226,19 +226,6 @@ class ScrollableFrame(ttk.Frame):
 		canvas.grid(sticky="news")
 
 
-"""Number of cards along each axis of the spread."""
-"""Total number of unique cards in the deck (``25``)."""
-"""Sentinel in ``spread[x, y]`` — slot not yet drawn."""
-"""Sentinel in ``rots[x, y]``, ``nats``, ``currs`` — card hidden / not yet revealed.
-Chosen well outside the valid rotation range ``0``–``3``.
-
-INTENTIONAL TRIXY DATA USE: The value -63 is chosen because:
-- Valid rotations are 0,1,2,3 (positive values representing 0°,90°,180°,270°)
-- Hidden/locked states use negative values
-- -63 is far outside the range [-4, -1] used for locked rotations, preventing
-  accidental collisions if a card somehow got assigned a rotation of -63
-- Using a single byte (np.byte range: -128 to 127) with a large negative
-  sentinel ensures we have headroom for all state encodings"""
 ############################################################################################################################
 # Data loading
 ############################################################################################################################
