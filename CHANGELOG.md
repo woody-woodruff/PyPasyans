@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+_None yet._
+
+## [0.6.0] - 2026-02-18
+
 ### Added
 - **Web bridge** (`pasyans/webserver.py`): an embedded, `--port`-gated REST +
   SSE layer over the authoritative `BoardModel` — pairing with operator
@@ -21,6 +25,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   3.12 and 3.13 for every push and pull request.
 - **Project docs**: `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, a
   convenience `Makefile`, and a `pre-commit` configuration.
+
+### Changed
+- **Security policy rewritten**: `SECURITY.md` now describes the *actual*
+  posture (stdlib `ThreadingHTTPServer`, bearer-token pairing, no
+  sanitization/TLS/rate-limit by design). Prior text described a `WebServer`
+  class, a CLI sanitization layer, an `aiohttp` dependency, and "no file I/O"
+  for `deck.py` — none of which exist.
+- **Version reconciled**: `pasyans.__version__` brought in sync with
+  `pyproject.toml`.
+
+### Fixed
+- **Duplicate model init**: removed a repeated `self.matches` / `self.deck`
+  assignment in `BoardModel.__init__`.
+- **README test badge/prose** corrected to the real count.
+
+### Removed
+- **Dead code in `pasyans4.py`**: orphaned module-level docstrings (constants
+  already live in `pasyans/deck.py`) and the unused `ScrollableFrame` class
+  (zero instantiations) plus its dangling references.
+
+### Docs
+- **`docs/REFACTOR_PASYANS4.md`**: phased refactor plan for the GUI entry
+  point, with a verified finding that board state is already aliased onto
+  `BoardModel` (no parallel state to collapse).
 
 ## [0.5.0]
 
