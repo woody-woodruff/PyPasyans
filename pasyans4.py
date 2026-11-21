@@ -100,7 +100,7 @@ Usage
 :license: <your licence>
 
 .. todo::
-    * Decide on final scrolling strategy (inline canvas vs ``ScrollableFrame``).
+    * Decide on final scrolling strategy (currently inline canvas).
     * Replace module-level globals with a proper application class once the
       feature set has stabilised.
     * Consider persisting the run seed so a reading can be reproduced exactly.
@@ -188,43 +188,6 @@ void_cells: set = set()
 #: Maps ``(x, y)`` -> ``pathlib.Path`` of an image scaled to fit that slot and
 #: shown in place of the card back.  Independent of the deck and grid.
 slot_images: dict = {}
-############################################################################################################################
-# ScrollableFrame
-############################################################################################################################
-
-# TODO: ScrollableFrame is unused — the main window uses an inline canvas/scrollbar
-#       approach instead.  Retain until the final scrolling strategy is decided,
-#       then either adopt this class or remove it.
-
-
-class ScrollableFrame(ttk.Frame):
-	"""A :class:`ttk.Frame` that automatically grows scroll-bars.
-
-	Wraps an inner :class:`tk.Canvas` so that any widgets placed inside
-	``self.scrollable_frame`` can be scrolled both horizontally and vertically.
-
-	Args:
-	    container: Parent widget.
-	    *args:     Passed through to :class:`ttk.Frame`.
-	    **kwargs:  Passed through to :class:`ttk.Frame`.
-
-	Attributes:
-	    scrollable_frame (:class:`ttk.Frame`): Place child widgets here.
-	"""
-
-	def __init__(self, container: tk.Widget, *args, **kwargs) -> None:
-		super().__init__(container, *args, **kwargs)
-		canvas = tk.Canvas(self)
-		scrollbar = ttk.Scrollbar(self, orient="vertical", command=canvas.yview)
-		scrollbar_h = ttk.Scrollbar(self, orient="horizontal", command=canvas.xview)
-		self.scrollable_frame = ttk.Frame(canvas)
-		self.scrollable_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-		canvas.create_window((0, 0), window=self.scrollable_frame, anchor="nw")
-		canvas.configure(yscrollcommand=scrollbar.set, xscrollcommand=scrollbar_h.set)
-		scrollbar_h.grid(sticky="ew")
-		scrollbar.grid(sticky="ns")
-		canvas.grid(sticky="news")
-
 
 ############################################################################################################################
 # Data loading
@@ -1775,18 +1738,6 @@ def main() -> None:
 	# ``frm`` is the inner frame holding the card grid and controls.
 	# Embedded into the canvas via ``create_window`` at the bottom of this file.
 	frm = ttk.Frame(canvas, padding=6)
-
-	# TODO: Alternative ScrollableFrame-based approach — see class above.
-	#       Keep until final scrolling strategy is decided.
-	#
-	# fc = tk.Canvas(frm)
-	# h = ttk.Scrollbar(frm, orient='horizontal', command=fc.xview)
-	# v = ttk.Scrollbar(frm, orient='vertical',   command=fc.yview)
-	# frm_s = ttk.Frame(fc)
-	# frm_s.bind("<Configure>", lambda e: fc.configure(scrollregion=fc.bbox("all")))
-	# fc.create_window((0, 0), window=frm_s, anchor="nw")
-	# fc.configure(yscrollcommand=v.set, xscrollcommand=h.set)
-	# fc.grid(); v.grid(); h.grid()
 
 	frm.grid()
 
