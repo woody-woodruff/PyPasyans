@@ -73,15 +73,35 @@ Move cohesive groups of module-level functions into new `pasyans/` modules so
 - **Verify:** same gate. Import graph must stay acyclic (`pasyans4` → gui_* →
   package engine; gui_* must not import `pasyans4`).
 
-### Phase 3 — Collapse parallel board state onto `BoardModel` (higher risk) `[ ]`
-- Make the GUI read/write board state **only** through the `BoardModel`
-  instance, deleting the module-level `spread`/`rots`/`matches`/… globals.
-- Replace the module-level `click_card`/`find_matches`/`match_cards` with calls
-  into `BoardModel`'s methods; add any thin Tk-only callbacks (image generation,
-  repaint) as view code that *reacts to* model changes.
-- This is the change that makes the "single authoritative model" claim true.
-- **Verify:** gate + a new `utils/tests/test_gui_logic.py` for any pure logic
-  that becomes testable once decoupled from Tk.
+### Phase 3 — Board state: premise corrected `[x]` (nothing to collapse)
+**Finding (verified by reading `main()` + `model.py`):** there is no parallel
+state to collapse. `main()` builds the numpy buffers as locals, then does
+`model.spread = spread`, `model.rots = rots`, … — the model **aliases the same
+array objects**. There is exactly one set of board buffers; the GUI and model
+already share it. The original "collapse parallel state" goal was based on a
+misreading and is a no-op.
+
+Sub-status of the rule functions:
+- `find_matches()` — already a thin delegate to `model.find_matches()`. `[x]`
+- `match_cards()` — legitimate Tk callback wrapper (re-seed → `model.match_cards()`
+  → repaint). Not duplication. `[x]`
+- `click_card()` — the one genuine duplication of `model.click()`, but it is
+  **Tk-interleaved** (loading overlay, lazy `compositor.generate_face`, status
+  text) and was deliberately deferred by the original author ("Tk-interleaved
+  mutators follow in later slices"). `[ ]`
+
+**Why `click_card` was NOT delegated blind:** a naive `model.click()` call is
+not behaviour-preserving — `model.click()` bumps `version` on the deck-empty
+path (the GUI does not), returns `None` for both "deck empty" and "just
+rotated" (the GUI's distinct deck-empty status message would be lost), and the
+overlay ordering would change. This is GUI glue with **zero test coverage that
+cannot run headless** (Tkinter), so it cannot be verified here.
+
+**Safe path to finish it (needs a GUI smoke-test by the user):** add a
+`model.click()` variant/flag that returns a richer result (drawn-card id,
+deck-empty flag) and does NOT bump version on the deck-empty path, then have
+`click_card` call it and keep only the Tk side-effects. Add
+`utils/tests/test_gui_logic.py` for the pure parts first.
 
 ### Phase 4 — Docs reconciliation `[ ]`
 - Update `README.md` / `docs/WEB_BRIDGE_PLAN.md` / `CHANGELOG.md` to describe
