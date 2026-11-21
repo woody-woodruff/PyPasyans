@@ -93,4 +93,11 @@ Move cohesive groups of module-level functions into new `pasyans/` modules so
 
 - **2026-02-18** — Plan drafted. Baseline captured: `py_compile` OK, ruff/format/
   pyflakes clean, 97 passed / 1 skipped.
-- **2026-02-18** — Phase 1 in progress.
+- **2026-02-18** — **Phase 1 done.** Removed orphaned module-level docstrings
+  (constants already live in `pasyans/deck.py`). Verified green.
+- **2026-02-18** — **Phase 2 partial.** `ScrollableFrame` was dead code (zero
+  instantiations) → deleted it + cleaned 2 dangling refs rather than extracting
+  dead code into a new module. Verified green.
+- **Phase 2 note:** the live helper functions read module-level board globals,
+  so clean extraction is **gated on Phase 3** (collapse state onto `BoardModel`).
+  Only state-free helpers can move first.
