@@ -12,10 +12,10 @@ State arrays (all ``(grid_cols, grid_rows)`` numpy.byte unless noted)
     spread    card id sitting in each cell; ``UNSET_CARD`` (-1) when empty.
     rots      display rotation, sign-encoded (see below).
     org_rots  rotation assigned at deal time (``reset`` restores to this).
-    mat_cnt   how many matches a cell participates in.
-    mat_rots  rotation that displays a match; cleared to the sentinel ``-5``.
-    currs     the edge value that produced the match.
-    nats      1 when a cell is part of a *natural* match — both cards of the
+    match_count   how many matches a cell participates in.
+    match_rotations  rotation that displays a match; cleared to the sentinel ``-5``.
+    current_values     the edge value that produced the match.
+    natural_matches      1 when a cell is part of a *natural* match — both cards of the
               pair were dealt already in their match rotation; else 0.
     matches   list of ``[edge_value, position_code, grid_position]``.
     deck      list of remaining card ids (drawn from on first click).
@@ -49,7 +49,7 @@ from pasyans.deck import UNSET_CARD, UNSET_ROT
 
 __all__ = ["BoardModel"]
 
-#: ``mat_rots`` clear sentinel (INTENTIONAL: not ``UNSET_ROT``; copied verbatim
+#: ``match_rotations`` clear sentinel (INTENTIONAL: not ``UNSET_ROT``; copied verbatim
 #: from ``find_matches`` in pasyans4.py so the extraction stays faithful).
 _MAT_ROTS_CLEAR = -5
 
@@ -90,10 +90,10 @@ class BoardModel:
 		self.spread = np.full((grid_cols, grid_rows), UNSET_CARD, dtype=np.byte)
 		self.rots = np.full((grid_cols, grid_rows), UNSET_ROT, dtype=np.byte)
 		self.org_rots = np.zeros((grid_cols, grid_rows), dtype=np.byte)
-		self.mat_rots = np.zeros((grid_cols, grid_rows), dtype=np.byte)
-		self.nats = np.zeros((grid_cols, grid_rows), dtype=np.byte)
-		self.currs = np.full((grid_cols, grid_rows), UNSET_ROT, dtype=np.byte)
-		self.mat_cnt = np.zeros((grid_cols, grid_rows), dtype=np.byte)
+		self.match_rotations = np.zeros((grid_cols, grid_rows), dtype=np.byte)
+		self.natural_matches = np.zeros((grid_cols, grid_rows), dtype=np.byte)
+		self.current_values = np.full((grid_cols, grid_rows), UNSET_ROT, dtype=np.byte)
+		self.match_count = np.zeros((grid_cols, grid_rows), dtype=np.byte)
 		self.matches: list[list[int]] = []
 		self.deck: list[int] = list(range(self.deck_size))
 
@@ -105,8 +105,8 @@ class BoardModel:
 	def find_matches(self) -> None:
 		"""Scan all placed cards for adjacent edge-complement matches.
 
-		Clears and repopulates :attr:`matches`, :attr:`mat_cnt`,
-		:attr:`mat_rots`, and :attr:`currs`.  Permissive matching: ANY edge on
+		Clears and repopulates :attr:`matches`, :attr:`match_count`,
+		:attr:`match_rotations`, and :attr:`current_values`.  Permissive matching: ANY edge on
 		card ``a`` matches ANY edge on an adjacent card ``b`` when the values
 		sum to zero.  Position codes in :attr:`matches` are
 		``[edge_value, position_code, grid_position]`` where ``position_code``
@@ -116,10 +116,10 @@ class BoardModel:
 		formula is used for both orientations).
 		"""
 		self.matches.clear()
-		self.currs.fill(UNSET_ROT)
-		self.mat_cnt.fill(0)
-		self.mat_rots.fill(_MAT_ROTS_CLEAR)
-		self.nats.fill(0)
+		self.current_values.fill(UNSET_ROT)
+		self.match_count.fill(0)
+		self.match_rotations.fill(_MAT_ROTS_CLEAR)
+		self.natural_matches.fill(0)
 
 		for x in range(self.grid_cols):
 			for y in range(self.grid_rows):
@@ -135,18 +135,18 @@ class BoardModel:
 							for j in range(4):
 								if (self.card_list[a, i] + self.card_list[b, j]) == 0:
 									x1, y1 = x + 1, y
-									self.mat_cnt[x, y] += 1
-									self.mat_cnt[x1, y1] += 1
+									self.match_count[x, y] += 1
+									self.match_count[x1, y1] += 1
 									a1 = abs(self.card_list[a, i])
-									self.currs[x, y] = self.card_list[a, i]
-									self.currs[x1, y1] = self.card_list[b, j]
-									self.mat_rots[x, y] = _MP00[i]
-									self.mat_rots[x1, y1] = _MP10[j]
+									self.current_values[x, y] = self.card_list[a, i]
+									self.current_values[x1, y1] = self.card_list[b, j]
+									self.match_rotations[x, y] = _MP00[i]
+									self.match_rotations[x1, y1] = _MP10[j]
 									# Natural match: both cards were dealt already
 									# in the rotation that produces this match.
 									if self.org_rots[x, y] == _MP00[i] and self.org_rots[x1, y1] == _MP10[j]:
-										self.nats[x, y] = 1
-										self.nats[x1, y1] = 1
+										self.natural_matches[x, y] = 1
+										self.natural_matches[x1, y1] = 1
 									if not any(a2[0] == a1 for a2 in self.matches):
 										self.matches.append(
 											[
@@ -164,18 +164,18 @@ class BoardModel:
 							for j in range(4):
 								if (self.card_list[a, i] + self.card_list[b, j]) == 0:
 									x1, y1 = x, y + 1
-									self.mat_cnt[x, y] += 1
-									self.mat_cnt[x1, y1] += 1
+									self.match_count[x, y] += 1
+									self.match_count[x1, y1] += 1
 									a1 = abs(self.card_list[a, i])
-									self.currs[x, y] = self.card_list[a, i]
-									self.currs[x1, y1] = self.card_list[b, j]
-									self.mat_rots[x, y] = _MP01[i]
-									self.mat_rots[x1, y1] = _MP11[j]
+									self.current_values[x, y] = self.card_list[a, i]
+									self.current_values[x1, y1] = self.card_list[b, j]
+									self.match_rotations[x, y] = _MP01[i]
+									self.match_rotations[x1, y1] = _MP11[j]
 									# Natural match: both cards were dealt already
 									# in the rotation that produces this match.
 									if self.org_rots[x, y] == _MP01[i] and self.org_rots[x1, y1] == _MP11[j]:
-										self.nats[x, y] = 1
-										self.nats[x1, y1] = 1
+										self.natural_matches[x, y] = 1
+										self.natural_matches[x1, y1] = 1
 									if not any(a2[0] == a1 for a2 in self.matches):
 										self.matches.append(
 											[
@@ -260,8 +260,8 @@ class BoardModel:
 		"""
 		for x in range(self.grid_cols):
 			for y in range(self.grid_rows):
-				if self.mat_cnt[x, y] > 0:
-					r = int(self.mat_rots[x, y])
+				if self.match_count[x, y] > 0:
+					r = int(self.match_rotations[x, y])
 					if r == 0:
 						r = 4  # -0 == 0 would be "free"; store as -4 instead
 					self.rots[x, y] = -r
@@ -293,7 +293,7 @@ class BoardModel:
 						"y": y,
 						"card": card if occupied else None,
 						"rot": int(self.rots[x, y]) if occupied else None,
-						"natural": bool(self.nats[x, y]) if occupied else False,
+						"natural": bool(self.natural_matches[x, y]) if occupied else False,
 					}
 				)
 		return {

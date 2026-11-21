@@ -17,7 +17,7 @@ Parity is required for **only** these four things:
 Explicitly **out of scope**:
 
 - Colours — including the gold/match highlight borders Tk composites into the
-  card image (`MATCH_COLORS[mat_cnt]`, `NATURAL_COLOR`).
+  card image (`MATCH_COLORS[match_count]`, `NATURAL_COLOR`).
 - Tk-only interface furniture (menus, the wizard, operator windows, etc.).
 
 Framing: the main user gets perks; friends are along for the ride. A friend's
@@ -204,7 +204,7 @@ change to the dict's iteration order.
 
 ### 5.3 The match-colour door
 
-Tk composites `MATCH_COLORS[mat_cnt]` borders **into the card image**, while
+Tk composites `MATCH_COLORS[match_count]` borders **into the card image**, while
 `/card/<n>.png` serves the bare face from a different cache. Making the colours
 truly identical would mean either compositing server-side on every request or
 reimplementing the border in CSS and hoping it matches. Out of scope per §1 —

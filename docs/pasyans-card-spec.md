@@ -281,7 +281,7 @@ rotation). Two different signed integers will exist in the system at once:
 | **`rots[y,x]`** (existing) | -63, -4…-1, 0…3 | hidden/locked vs free |
 
 Rule for the dev: **card id sign is an asset/manifest concern only.** It must never be stored
-in `rots`, `nats`, or `currs`, and never passed through the existing `abs()` normalisation.
+in `rots`, `natural_matches`, or `current_values`, and never passed through the existing `abs()` normalisation.
 The board keeps addressing cards by *index* `0…24`; the card id is a property of the asset
 that index happens to hold. Keep an explicit `card_ids: np.ndarray[int]` alongside, not
 merged into `rots`.
@@ -303,7 +303,7 @@ questions for you:
 
 Good news, this closes open questions #1 and #2 from §9. The engine rotates cards **at display
 time in 90° steps** (`show_card_rot(x, y, r)`, `r ∈ 0…3` = 0°/90°/180°/270°), and the match
-logic derives a match-oriented rotation (`nats`) from the edge values. Therefore:
+logic derives a match-oriented rotation (`natural_matches`) from the edge values. Therefore:
 
 - The composer emits each card in **one canonical orientation** (the upright/left-half
   reading, say). No pre-rotated art, no per-view files.

@@ -14,7 +14,7 @@ splits the *engine* was extracted into the `pasyans/` package (`model.py`,
 them. But the extraction stopped half-way:
 
 1. **Parallel board state.** The GUI keeps board state as module-level globals
-   (`spread`, `rots`, `org_rots`, `mat_cnt`, `mat_rots`, `currs`, `nats`,
+   (`spread`, `rots`, `org_rots`, `match_count`, `match_rotations`, `current_values`, `natural_matches`,
    `matches`, `card_list`) created inside `main()` via `global` declarations.
    `BoardModel` is constructed in `main()` and merely *shares* those same numpy
    array objects — it is used only for the web bridge's `version` counter.

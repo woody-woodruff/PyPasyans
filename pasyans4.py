@@ -566,7 +566,7 @@ def _debug_dump(x: int, y: int) -> None:
 
 	Reports card index, native edge values ``[T,L,B,R]``, display rotation
 	(with sign encoding intact), original deal rotation, match state
-	(``mat_cnt``/``mat_rots``) and the image source.  Safe to call before
+	(``match_count``/``match_rotations``) and the image source.  Safe to call before
 	the widget exists (no-op).
 	"""
 	if _debug_text is None:
@@ -576,9 +576,7 @@ def _debug_dump(x: int, y: int) -> None:
 		line = f"({x},{y}) hidden"
 	else:
 		edges = list(map(int, card_list[card])) if card_list is not None else "?"
-		line = (
-			f"({x},{y}) card={card} edges={edges} rots={int(rots[x, y])} org={int(org_rots[x, y])} mat={int(mat_cnt[x, y])}/{int(mat_rots[x, y])} src={_img_src.get(card, '?')}"
-		)
+		line = f"({x},{y}) card={card} edges={edges} rots={int(rots[x, y])} org={int(org_rots[x, y])} mat={int(match_count[x, y])}/{int(match_rotations[x, y])} src={_img_src.get(card, '?')}"
 		# Compositor cards carry the *source* image numbers in their corners
 		# (baked before the wedge split), which are a different ID space from
 		# the card-list index above.  Report the plan entry so the dump line
@@ -890,9 +888,9 @@ def set_bttn_clrs() -> None:
 	"free" card, locked rotation 0 is stored as -4 (negating 0 would give 0,
 	which is positive and indistinguishable from free).
 
-	For each cell where ``mat_cnt[x, y] > 0``:
+	For each cell where ``match_count[x, y] > 0``:
 
-	* Locks the card's rotation into ``mat_rots[x, y]`` by storing it as
+	* Locks the card's rotation into ``match_rotations[x, y]`` by storing it as
 	  a negative value in ``rots``.  Rotation ``0`` is stored as ``-4``
 	  to avoid ``-0 == 0`` (which would be indistinguishable from "free").
 	* Shrinks the card image by ``mat_border`` pixels on each side.
@@ -904,11 +902,11 @@ def set_bttn_clrs() -> None:
 	"""
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			if mat_cnt[x, y] > 0:
+			if match_count[x, y] > 0:
 				card = spread[x, y]
 				if images[card] is None:
 					continue
-				r = mat_rots[x, y]
+				r = match_rotations[x, y]
 				if r == 0:
 					r = 4  # -0 == 0 would be "free"; store as -4 instead
 				rots[x, y] = -r
@@ -917,9 +915,9 @@ def set_bttn_clrs() -> None:
 				imgobj = images[card].resize((inner, inner))
 				imgobj = imgobj.rotate(abs(int(rots[x, y])) * 90)  # int() guards int8 overflow
 
-				color = MATCH_COLORS.get(int(mat_cnt[x, y]), (200, 200, 200))
+				color = MATCH_COLORS.get(int(match_count[x, y]), (200, 200, 200))
 				timg = Image.new("RGB", (card_size, card_size), color)
-				if nats[x, y]:
+				if natural_matches[x, y]:
 					# Natural match: a purple inset ring just inside the match
 					# border.  The card face is inset one ``nat_border`` further
 					# so both rings stay visible.
@@ -954,9 +952,9 @@ def match_cards() -> None:
 	entropy from the user action is incorporated into the reading.
 
 	.. todo::
-	    ``rots = mat_rots.copy()`` was previously the middle line here —
+	    ``rots = match_rotations.copy()`` was previously the middle line here —
 	    a dead local assignment.  If the intent was to sync the global rotation
-	    array, use ``rots[:] = mat_rots.copy()`` or ``np.copyto(rots, mat_rots)``.
+	    array, use ``rots[:] = match_rotations.copy()`` or ``np.copyto(rots, match_rotations)``.
 	"""
 	# INTENTIONAL: Re-seed from system entropy on user action
 	# See module docstring "RNG and the mystical connection"
@@ -974,8 +972,8 @@ def match_cards() -> None:
 def find_matches() -> None:
 	"""Scan all placed cards for adjacent edge-complement matches.
 
-	Clears and repopulates :data:`matches`, :data:`mat_cnt`, :data:`mat_rots`,
-	and :data:`currs`.  Clearing at the top of every call prevents duplicate
+	Clears and repopulates :data:`matches`, :data:`match_count`, :data:`match_rotations`,
+	and :data:`current_values`.  Clearing at the top of every call prevents duplicate
 	accumulation on repeated invocations.
 
 	Edge-to-rotation maps
@@ -1121,9 +1119,9 @@ def show_match_details() -> None:
 	records: list[dict] = []
 	for c in sorted(matches):
 		# ``location`` encodes the cell as ``GRID_COLS * y + (x + 1)``; decode it
-		# and read ``nats`` so the marker matches the purple inset border.
+		# and read ``natural_matches`` so the marker matches the purple inset border.
 		_loc = int(c[2]) - 1
-		_nat = nats[_loc % GRID_COLS, _loc // GRID_COLS]
+		_nat = natural_matches[_loc % GRID_COLS, _loc // GRID_COLS]
 		_nat_tag = "  ·  NATURAL" if _nat else ""
 		_head = f"{c[0]} - {card_defs[c[0] - 1, 6]} in position {c[1]}    (location {c[2]}){_nat_tag}"
 		_body = f"{card_defs[c[0] - 1, c[1]]}  [{card_defs[c[0] - 1, 5]}]"
@@ -1338,7 +1336,7 @@ def main() -> None:
 		cols, \
 		compositor, \
 		container, \
-		currs, \
+		current_values, \
 		deck, \
 		f, \
 		face, \
@@ -1352,11 +1350,11 @@ def main() -> None:
 		ids, \
 		images, \
 		mat_border, \
-		mat_cnt, \
-		mat_rots, \
+		match_count, \
+		match_rotations, \
 		matches, \
 		model, \
-		nats, \
+		natural_matches, \
 		on_disk, \
 		org_rots, \
 		out, \
@@ -1815,16 +1813,16 @@ def main() -> None:
 	org_rots = np.zeros((GRID_COLS, GRID_ROWS), dtype=np.byte)
 
 	#: ``(GRID_SIZE, GRID_SIZE)`` — match-oriented rotation from :func:`find_matches`.
-	mat_rots = np.zeros((GRID_COLS, GRID_ROWS), dtype=np.byte)
+	match_rotations = np.zeros((GRID_COLS, GRID_ROWS), dtype=np.byte)
 
 	#: ``(GRID_SIZE, GRID_SIZE)`` — natural edge values; reserved for future use.
-	nats = np.full((GRID_COLS, GRID_ROWS), UNSET_ROT, dtype=np.byte)
+	natural_matches = np.full((GRID_COLS, GRID_ROWS), UNSET_ROT, dtype=np.byte)
 
 	#: ``(GRID_SIZE, GRID_SIZE)`` — current match-contributing edge value per card.
-	currs = np.full((GRID_COLS, GRID_ROWS), UNSET_ROT, dtype=np.byte)
+	current_values = np.full((GRID_COLS, GRID_ROWS), UNSET_ROT, dtype=np.byte)
 
 	#: ``(GRID_SIZE, GRID_SIZE)`` — match participation count per card.
-	mat_cnt = np.zeros((GRID_COLS, GRID_ROWS), dtype=np.byte)
+	match_count = np.zeros((GRID_COLS, GRID_ROWS), dtype=np.byte)
 
 	#: Discovered match list.  Each entry: ``[abs_edge_value, position_code, grid_loc]``.
 	#: Cleared at the top of every :func:`find_matches` call.
@@ -1839,10 +1837,10 @@ def main() -> None:
 	model.spread = spread
 	model.rots = rots
 	model.org_rots = org_rots
-	model.mat_rots = mat_rots
-	model.nats = nats
-	model.currs = currs
-	model.mat_cnt = mat_cnt
+	model.match_rotations = match_rotations
+	model.natural_matches = natural_matches
+	model.current_values = current_values
+	model.match_count = match_count
 	model.matches = matches
 	model.deck = deck
 

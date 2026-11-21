@@ -37,9 +37,9 @@ class TestFindMatches(unittest.TestCase):
 		m = BoardModel(cl, 2, 2)
 		m.find_matches()
 		self.assertEqual(m.matches, [])
-		self.assertTrue((m.mat_rots == -5).all())
-		self.assertTrue((m.currs == UNSET_ROT).all())
-		self.assertTrue((m.mat_cnt == 0).all())
+		self.assertTrue((m.match_rotations == -5).all())
+		self.assertTrue((m.current_values == UNSET_ROT).all())
+		self.assertTrue((m.match_count == 0).all())
 
 	def test_horizontal_pair(self):
 		cl = _card_list(
@@ -56,13 +56,13 @@ class TestFindMatches(unittest.TestCase):
 		m.find_matches()
 		# Single match: edge value 5, positive faces right (code 4), position 1.
 		self.assertEqual(m.matches, [[5, 4, 1]])
-		self.assertEqual(int(m.mat_cnt[0, 0]), 1)
-		self.assertEqual(int(m.mat_cnt[1, 0]), 1)
-		self.assertEqual(int(m.currs[0, 0]), 5)
-		self.assertEqual(int(m.currs[1, 0]), -5)
+		self.assertEqual(int(m.match_count[0, 0]), 1)
+		self.assertEqual(int(m.match_count[1, 0]), 1)
+		self.assertEqual(int(m.current_values[0, 0]), 5)
+		self.assertEqual(int(m.current_values[1, 0]), -5)
 		# mp00[0] = 3 (left card), mp10[1] = 0 (right card).
-		self.assertEqual(int(m.mat_rots[0, 0]), 3)
-		self.assertEqual(int(m.mat_rots[1, 0]), 0)
+		self.assertEqual(int(m.match_rotations[0, 0]), 3)
+		self.assertEqual(int(m.match_rotations[1, 0]), 0)
 
 	def test_vertical_pair(self):
 		cl = _card_list(
@@ -80,8 +80,8 @@ class TestFindMatches(unittest.TestCase):
 		# Single match: edge value 5, positive faces down (code 2), position 1.
 		self.assertEqual(m.matches, [[5, 2, 1]])
 		# mp01[0] = 2 (top card), mp11[2] = 2 (bottom card).
-		self.assertEqual(int(m.mat_rots[0, 0]), 2)
-		self.assertEqual(int(m.mat_rots[0, 1]), 2)
+		self.assertEqual(int(m.match_rotations[0, 0]), 2)
+		self.assertEqual(int(m.match_rotations[0, 1]), 2)
 
 	def test_permissive_any_edge_sum_zero(self):
 		# A card matches a neighbour when ANY pair of edges sums to zero.
@@ -184,7 +184,7 @@ class TestResetZeroLock(unittest.TestCase):
 		m.spread[1, 0] = 1
 		m.find_matches()
 		m.set_bttn_clrs()
-		# mat_rots[0,0]=3 -> rots -3; mat_rots[1,0]=0 -> stored as -4 (locked rot 0).
+		# match_rotations[0,0]=3 -> rots -3; match_rotations[1,0]=0 -> stored as -4 (locked rot 0).
 		self.assertEqual(int(m.rots[0, 0]), -3)
 		self.assertEqual(int(m.rots[1, 0]), -4)
 
