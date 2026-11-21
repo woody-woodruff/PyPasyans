@@ -121,6 +121,30 @@ need the manual smoke-test.
   items into this doc's progress log.
 - Roll `CHANGELOG.md` under `[Unreleased]` as each phase lands.
 
+## Phase 6 — Product backlog (beyond the refactor)
+
+The refactor above is *structural*. The product backlog below is the remaining
+*feature/verification* work, tracked authoritatively in `docs/TODO-view-parity.md`
+and summarized here so this plan covers everything outstanding. Verify each
+item against that doc before starting (it is the source of truth; this is a
+pointer, not a duplicate).
+
+- **Friend-view manual launch checks** (view-parity §3.2, "Never launched"):
+  run the Tk app and confirm the *Recent clicks* pane and reply button render;
+  re-pair in a browser after a server restart and confirm pairing survives.
+  These have never been exercised by hand — they are the highest-value
+  unverified surface.
+- **Untested web-bridge paths** (view-parity §3.3):
+  - the `blocked` rejection reason has **no test** — add one;
+  - the reply path is only tested single-client — add a multi-client test.
+- **JS syntax gate** (view-parity §8): wire the documented
+  `node --check` step on the extracted `<script>` from
+  `pasyans/web/board.html` into CI so web-view edits can't ship broken JS.
+- **Doc landscape cleanup**: `docs/WEB_BRIDGE_PLAN.md` and
+  `docs/ENTERPRISE_PROJECT.md` are largely historical/architectural; fold any
+  still-open lines into `TODO-view-parity.md` so there is exactly one live
+  backlog, then mark the others historical.
+
 ---
 
 ## Progress log
