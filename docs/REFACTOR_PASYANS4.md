@@ -4,6 +4,14 @@
 
 **Owner:** WBT research team · **Started:** 2026-02-18 · **Risk:** medium (GUI, no GUI tests)
 
+> **Superseded for forward work.** The remaining refactor is now driven by
+> [`PLAN-no-aliasing-refactor.md`](PLAN-no-aliasing-refactor.md), which supersedes
+> the forward-looking parts of this document (Phases 1–2 single-owner state, the
+> `click_card` delegation, wizard parity, and the Phase 4 module extraction — now
+> largely done via `pasyans/webview.py`, `gui_data.py`, `gui_dialogs.py`). This
+> file is retained as the dead-code / history record only; do not add new
+> forward-looking items here.
+
 ---
 
 ## Why

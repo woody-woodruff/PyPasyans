@@ -355,3 +355,21 @@ Run `python3 pasyans4.py` and confirm, in order:
   Pre-existing bug noticed (NOT fixed, out of scope): the Save/Open session buttons are
   created twice in `main()` (duplicate `ttk.Button(...).grid(...)` lines) — harmless
   (second pair overwrites the same grid cells) but wasteful; flagged for a later pass.
+
+## Progress log — Phase 5 (doc reconciliation)
+
+- **Phase 5 — in progress.** Reconciled the live docs with the current
+  architecture. README: architecture tree now lists the three extracted modules
+  (`webview.py`, `gui_data.py`, `gui_dialogs.py`); test-count badge + Features line
+  refreshed 97 → 122 passing; "Project layout" line notes the view helpers. Added a
+  supersession banner to `docs/REFACTOR_PASYANS4.md` pointing forward work at this
+  plan (it stays as the dead-code / history record). Historical test counts in
+  `REFACTOR_PASYANS4.md` and `ENTERPRISE_PROJECT.md` (pinned to v0.5.0) left as-is —
+  they are versioned history, not live claims. CHANGELOG `[Unreleased]` rolled with
+  the three extraction slices + this doc pass.
+  Still open in Phase 5 / loose ends: (a) JS syntax gate — wire `node --check` on the
+  `<script>` extracted from `pasyans/web/board.html` into CI (needs node in CI; not
+  done); (b) doc-landscape cleanup — fold any still-open lines from
+  `WEB_BRIDGE_PLAN.md` / `ENTERPRISE_PROJECT.md` into `TODO-view-parity.md` so there
+  is exactly one forward-looking list (not done); (c) CONTRIBUTING refresh if the
+  module split changed the dev workflow (reviewed — unchanged, no edit needed).

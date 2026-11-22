@@ -35,7 +35,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `store=None` returns cleanly). `show_match_details` was left in `pasyans4.py`: it is
   a view-controller entangled with `frm` / `find_matches` / `show_card_rot` /
   `_update_status`, not a dialog — extracting it would be a separate, riskier effort.
+  `_update_status`, not a dialog — extracting it would be a separate, riskier effort.
 
+### Docs
+- README architecture tree now lists the extracted `pasyans/webview.py`,
+  `gui_data.py`, and `gui_dialogs.py`; test-count badge/feature line refreshed to
+  122 passing. `docs/REFACTOR_PASYANS4.md` carries a banner marking it superseded
+  for forward work by `docs/PLAN-no-aliasing-refactor.md` (retained as history).
 ## [0.6.0] - 2026-02-18
 
 ### Added
