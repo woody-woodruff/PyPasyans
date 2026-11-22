@@ -71,8 +71,10 @@ class ClickResult(NamedTuple):
 	of ``"drawn"`` / ``"deck_empty"`` / ``"rotated"`` / ``"void"`` so the view can tell an
 	empty-deck click from a rotation without re-deriving it.
 	"""
+
 	drawn: int | None
 	kind: str
+
 
 class BoardModel:
 	"""Pure Pasyans board: numpy state + rules, no Tkinter.

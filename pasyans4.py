@@ -1758,18 +1758,9 @@ def main() -> None:
 	# creating the mystical link between player timing and the reading.
 	# See module docstring section "RNG and the mystical connection".
 
-
-
 	#: Flat list of card-grid :class:`tk.Button` widgets in row-major order
 	#: (index = ``y * GRID_SIZE + x``).
 	bttn_spread = []
-
-
-
-
-
-
-
 
 	#: Single shared engine (``pasyans.model.BoardModel``).  It owns all board
 	#: buffers outright (spread, rots, org_rots, current_values, match_rotations,
