@@ -495,9 +495,9 @@ def _update_status() -> None:
 	Counts revealed cards (``spread != UNSET_CARD``) and total found matches
 	(``len(matches)``).  Safe to call at any point; reads only global state.
 	"""
-	revealed = int(np.sum(spread != UNSET_CARD))
+	revealed = int(np.sum(model.spread != UNSET_CARD))
 	_status_revealed.set(f"Revealed: {revealed} / {DECK_SIZE}")
-	_status_matches.set(f"Matches: {len(matches)}")
+	_status_matches.set(f"Matches: {len(model.matches)}")
 
 
 ############################################################################################################################
@@ -571,12 +571,12 @@ def _debug_dump(x: int, y: int) -> None:
 	"""
 	if _debug_text is None:
 		return
-	card = int(spread[x, y])
+	card = int(model.spread[x, y])
 	if card == UNSET_CARD:
 		line = f"({x},{y}) hidden"
 	else:
 		edges = list(map(int, card_list[card])) if card_list is not None else "?"
-		line = f"({x},{y}) card={card} edges={edges} rots={int(rots[x, y])} org={int(org_rots[x, y])} mat={int(match_count[x, y])}/{int(match_rotations[x, y])} src={_img_src.get(card, '?')}"
+		line = f"({x},{y}) card={card} edges={edges} rots={int(model.rots[x, y])} org={int(model.org_rots[x, y])} mat={int(model.match_count[x, y])}/{int(model.match_rotations[x, y])} src={_img_src.get(card, '?')}"
 		# Compositor cards carry the *source* image numbers in their corners
 		# (baked before the wedge split), which are a different ID space from
 		# the card-list index above.  Report the plan entry so the dump line
@@ -825,7 +825,7 @@ def show_card_rot(x: int, y: int, r: int) -> None:
 	      has not run yet for this card index — should not occur in normal flow
 	      because :func:`click_card` generates the image before calling here).
 	"""
-	card = spread[x, y]
+	card = model.spread[x, y]
 	if card == UNSET_CARD:
 		return
 	if images[card] is None:
@@ -850,8 +850,8 @@ def reset_cards() -> None:
 	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			rots[x, y] = org_rots[x, y]
-			show_card_rot(x, y, rots[x, y])
+			model.rots[x, y] = model.org_rots[x, y]
+			show_card_rot(x, y, model.rots[x, y])
 	_status_msg.set("Cards reset to deal rotation.")
 	model.version += 1  # push Tk change to all web views via the SSE poll
 	_last_version["v"] = model.version  # Tk painted this; poll should skip it
@@ -870,10 +870,10 @@ def zero_cards() -> None:
 	# See module docstring "RNG and the mystical connection"
 	random.seed()
 	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
-	rots.fill(0)
+	model.rots.fill(0)
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			show_card_rot(x, y, rots[x, y])
+			show_card_rot(x, y, model.rots[x, y])
 	_status_msg.set("All cards zeroed.")
 	model.version += 1  # push Tk change to all web views via the SSE poll
 	_last_version["v"] = model.version  # Tk painted this; poll should skip it
@@ -902,22 +902,22 @@ def set_bttn_clrs() -> None:
 	"""
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			if match_count[x, y] > 0:
-				card = spread[x, y]
+			if model.match_count[x, y] > 0:
+				card = model.spread[x, y]
 				if images[card] is None:
 					continue
-				r = match_rotations[x, y]
+				r = model.match_rotations[x, y]
 				if r == 0:
 					r = 4  # -0 == 0 would be "free"; store as -4 instead
-				rots[x, y] = -r
+				model.rots[x, y] = -r
 
 				inner = card_size - (2 * mat_border)
 				imgobj = images[card].resize((inner, inner))
-				imgobj = imgobj.rotate(abs(int(rots[x, y])) * 90)  # int() guards int8 overflow
+				imgobj = imgobj.rotate(abs(int(model.rots[x, y])) * 90)  # int() guards int8 overflow
 
-				color = MATCH_COLORS.get(int(match_count[x, y]), (200, 200, 200))
+				color = MATCH_COLORS.get(int(model.match_count[x, y]), (200, 200, 200))
 				timg = Image.new("RGB", (card_size, card_size), color)
-				if natural_matches[x, y]:
+				if model.natural_matches[x, y]:
 					# Natural match: a purple inset ring just inside the match
 					# border.  The card face is inset one ``nat_border`` further
 					# so both rings stay visible.
@@ -933,7 +933,7 @@ def set_bttn_clrs() -> None:
 					)
 					face = inner - (2 * nat_border)
 					imgobj = images[card].resize((face, face))
-					imgobj = imgobj.rotate(abs(int(rots[x, y])) * 90)
+					imgobj = imgobj.rotate(abs(int(model.rots[x, y])) * 90)
 					timg.paste(imgobj, (mat_border + nat_border, mat_border + nat_border))
 				else:
 					timg.paste(imgobj, (mat_border, mat_border))
@@ -964,7 +964,7 @@ def match_cards() -> None:
 	# TODO: dead local assignment was here — see docstring note above.
 	set_bttn_clrs()
 	_update_status()
-	_status_msg.set(f"{len(matches)} match(es) found.")
+	_status_msg.set(f"{len(model.matches)} match(es) found.")
 	model.version += 1  # push Tk change to all web views via the SSE poll
 	_last_version["v"] = model.version  # Tk painted this; poll should skip it
 
@@ -1034,34 +1034,34 @@ def click_card(x: int, y: int) -> None:
 	random.seed()
 	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 
-	card = spread[x, y]
-	r = rots[x, y]
+	card = model.spread[x, y]
+	r = model.rots[x, y]
 
 	if r < 0:
 		# Hidden (UNSET_ROT sentinel) or locked (negative match rotation):
 		# reveal / unlock without changing the stored rotation.
-		rots[x, y] = abs(r)
+		model.rots[x, y] = abs(r)
 	else:
 		# Visible and free: advance rotation.
-		rots[x, y] = (r + 1) % 4
+		model.rots[x, y] = (r + 1) % 4
 
 	if card == UNSET_CARD:
 		# ---- First click on this slot: draw and generate -------------------
 
 		# Show loading overlay while image is being generated.
-		if not deck:
+		if not model.deck:
 			_status_msg.set("Deck empty — no cards left to deal")
 			return
 		_show_loading(x, y)
 		root.update_idletasks()  # force repaint before blocking PIL call
 
-		card_idx = random.randrange(len(deck))
+		card_idx = random.randrange(len(model.deck))
 		r1 = random.randrange(4)
-		rots[x, y] = r1
-		org_rots[x, y] = r1
-		spread[x, y] = deck[card_idx]
-		del deck[card_idx]
-		card = spread[x, y]
+		model.rots[x, y] = r1
+		model.org_rots[x, y] = r1
+		model.spread[x, y] = model.deck[card_idx]
+		del model.deck[card_idx]
+		card = model.spread[x, y]
 
 		# ---- Lazy image generation ----------------------------------------
 		if images[card] is None:
@@ -1076,7 +1076,7 @@ def click_card(x: int, y: int) -> None:
 		_status_msg.set(f"Card {card} revealed at ({x}, {y}).")
 
 	_update_status()
-	show_card_rot(x, y, rots[x, y])
+	show_card_rot(x, y, model.rots[x, y])
 	_debug_dump(x, y)
 	model.version += 1  # push Tk change to all web views via the SSE poll
 	_last_version["v"] = model.version  # Tk painted this; poll should skip it
@@ -1113,15 +1113,15 @@ def show_match_details() -> None:
 
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			show_card_rot(x, y, abs(rots[x, y]))
+			show_card_rot(x, y, abs(model.rots[x, y]))
 
 	curry = 10
 	records: list[dict] = []
-	for c in sorted(matches):
+	for c in sorted(model.matches):
 		# ``location`` encodes the cell as ``GRID_COLS * y + (x + 1)``; decode it
 		# and read ``natural_matches`` so the marker matches the purple inset border.
 		_loc = int(c[2]) - 1
-		_nat = natural_matches[_loc % GRID_COLS, _loc // GRID_COLS]
+		_nat = model.natural_matches[_loc % GRID_COLS, _loc // GRID_COLS]
 		_nat_tag = "  ·  NATURAL" if _nat else ""
 		_head = f"{c[0]} - {card_defs[c[0] - 1, 6]} in position {c[1]}    (location {c[2]}){_nat_tag}"
 		_body = f"{card_defs[c[0] - 1, c[1]]}  [{card_defs[c[0] - 1, 5]}]"
@@ -1160,7 +1160,7 @@ def show_match_details() -> None:
 		_pairing_store.set_details(records)
 
 	_update_status()
-	_status_msg.set(f"Details shown for {len(matches)} match(es).")
+	_status_msg.set(f"Details shown for {len(model.matches)} match(es).")
 
 
 def save_session() -> None:
@@ -1182,14 +1182,14 @@ def save_session() -> None:
 	board = []
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			card = int(spread[x, y])
+			card = int(model.spread[x, y])
 			occupied = card != UNSET_CARD
 			board.append(
 				{
 					"x": x,
 					"y": y,
 					"card": card if occupied else None,
-					"rot": int(rots[x, y]) if occupied else None,
+					"rot": int(model.rots[x, y]) if occupied else None,
 				}
 			)
 	payload = {
@@ -1239,23 +1239,23 @@ def load_session() -> None:
 		return
 	card_list = new_list
 	model.card_list = card_list
-	spread.fill(UNSET_CARD)
-	rots.fill(UNSET_ROT)
-	org_rots.fill(UNSET_ROT)
+	model.spread.fill(UNSET_CARD)
+	model.rots.fill(UNSET_ROT)
+	model.org_rots.fill(UNSET_ROT)
 	for entry in board:
 		if entry is None:
 			continue
 		x, y = int(entry["x"]), int(entry["y"])
-		spread[x, y] = int(entry["card"])
-		rots[x, y] = int(entry["rot"])
-		org_rots[x, y] = int(entry["rot"])
+		model.spread[x, y] = int(entry["card"])
+		model.rots[x, y] = int(entry["rot"])
+		model.org_rots[x, y] = int(entry["rot"])
 	if "seed" in data:
 		mystic_seed = int(data["seed"])
 		_seed_var.set(f"seed: {mystic_seed:010d}")
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			if spread[x, y] != UNSET_CARD:
-				show_card_rot(x, y, abs(int(rots[x, y])))
+			if model.spread[x, y] != UNSET_CARD:
+				show_card_rot(x, y, abs(int(model.rots[x, y])))
 	set_bttn_clrs()
 	_status_msg.set(f"Session opened \u2190 {pathlib.Path(path).name}")
 	model.version += 1  # push Tk change to all web views via the SSE poll
@@ -1287,14 +1287,14 @@ def _poll_remote_changes() -> None:
 		_last_version["v"] = model.version
 		for x in range(GRID_COLS):
 			for y in range(GRID_ROWS):
-				card = spread[x, y]
+				card = model.spread[x, y]
 				if card == UNSET_CARD:
 					continue
 				if images[card] is None:
 					with _images_lock:
 						images[card] = compositor.generate_face(card)
 						_img_src[card] = "compositor"
-				show_card_rot(x, y, abs(int(rots[x, y])))
+				show_card_rot(x, y, abs(int(model.rots[x, y])))
 		_update_status()
 	root.after(2000, _poll_remote_changes)
 
@@ -1336,8 +1336,6 @@ def main() -> None:
 		cols, \
 		compositor, \
 		container, \
-		current_values, \
-		deck, \
 		f, \
 		face, \
 		faces, \
@@ -1350,24 +1348,17 @@ def main() -> None:
 		ids, \
 		images, \
 		mat_border, \
-		match_count, \
-		match_rotations, \
-		matches, \
 		model, \
-		natural_matches, \
 		on_disk, \
-		org_rots, \
 		out, \
 		pimages, \
 		plan, \
 		pool, \
 		r, \
 		root, \
-		rots, \
 		rows, \
 		sec, \
 		sheet, \
-		spread, \
 		status_frm, \
 		t0, \
 		w, \
@@ -1786,63 +1777,24 @@ def main() -> None:
 	# creating the mystical link between player timing and the reading.
 	# See module docstring section "RNG and the mystical connection".
 
-	#: Ordered list of card indices not yet drawn from the deck.
-	deck = list(range(DECK_SIZE))
 
-	#: ``(GRID_SIZE, GRID_SIZE)`` — card index at each grid position, or UNSET_CARD.
-	spread = np.full((GRID_COLS, GRID_ROWS), UNSET_CARD, dtype=np.byte)
 
 	#: Flat list of card-grid :class:`tk.Button` widgets in row-major order
 	#: (index = ``y * GRID_SIZE + x``).
 	bttn_spread = []
 
-	#: ``(GRID_SIZE, GRID_SIZE)`` — display rotation per card.
-	#:
-	#: INTENTIONAL OVERLOAD - SIGN ENCODING: A single numpy.byte stores three states:
-	#:   * ``rots < 0``       : card is HIDDEN (UNSET_ROT=-63) or LOCKED (match-highlighted)
-	#:   * ``rots == 0``      : card is visible, upright (0°)
-	#:   * ``rots == 1,2,3``  : card is visible, rotated 90°, 180°, 270° respectively
-	#:   * Special case: locked rotation 0 is stored as -4 (negating 0 would be 0,
-	#:     which is positive and indistinguishable from "free")
-	#:
-	#: This packs 3 bits of state (hidden/visible, rotation, locked/unlocked) into
-	#: one byte without parallel boolean arrays.
-	rots = np.full((GRID_COLS, GRID_ROWS), UNSET_ROT, dtype=np.byte)
 
-	#: ``(GRID_SIZE, GRID_SIZE)`` — rotation at deal time; used by :func:`reset_cards`.
-	org_rots = np.zeros((GRID_COLS, GRID_ROWS), dtype=np.byte)
 
-	#: ``(GRID_SIZE, GRID_SIZE)`` — match-oriented rotation from :func:`find_matches`.
-	match_rotations = np.zeros((GRID_COLS, GRID_ROWS), dtype=np.byte)
 
-	#: ``(GRID_SIZE, GRID_SIZE)`` — natural edge values; reserved for future use.
-	natural_matches = np.full((GRID_COLS, GRID_ROWS), UNSET_ROT, dtype=np.byte)
 
-	#: ``(GRID_SIZE, GRID_SIZE)`` — current match-contributing edge value per card.
-	current_values = np.full((GRID_COLS, GRID_ROWS), UNSET_ROT, dtype=np.byte)
 
-	#: ``(GRID_SIZE, GRID_SIZE)`` — match participation count per card.
-	match_count = np.zeros((GRID_COLS, GRID_ROWS), dtype=np.byte)
 
-	#: Discovered match list.  Each entry: ``[abs_edge_value, position_code, grid_loc]``.
-	#: Cleared at the top of every :func:`find_matches` call.
-	matches = []
 
-	#: Single shared engine (Phase 0 rewire).  The model adopts the arrays
-	#: above as its own state so there is exactly one set of board buffers;
-	#: the GUI keeps reading/writing the same numpy arrays in place and the
-	#: pure rule functions delegate to it.  ``find_matches`` is delegated now;
-	#: the Tk-interleaved mutators follow in later slices.
+	#: Single shared engine (``pasyans.model.BoardModel``).  It owns all board
+	#: buffers outright (spread, rots, org_rots, current_values, match_rotations,
+	#: natural_matches, match_count, matches, deck) -- there is no separate set of
+	#: module globals to alias.  The view functions read/write ``model.X``.
 	model = BoardModel(card_list, GRID_ROWS, GRID_COLS, void_cells)
-	model.spread = spread
-	model.rots = rots
-	model.org_rots = org_rots
-	model.match_rotations = match_rotations
-	model.natural_matches = natural_matches
-	model.current_values = current_values
-	model.match_count = match_count
-	model.matches = matches
-	model.deck = deck
 
 	#: PIL Image objects for each card face.  Initialised to ``None``; generated
 	#: lazily on first reveal in :func:`click_card`.  Index = card number.

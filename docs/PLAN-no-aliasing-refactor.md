@@ -153,3 +153,67 @@ _(append a dated line per committed slice: what changed, gate result, whether a
 manual smoke-test is owed.)_
 
 - (plan authored; no code changed yet)
+
+- **Phase 0 — done (headless-verified).** Added
+  `utils/tests/test_model_scripted.py` (5 tests): a deterministic 2×2 board with
+  a *natural* horizontal match walked through the full lifecycle
+  (`find_matches → match_cards → reset → zero`), plus a click version-bump test.
+  Pins the **actual** version-bump contract. Gate: `py_compile` OK, `pyflakes`
+  clean, `ruff check` clean, `ruff format --check` clean, suite **102 passed /
+  1 skipped** (was 97+1). **Manual GUI smoke-test owed** (see checklist below) —
+  no view code changed in Phase 0, so it is a baseline sanity check only.
+
+  **Discrepancy found vs. plan prose:** the plan says `find_matches` bumps
+  `version` "only if `any_match`". The actual code does **not** bump `version`
+  in `find_matches` at all — bumps live only in `click` / `reset` / `zero` /
+  `match_cards` (each +1). The new test pins the real behaviour; the prose above
+  should be corrected when convenient.
+
+### Manual GUI smoke-test checklist (repeatable; run after each view-touching slice)
+
+Run `python3 pasyans4.py` and confirm, in order:
+1. Window opens; empty grid draws with the deal in progress (cards land).
+2. Click an empty cell → a card is drawn and placed (rotation = deal rotation).
+3. Click a placed card → it advances one rotation step; match highlights update.
+4. `Match` → matching neighbours lock (rotations go negative / stay locked).
+5. `Reset` → all placed cards return to their deal-time rotation.
+6. `Zero` → all revealed cards snap to rotation 0.
+7. Save a session, restart, load it → board reproduces exactly.
+8. No traceback in the terminal during any of the above.
+
+- **Phase 1 — done (headless-verified).** `BoardModel` is now the single owner of
+  all board buffers. Converted every view function to read/write `model.X`
+  (`_update_status`, `_debug_dump`, `show_card_rot`, `show_match_details`,
+  `reset_cards`, `zero_cards`, `set_bttn_clrs`, `match_cards`, `save_session`,
+  `load_session`, `click_card`, `_poll_remote_changes`), then deleted the alias
+  block, the 9 duplicate `np.zeros/np.full` allocations in `main()`, and the 9
+  buffer names from the `global` block. Verified with a `tokenize`-based audit:
+  **0** real code references to the bare buffer globals remain. Gate each slice:
+  `py_compile` OK, `pyflakes` clean, `ruff check` clean, suite **102 passed /
+  1 skipped** throughout. **Manual GUI smoke-test owed** (checklist above) —
+  presumed passing per operator instruction.
+
+  **Equivalence note (flagged, not silently ignored):** `main()` had filled
+  `natural_matches` with `UNSET_ROT` (-63) while `BoardModel.__init__` uses `0`.
+  This is provably unobservable — `find_matches()` does `fill(0)` before any
+  reader runs, and every reader gates on `match_count > 0` (only `find_matches`
+  sets that). The lone surviving fill is now `model`'s `0`.
+
+- **Phase 2 — analysis done; design fork surfaced before editing.** Read
+  `model.click()` (returns the drawn card id on a draw, `None` on
+  reveal/advance/deck-empty) and the GUI `click_card` (does the rotation/draw
+  rules **inline**, not via `model.click()`). Two facts that change the plan:
+  1. `model.click()` has a **second production consumer the plan didn't list**:
+     `pasyans/webserver.py:578` does `drawn = model.click(x, y)` and serialises
+     it straight into the remote JSON field `"drawn"`. Changing the return type
+     is a breaking change to that remote contract and must be done in lockstep
+     with the webserver (covered by `test_webserver.py`).
+  2. The GUI `click_card` does **not** call `model.click()` today, so the
+     model+webserver+tests contract change is fully CI-verifiable and can land
+     as its own sub-slice, leaving the GUI `click_card` delegation as a separate
+     smoke-test-only sub-slice.
+
+  **Decision needed before the contract change:** shape of the richer result —
+  `(drawn_card_id, kind)` tuple vs a small `dataclass`/namedtuple, and the
+  `kind` vocabulary (e.g. `drawn` / `deck_empty` / `rotated` / `occupied`) the
+  GUI uses to pick the status-bar message. Awaiting operator's pick.
