@@ -145,6 +145,7 @@ class CardDataGenerator:
 			# best is always set: either an acceptable candidate or the
 			# least-overlapping one seen (and with cards empty the first
 			# candidate has overlap 0).
+			assert best is not None  # invariant above; keeps mypy honest
 			used.append(best)
 			edges = [random.choice((1, -1)) * m for m in best]
 			random.shuffle(edges)
@@ -185,7 +186,7 @@ class WedgeCompositor:
 		self.bg_colour = bg_colour
 		self.pool = {}
 		self.plan = None
-		self._back = None
+		self._back: Image.Image | None = None
 
 		#: absolute paths of the accepted source images (populated from the pool)
 		self.source_images: list[pathlib.Path] = []
@@ -239,7 +240,7 @@ class WedgeCompositor:
 		ids = self.plan[card_index % len(self.plan)]
 		face = self._cs.compose_card(ids, self.pool).convert("RGB")
 		if face.size != (self.card_size, self.card_size):
-			face = face.resize((self.card_size, self.card_size), Image.LANCZOS)
+			face = face.resize((self.card_size, self.card_size), Image.Resampling.LANCZOS)
 		return face
 
 	def generate_back(self) -> Image.Image:

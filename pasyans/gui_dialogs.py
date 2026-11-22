@@ -166,7 +166,7 @@ def open_pairing_dialog(root, store, web_server) -> None:
 			return
 		if store.queue_reply(token, text):
 			reply_var.set("")
-			reply_to.config(text="Reply sent to " + _name)
+			reply_to.config(text="Reply sent to " + (_name or "friend"))
 
 	ttk.Button(entry_row, text="Reply", command=_send_reply).pack(side="right")
 

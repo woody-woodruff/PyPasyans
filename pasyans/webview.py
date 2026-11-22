@@ -20,10 +20,11 @@ from __future__ import annotations
 import io
 import threading
 from collections.abc import Callable, Sequence
+from typing import Any
 
 
 def make_card_png_provider(
-	images: Sequence[object],
+	images: Sequence[Any],
 	images_lock: threading.Lock,
 ) -> Callable[[int, int], bytes | None]:
 	"""Build the native-resolution PNG face provider for ``start_server``.
@@ -66,9 +67,9 @@ def make_card_png_provider(
 			img = images[card] if 0 <= card < len(images) else None
 			if img is None:
 				return None
-			face = img if rot == 0 else img.rotate(rot * 90)  # type: ignore[attr-defined]
+			face = img if rot == 0 else img.rotate(rot * 90)
 			buf = io.BytesIO()
-			face.save(buf, format="PNG")  # type: ignore[attr-defined]
+			face.save(buf, format="PNG")
 		data = buf.getvalue()
 		cache[key] = data
 		return data

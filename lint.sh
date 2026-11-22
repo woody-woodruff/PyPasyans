@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# lint.sh -- run pyflakes over every source file in the project.
+# lint.sh -- the project's full static-check gate: pyflakes + ruff (lint + format)
+# + mypy (type check) + an inline-JS syntax check (node --check).
 #
 # Exits non-zero on any finding, so it drops straight into CI or a pre-commit
 # hook.  Install the checker with:
@@ -22,6 +23,11 @@ echo "ruff: clean"
 python3 -m ruff format --check \
     pasyans/ utils/ pasyans4.py pasyans-wizard.py
 echo "ruff format: clean"
+
+# Type-check gate (Phase 6): mypy over the shipped package + wizard (scoped in
+# pyproject [tool.mypy]).  pasyans4.py / utils/ are excluded for now.
+python3 -m mypy
+echo "mypy: clean"
 
 # Inline-JS syntax gate (view-parity §8): node --check the <script> in the web
 # views so broken JS can't ship.  Skips gracefully if node isn't installed.

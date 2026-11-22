@@ -11,8 +11,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   web views (`pasyans/web/*.html`) and runs `node --check`, wired into `lint.sh` so
   CI fails on broken view JavaScript before it ships (view-parity §8). Skips
   gracefully when `node` isn't installed.
+- **Type-check gate** (`mypy`, Phase 6): added `mypy` to the dev extras and a
+  `[tool.mypy]` config scoped to the shipped package + wizard (both clean), wired
+  into `lint.sh`/CI. `pasyans4.py` (dynamic Tk view controller) and `utils/` dev
+  tools are excluded for now (see plan Phase 6).
 
-### Changed
+### Fixed
+- Latent typing bugs surfaced by the new gate: `webserver.PairingStore._details`
+  was mis-annotated `str` but holds a list of records (now `list[dict[str, str]]`);
+  `deck` used the deprecated `Image.LANCZOS` alias (now `Image.Resampling.LANCZOS`);
+  `webview` provider over-narrowed its `images` type; `gui_dialogs` could concatenate
+  a `None` name into a status string. All behaviour-preserving (122 tests still pass).
+
 ### Changed
 - **Web-view PNG provider extracted** (`pasyans/webview.py`): the web bridge's
   native-resolution face provider (`card_png`) moved out of `pasyans4.py` into a

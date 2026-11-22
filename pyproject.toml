@@ -30,6 +30,7 @@ pypasyans = "pasyans4:main"
 
 [project.optional-dependencies]
 dev = [
+    "mypy>=1.13",
     "pyflakes>=3.2",
     "pytest>=8.0",
     "ruff>=0.17",
@@ -40,10 +41,22 @@ target-version = "py312"
 # 176 cols -- roomy, DecWriter-style. With indent-style = tab, ruff measures
 # tabs at tab-size (default 8) when deciding where to wrap.
 line-length = 176
-
 [tool.ruff.format]
-# Standard ruff/Black defaults everywhere except the one thing we want: tabs.
 indent-style = "tab"
+line-ending = "lf"
+quote-style = "double"
+
+# Type-checking gate (Phase 6).  Scoped to the shipped package + wizard, which
+# are clean; pasyans4.py (the dynamic Tk view controller) and the utils/ dev
+# tools are intentionally excluded for now -- see docs/PLAN-no-aliasing-refactor.md
+# Phase 6.  Run via `python3 -m mypy` (reads these settings) or `make check`.
+[tool.mypy]
+files = ["pasyans", "pasyans-wizard.py"]
+python_version = "3.12"
+ignore_missing_imports = true
+# check_untyped_defs is left off (default): enabling it surfaces Tkinter-stub
+# noise in the wizard. Tightening it (and the 3 real `Client | None` assignments
+# it reveals in webserver) is noted as future work in the plan's Phase 6.
 
 [tool.ruff.lint]
 # E4/E7/E9 = pycodestyle essentials (E501 line length deliberately off:

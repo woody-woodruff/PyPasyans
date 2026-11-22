@@ -144,8 +144,13 @@ pointer, not a duplicate).
 - **Doc landscape cleanup**: ✅ **DONE** — `WEB_BRIDGE_PLAN.md` and
   `ENTERPRISE_PROJECT.md` marked historical/architectural (banners pointing here);
   their still-open product items folded into this Phase 6 list below.
-- **Type-checking gate** (folded from `ENTERPRISE_PROJECT.md` Future phases): add a
-  `mypy`/`pyright` gate over `pasyans/` (proposed; not started).
+- **Type-checking gate** (folded from `ENTERPRISE_PROJECT.md` Future phases): ✅
+  **DONE (scoped)** — `mypy` added to dev extras + `[tool.mypy]` config, wired into
+  `lint.sh`/CI, scoped to `pasyans/` + `pasyans-wizard.py` (both clean; 10 latent
+  typing bugs fixed in the process). Future tightening: enable `check_untyped_defs`
+  (surfaces 3 real `Client | None` assignments in `webserver` + Tkinter-stub noise in
+  the wizard), extend to `utils/` (~22 PIL-stub/annotation errors in the dev tools),
+  and `pasyans4.py` (434 errors — the dynamic view controller, likely never gated).
 - **Structured logging / observability** (folded from `ENTERPRISE_PROJECT.md`):
   replace `print`-style diagnostics with a structured logger (proposed; not started).
 - **Config-file layer** (folded from `ENTERPRISE_PROJECT.md`): configuration beyond
@@ -388,3 +393,20 @@ Run `python3 pasyans4.py` and confirm, in order:
   Remaining loose ends: (b) doc-landscape cleanup (fold `WEB_BRIDGE_PLAN.md` /
   `ENTERPRISE_PROJECT.md` open lines into `TODO-view-parity.md`); (c) none —
   CONTRIBUTING reviewed, no change needed.
+
+## Progress log — Phase 6 (product backlog)
+
+- **Phase 6.1 — type-check gate: DONE (scoped).** Added `mypy` (dev extra +
+  `[tool.mypy]`, `python_version=3.12`, `ignore_missing_imports`) wired into
+  `lint.sh`/CI. Scoped to `pasyans/` + `pasyans-wizard.py` (the shipped, clean
+  boundary) — `pasyans4.py` (434 errors, dynamic Tk) and `utils/` (~22, dev tools)
+  excluded, mirroring the Phase 4 "gate the clean boundary, not the view controller"
+  decision. Fixed 10 latent typing bugs to reach green: `webserver._details` was
+  mis-annotated `str` but holds a record list; `deck` used deprecated
+  `Image.LANCZOS` (→ `Image.Resampling.LANCZOS`); `deck` `best`/`_back` needed an
+  assert/annotation; `webview` over-narrowed `images`; `gui_dialogs` could concat a
+  `None` name; `webserver` `tok` var reused across `str`/`str|None` + a monkeypatch
+  attr needed a targeted ignore. All behaviour-preserving (122 tests pass).
+  `check_untyped_defs` left off (Tkinter-stub noise in the wizard); enabling it + the
+  3 `Client | None` issues it reveals, `utils/`, and `pasyans4.py` are future work.
+  Remaining Phase 6: structured logging, config-file layer.

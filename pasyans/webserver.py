@@ -121,7 +121,7 @@ class PairingStore:
 		self._replies: dict[str, list[str]] = {}
 		#: Broadcast match-details text (Tk "Show Details"), plus a sequence so
 		#: each SSE stream emits only on change.  Same shape as ``model.version``.
-		self._details: str = ""
+		self._details: list[dict[str, str]] = []
 		self._details_seq: int = 0
 
 	def pair(self, name: str, ip: str) -> Client:
@@ -291,7 +291,7 @@ class PairingStore:
 		with self._lock:
 			return self._replies.pop(token, [])
 
-	def set_details(self, records: list) -> None:
+	def set_details(self, records: list[dict[str, str]]) -> None:
 		"""Publish the broadcast match-details records (Tk "Show Details").
 
 		Broadcast, not per-token: the match table is the same for every paired
@@ -415,9 +415,9 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 				tok = auth[7:].strip()
 				if tok:
 					return tok
-			tok = self.headers.get("x-auth-token")
-			if tok:
-				return tok
+			hdr_tok = self.headers.get("x-auth-token")
+			if hdr_tok:
+				return hdr_tok
 			# Lazy import keeps the module import-time surface small.
 			from urllib.parse import parse_qs, urlparse
 
@@ -878,5 +878,5 @@ def start_server(
 	)
 	thread = threading.Thread(target=httpd.serve_forever, daemon=True)
 	thread.start()
-	httpd._pasyans_thread = thread  # keep a handle so it is not GC'd
+	httpd._pasyans_thread = thread  # type: ignore[attr-defined]  # keep a handle so it is not GC'd
 	return httpd
