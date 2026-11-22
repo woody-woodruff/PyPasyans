@@ -1,7 +1,8 @@
 # Plan — No-Aliasing Refactor & Remaining Work
 
-Status: **proposed**. Supersedes the forward-looking parts of
-`docs/REFACTOR_PASYANS4.md` (which stays as the dead-code / history record).
+Status: **Phases 0–5 + loose ends complete** (see Progress log). Only Phase 6
+(product backlog, *beyond* the refactor) remains. Supersedes the forward-looking
+parts of `docs/REFACTOR_PASYANS4.md` (which stays as the dead-code / history record).
 
 Goal: make `BoardModel` the single, authoritative owner of board state with
 **no aliasing and no name-translation layer**, then carry the remaining
