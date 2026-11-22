@@ -273,3 +273,21 @@ Run `python3 pasyans4.py` and confirm, in order:
   **102 passed / 1 skipped**. The `ruff format` gate is red on
   `pasyans/model.py` (Phase 2a leftover) and `pasyans4.py` (older) — verified
   red at HEAD too, so it is pre-existing and left for a separate touch-up.
+
+- **Phase 3 — done (headless-gated; awaiting manual wizard smoke test).**
+  Gave the wizard file-pickers for `--void-file` / `--slot-img-file`. Plan
+  correction: the claim "build_argv already emits the flags when the cfg keys
+  are present" was optimistic — it did not; the emission blocks were added
+  too (pass-through, mirroring the `--void` idiom, with a guard so the
+  `Other…` sentinel can never reach the engine command line). UI mirrors the
+  `_dir_choice` factory with `askopenfilename` (JSON filetypes), two vars in
+  `WizardApp.__init__`, two rows in the Directories frame, and
+  `void_file` / `slot_img_file` keys in `_collect()`. New headless test
+  `utils/tests/test_wizard.py` (importlib-loads the dash-named script;
+  `build_argv` is pure so no Tk is created) pins: flags absent when unset,
+  present when set, sentinel never emitted. Gate: suite **105 passed /
+  1 skipped**, pyflakes + ruff clean on the new code (the pre-existing
+  `ruff format` debt on model.py / pasyans4.py stays deferred by request).
+  Pre-existing quirk left untouched: `_dir_row` builds its combobox without a
+  `values=` argument, so the directory dropdowns may be inert — flagged for a
+  later phase, not widened here.

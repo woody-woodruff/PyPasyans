@@ -167,6 +167,15 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 	if void:
 		argv += ["--void", str(void)]
 
+	# --- void / slot-image JSON files (pass-through; the engine validates) --
+	void_file = cfg.get("void_file")
+	if void_file and void_file != _OTHER:
+		argv += ["--void-file", str(void_file)]
+
+	slot_img_file = cfg.get("slot_img_file")
+	if slot_img_file and slot_img_file != _OTHER:
+		argv += ["--slot-img-file", str(slot_img_file)]
+
 	if cfg.get("debug"):
 		argv += ["--debug"]
 
@@ -329,6 +338,8 @@ class WizardApp(tk.Tk):
 		self.var_port = tk.StringVar(value="")
 		self.var_sources = self._dir_choice(find_source_dirs(cwd), "sources")
 		self.var_dump = self._dir_choice(find_output_dirs(cwd), "dump")
+		self.var_void_file = self._file_choice("void slot list")
+		self.var_slot_img = self._file_choice("slot image file")
 
 		self._build()
 		self._refresh_preview()
@@ -359,6 +370,22 @@ class WizardApp(tk.Tk):
 		return var
 
 	# -- layout ------------------------------------------------------------
+	def _file_choice(self, kind):
+		"""Create a file-picker choice: no presets, Other... opens askopenfilename."""
+		var = _Choice(
+			self,
+			[_OTHER],
+			prompt=lambda: filedialog.askopenfilename(
+				title=f"Choose the {kind} file",
+				parent=self,
+				initialdir=str(self.cwd),
+				filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+			),
+			validate=lambda raw: raw,
+		)
+		var.set("")
+		return var
+
 	def _build(self):
 		pad = {"padx": 8, "pady": 4}
 		row = 0
@@ -381,6 +408,8 @@ class WizardApp(tk.Tk):
 		frm.grid(row=row, column=0, sticky="we", **pad)
 		self._dir_row(frm, 0, "Sources (--sources)", self.var_sources)
 		self._dir_row(frm, 1, "Dump target (--dump-cards)", self.var_dump)
+		self._dir_row(frm, 2, "Void file (--void-file)", self.var_void_file)
+		self._dir_row(frm, 3, "Slot images (--slot-img-file)", self.var_slot_img)
 		row += 1
 
 		# Deck options
@@ -476,6 +505,8 @@ class WizardApp(tk.Tk):
 			"match_once": self.var_matchonce.get(),
 			"sources": self.var_sources.value(),
 			"dump_cards": self.var_dump.value(),
+			"void_file": self.var_void_file.value(),
+			"slot_img_file": self.var_slot_img.value(),
 			"idle_safe": bool(self.var_idle_safe.get()),
 			"port": self.var_port.get().strip(),
 		}
