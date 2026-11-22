@@ -373,3 +373,13 @@ Run `python3 pasyans4.py` and confirm, in order:
   `WEB_BRIDGE_PLAN.md` / `ENTERPRISE_PROJECT.md` into `TODO-view-parity.md` so there
   is exactly one forward-looking list (not done); (c) CONTRIBUTING refresh if the
   module split changed the dev workflow (reviewed — unchanged, no edit needed).
+
+- **Loose end (a) — JS syntax gate: DONE.** Added `utils/check_js.py` (executable,
+  matching the `utils/*.py` shebang+exec convention): extracts each inline
+  `<script>` (no `src=`) from `pasyans/web/*.html` and runs `node --check`; wired
+  into `lint.sh` so CI (which ships node) enforces it, and it self-skips with a
+  warning when node is absent so local runs aren't blocked. Verified: passes the real
+  `board.html`, fails a deliberately-broken script with a clear SyntaxError.
+  Remaining loose ends: (b) doc-landscape cleanup (fold `WEB_BRIDGE_PLAN.md` /
+  `ENTERPRISE_PROJECT.md` open lines into `TODO-view-parity.md`); (c) none —
+  CONTRIBUTING reviewed, no change needed.

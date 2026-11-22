@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **JS syntax gate** (`utils/check_js.py`): extracts each inline `<script>` from the
+  web views (`pasyans/web/*.html`) and runs `node --check`, wired into `lint.sh` so
+  CI fails on broken view JavaScript before it ships (view-parity §8). Skips
+  gracefully when `node` isn't installed.
+
+### Changed
 ### Changed
 - **Web-view PNG provider extracted** (`pasyans/webview.py`): the web bridge's
   native-resolution face provider (`card_png`) moved out of `pasyans4.py` into a

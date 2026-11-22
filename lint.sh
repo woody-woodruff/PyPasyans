@@ -22,3 +22,7 @@ echo "ruff: clean"
 python3 -m ruff format --check \
     pasyans/ utils/ pasyans4.py pasyans-wizard.py
 echo "ruff format: clean"
+
+# Inline-JS syntax gate (view-parity §8): node --check the <script> in the web
+# views so broken JS can't ship.  Skips gracefully if node isn't installed.
+python3 utils/check_js.py
