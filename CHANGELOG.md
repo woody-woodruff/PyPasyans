@@ -24,6 +24,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Tkinter), importing only the package — never `pasyans4`. Verified behaviour-
   preserving against the original code on engine / art-sheet / variant / missing
   fixtures, plus new `test_gui_data.py` regression tests.
+- **Pairing dialog extracted** (`pasyans/gui_dialogs.py`): the operator web-friends
+  approval window (`open_pairing_dialog`) and its `_copy_share_link` helper moved out
+  of `pasyans4.py` into a new `pasyans.gui_dialogs` module as `open_pairing_dialog(
+  root, store, web_server)` and `copy_share_link(win, web_server)`. They take the root
+  window, pairing store, and live web server as parameters instead of reading the
+  `root` / `_pairing_store` / `_web_server` globals; the "Friends" button now calls
+  them via a lambda. Imports Tkinter + the package colour constants, never `pasyans4`.
+  Verified with a real-Tk smoke test (dialog builds a `Toplevel`, copy-link resolves,
+  `store=None` returns cleanly). `show_match_details` was left in `pasyans4.py`: it is
+  a view-controller entangled with `frm` / `find_matches` / `show_card_rot` /
+  `_update_status`, not a dialog — extracting it would be a separate, riskier effort.
 
 ## [0.6.0] - 2026-02-18
 

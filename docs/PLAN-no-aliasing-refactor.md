@@ -332,3 +332,26 @@ Run `python3 pasyans4.py` and confirm, in order:
   then locked in with `utils/tests/test_gui_data.py` (9 tests). `make check` green
   (lint.sh exit 0; 122 passed, 1 skipped). Next slice: `gui_dialogs`
   (`open_pairing_dialog`, `show_match_details`) — higher-risk Tk, needs care.
+
+- **Phase 4 — slice 3: `gui_dialogs` (partial — the real dialog).** Extracted the
+  operator web-friends approval window from `pasyans4.py` into `pasyans/gui_dialogs.py`:
+  `open_pairing_dialog(root, store, web_server)` and its `copy_share_link(win,
+  web_server)` helper (was `_copy_share_link`). They take root / pairing store / live
+  web server as parameters instead of reading the `root` / `_pairing_store` /
+  `_web_server` globals; the "Friends" button now calls via a lambda. Built by
+  extracting the function bodies verbatim (sed) + minimal parameterization edits, to
+  avoid the slice-2 transcription mistake. Dropped the now-unused `socket` import from
+  `pasyans4.py`.
+  Scope decision: `show_match_details` was NOT extracted. Despite the plan grouping it
+  under "dialogs", it is a view-controller — it mutates the board display and reads
+  ~10 globals/helpers (`frm`, `model`, `card_defs`, `_status_msg`, `_seed_var`,
+  `_pairing_store`, plus calls `find_matches` / `show_card_rot` / `_update_status` /
+  `zap_labels`). Extracting it would be a large dependency-injection rewrite with zero
+  suite coverage — out of proportion to a "dialog move". Recommend it stay in
+  `pasyans4.py` (or become its own future "view controller" task).
+  Verification: real-Tk smoke test (dialog builds a `Toplevel`, `copy_share_link`
+  resolves `http://<host>.local:<port>`, `store=None` returns cleanly); `make check`
+  green (lint.sh exit 0; 122 passed, 1 skipped). Manual GUI smoke owed by operator.
+  Pre-existing bug noticed (NOT fixed, out of scope): the Save/Open session buttons are
+  created twice in `main()` (duplicate `ttk.Button(...).grid(...)` lines) — harmless
+  (second pair overwrites the same grid cells) but wasteful; flagged for a later pass.
