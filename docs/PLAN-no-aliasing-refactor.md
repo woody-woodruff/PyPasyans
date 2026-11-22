@@ -291,3 +291,25 @@ Run `python3 pasyans4.py` and confirm, in order:
   Pre-existing quirk left untouched: `_dir_row` builds its combobox without a
   `values=` argument, so the directory dropdowns may be inert — flagged for a
   later phase, not widened here.
+
+
+- **Phase 4 — in progress (first slice: web-view helper).** Started the module
+  extraction. First cohesive helper group pulled out of `pasyans4.py` is the web
+  bridge's native-resolution PNG face provider: `card_png` + its per-(card, rot)
+  cache moved into a new `pasyans/webview.py` as `make_card_png_provider(images,
+  images_lock)`. The app injects the lazily-built `images` list and the
+  `_images_lock` that guards it (the lock stays in `pasyans4.py` because it also
+  guards the Tk writer in `show_card_rot`); the module owns the cache and imports
+  only stdlib — never `pasyans4` — so the dependency direction stays one-way.
+  This is a helper-group extraction in the spirit of Phase 4 (pass state as
+  parameters, no new coupling), though the plan's named examples were `gui_*`;
+  the PNG provider is web-view code, so `webview.py` is the honest name.
+  Verification: `make check` green (lint.sh exit 0; 113 passed, +8 new
+  `test_webview.py` headless tests, 1 skipped); plus an end-to-end HTTP smoke
+  check (provider → real `start_server` → `GET /card/0.png?rot=1` returns a valid
+  PNG, unrevealed card 404s). Manual `--web` GUI smoke still owed by the operator.
+  Housekeeping: a pre-existing `ruff 0.17` blank-line drift on `model.py` /
+  `pasyans4.py` had `lint.sh` exiting 1 (CI red); reformatted (tabs preserved via
+  `indent-style = "tab"`) to restore the green gate. Next slice: `gui_data`
+  (the CSV / card-list loaders `_load_or_generate_card_list`, `_find_defs_csv`,
+  `_load_card_defs`), passing the `args`-derived values as parameters.

@@ -6,7 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_None yet._
+### Changed
+- **Web-view PNG provider extracted** (`pasyans/webview.py`): the web bridge's
+  native-resolution face provider (`card_png`) moved out of `pasyans4.py` into a
+  new `pasyans.webview` module as `make_card_png_provider(images, lock)`. The app
+  injects its lazily-built face list and the lock that guards it; the module owns
+  the per-(card, rot) PNG cache and imports only the standard library — never
+  `pasyans4` — keeping the dependency direction one-way (app → package). No
+  behaviour change; covered by new headless tests plus an end-to-end HTTP check.
 
 ## [0.6.0] - 2026-02-18
 

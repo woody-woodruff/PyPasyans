@@ -111,7 +111,7 @@ Usage
 # ---------------------------------------------------------------------------
 # Standard library
 # ---------------------------------------------------------------------------
-import io
+
 import json
 import pathlib
 import random
@@ -160,6 +160,7 @@ from pasyans.deck import (
 )
 from pasyans.model import BoardModel
 from pasyans.webserver import PairingStore, start_server
+from pasyans.webview import make_card_png_provider
 
 # ---------------------------------------------------------------------------
 # Module metadata  (consumed by setuptools, Sphinx autodoc, and CI pipelines)
@@ -519,40 +520,14 @@ _web_server = None
 #: neither the poll nor the mutators need a ``global`` declaration.
 _last_version = {"v": 0}
 
-#: Cross-thread image cache.  ``images`` (the native-resolution PIL faces) is
+#: Cross-thread image lock.  ``images`` (the native-resolution PIL faces) is
 #: built lazily on the Tk main thread as cards are revealed, but the web bridge
 #: serves faces from ``ThreadingHTTPServer`` worker threads.  ``_images_lock``
 #: guards reads/writes of the shared list so a worker never serialises a half-
-#: built face; ``_card_png_cache`` memoises the PNG encoding per (card, rot) so
-#: repeat requests skip PIL entirely (D11: native resolution, cached by card+rot).
+#: built face.  The web bridge's PNG face provider (which memoises the encoding
+#: per card+rot) lives in :mod:`pasyans.webview` and is built in ``main()`` via
+#: ``make_card_png_provider(images, _images_lock)``.
 _images_lock = threading.Lock()
-_card_png_cache: dict[tuple[int, int], bytes] = {}
-
-
-def card_png(card: int, rot: int) -> bytes | None:
-	"""Native-resolution PNG of ``card`` rotated ``rot`` CCW quarter-turns.
-
-	Provider handed to the web bridge (``start_server``).  Reads the lazily-built
-	``images`` cache under ``_images_lock`` (written on the Tk main thread), applies
-	the same ``(rot * 90)`` counter-clockwise turn the Tk display uses, and encodes
-	PNG.  Returns ``None`` when the face isn't built yet (card not revealed) so the
-	route answers 404 and the browser retries on the next SSE tick.
-	"""
-	rot %= 4
-	key = (card, rot)
-	cached = _card_png_cache.get(key)
-	if cached is not None:
-		return cached
-	with _images_lock:
-		img = images[card] if 0 <= card < len(images) else None
-		if img is None:
-			return None
-		face = img if rot == 0 else img.rotate(rot * 90)
-		buf = io.BytesIO()
-		face.save(buf, format="PNG")
-	data = buf.getvalue()
-	_card_png_cache[key] = data
-	return data
 
 
 #: Card index -> image source (``'prebuilt'`` | ``'compositor'``), recorded
@@ -1916,12 +1891,15 @@ def main() -> None:
 	# ---------------------------------------------------------------------------
 	if args.port is not None:
 		_pairing_store = PairingStore()
+		# Web-bridge PNG face provider (lives in pasyans.webview; reads the
+		# lazily-built ``images`` under ``_images_lock``, caches per card+rot).
+		card_png_provider = make_card_png_provider(images, _images_lock)
 		_web_server = start_server(
 			_pairing_store,
 			args.port,
 			model=model,
 			card_defs=card_defs,
-			card_png=card_png,
+			card_png=card_png_provider,
 			slot_images=slot_images,
 			card_size=card_size,
 		)
