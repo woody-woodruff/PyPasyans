@@ -238,3 +238,18 @@ Run `python3 pasyans4.py` and confirm, in order:
   explicit call: adopt model's version semantics, or have the GUI suppress the
   bump on `kind == "deck_empty"`. Flagging rather than silently changing remote
   behaviour.
+
+- **Phase 2b — decisive finding; still needs an explicit call (NOT started).**
+  Confirmed the plan author's warning is load-bearing, not theoretical: the GUI
+  *does* read `model.version` — `_last_version` (lines 515–520) and the SSE-poll
+  repaint trigger `model.version += 1` / `_last_version["v"] = model.version`
+  (lines 856–857). So delegating `click_card` to `model.click()` as-is would make
+  a deck-empty click bump `version`, which drives the SSE poll and forces remote
+  repaints — a remote-protocol behavior change, not a cosmetic view change.
+  **Decision needed before 2b:** should a deck-empty click bump `version`?
+  (a) yes — adopt model semantics everywhere (simplest, single source, but new
+  remote repaint on empty-deck clicks); or (b) no — GUI must suppress the bump,
+  which means `click_card` cannot be a thin delegate and the deck-empty branch
+  stays GUI-side. This is a product/protocol choice; flagging rather than
+  silently changing remote behaviour. Everything CI-verifiable in Phase 2 (2a) is
+  done and committed.
