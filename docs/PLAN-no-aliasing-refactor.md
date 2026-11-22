@@ -313,3 +313,22 @@ Run `python3 pasyans4.py` and confirm, in order:
   `indent-style = "tab"`) to restore the green gate. Next slice: `gui_data`
   (the CSV / card-list loaders `_load_or_generate_card_list`, `_find_defs_csv`,
   `_load_card_defs`), passing the `args`-derived values as parameters.
+
+- **Phase 4 — slice 2: `gui_data`.** Extracted the CSV / card-list loaders from
+  `pasyans4.py` into `pasyans/gui_data.py`: `load_or_generate_card_list(
+  edge_range, allow_duplicates, match_once)`, `find_defs_csv(src_dir)`,
+  `load_card_defs(card_defs_csv)`. They take runtime config as parameters instead
+  of reading the `args` / `card_defs_csv` globals; `card_defs_csv` therefore
+  dropped from `main()`'s `global` block (now a plain local — nothing else read
+  it). `DECK_SIZE` / `CardDataGenerator` imported directly from `pasyans.deck`;
+  the module imports only the package, never `pasyans4`. Dropped the now-unused
+  `CardDataGenerator` import from `pasyans4.py`.
+  Process note: my first transcription of `_load_card_defs` was reconstructed from
+  a *truncated* read and was wrong (it does art-sheet remap + `np.loadtxt`, not the
+  edge-matrix parse I'd guessed). Caught it by re-reading the real bodies before
+  deleting, then rewrote faithfully. Verification: a throwaway **differential test**
+  ran the new functions against the originals from `git HEAD` on engine / art-sheet
+  / multi-variant / empty / missing fixtures and a seeded generation — all matched;
+  then locked in with `utils/tests/test_gui_data.py` (9 tests). `make check` green
+  (lint.sh exit 0; 122 passed, 1 skipped). Next slice: `gui_dialogs`
+  (`open_pairing_dialog`, `show_match_details`) — higher-risk Tk, needs care.

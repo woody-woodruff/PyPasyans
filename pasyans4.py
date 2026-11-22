@@ -155,9 +155,9 @@ from pasyans.deck import (
 	MATCH_COLORS,
 	UNSET_CARD,
 	UNSET_ROT,
-	CardDataGenerator,
 	WedgeCompositor,
 )
+from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.model import BoardModel
 from pasyans.webserver import PairingStore, start_server
 from pasyans.webview import make_card_png_provider
@@ -189,134 +189,6 @@ void_cells: set = set()
 #: Maps ``(x, y)`` -> ``pathlib.Path`` of an image scaled to fit that slot and
 #: shown in place of the card back.  Independent of the deck and grid.
 slot_images: dict = {}
-
-############################################################################################################################
-# Data loading
-############################################################################################################################
-
-
-def _load_or_generate_card_list() -> np.ndarray:
-	"""Return the ``(DECK_SIZE, 4)`` edge-value matrix.
-
-	The deck is always generated in memory via :class:`CardDataGenerator`,
-	using whatever RNG state is current at startup (pinned by ``--seed`` when
-	given).  The legacy ``RGTList.csv`` edge matrix has been retired along with
-	``RGTCards/``.
-
-	Returns:
-	    numpy.ndarray: Shape ``(DECK_SIZE, 4)``, dtype ``np.byte``.
-	"""
-	gen = CardDataGenerator(
-		deck_size=DECK_SIZE,
-		edge_range=args.edge_range,
-		allow_duplicates=not args.no_duplicates,
-		match_once=args.match_once,
-	)
-	return gen.generate()
-
-
-def _find_defs_csv(src_dir: pathlib.Path) -> pathlib.Path | None:
-	"""Return an engine-format definitions CSV inside *src_dir*, if any.
-
-	Card definitions belong with the art they describe.  The canonical name
-	is ``RGTCards.csv``; other ``RGTCards*.csv`` variants (e.g.
-	``RGTCards_Lorem.csv``) are accepted only when they carry the engine's
-	shape (``DECK_SIZE`` rows x >= 7 columns) -- raw definition sheets with
-	a different schema are skipped, leaving the deck on dynamic text.
-
-	Args:
-	    src_dir: The ``--sources`` directory being used for the deck.
-
-	Returns:
-	    Path to a usable definitions CSV, or ``None``.
-	"""
-	import csv
-
-	canonical = src_dir / "RGTCards.csv"
-	if canonical.is_file():
-		print(f"[INFO] card definitions: {canonical} (same directory as sources)")
-		return canonical
-	for variant in sorted(src_dir.glob("RGTCards*.csv")):
-		try:
-			with variant.open(newline="") as fh:
-				rows = list(csv.reader(fh))
-		except OSError:
-			continue
-		if len(rows) == DECK_SIZE and rows and len(rows[0]) >= 7:
-			print(f"[INFO] card definitions: {variant} (same directory as sources)")
-			return variant
-		# Art-sheet format (e.g. LoremIpsoCards/RGTCards_Lorem.csv): a header
-		# row naming 'Image Name' and 'ID' columns plus at least DECK_SIZE
-		# data rows.  Entries beyond the deck size are ignored; _load_card_defs
-		# remaps the wider column set into the engine layout.
-		if rows and "Image Name" in rows[0] and "ID" in rows[0] and len(rows) - 1 >= DECK_SIZE:
-			print(f"[INFO] card definitions: {variant} (art sheet, remapped)")
-			return variant
-	return None
-
-
-def _load_card_defs() -> np.ndarray | None:
-	"""Load ``RGTCards.csv`` if it exists; return ``None`` otherwise.
-
-	Interpretations are optional — if the CSV is missing (e.g. when running
-	with no ``--sources`` directory), the "Show Details" button
-	is hidden.
-
-	Returns:
-	    numpy.ndarray or None: Shape ``(DECK_SIZE, N)``, dtype ``str``, or
-	    ``None`` if the file cannot be found.
-	"""
-	if card_defs_csv is None or not card_defs_csv.exists():
-		return None
-
-	# Art-sheet format (header naming 'Image Name'/'ID'): remap into the
-	# engine layout [title, interp1..4, duration, name] with row = ID-1.
-	# Since edge id == wedge id, edge values can reference ANY source id in
-	# the pool (not just the first DECK_SIZE), so the table is sized to the
-	# largest ID present.  Built as a list of rows first so numpy picks a
-	# string width that fits the text.
-	import csv
-
-	with card_defs_csv.open(newline="") as fh:
-		_rows = list(csv.reader(fh))
-	if _rows and "Image Name" in _rows[0] and "ID" in _rows[0]:
-		_ids = []
-		for _r in _rows[1:]:
-			try:
-				_ids.append(int(_r[1]))
-			except (ValueError, IndexError):
-				pass
-		_n = max([DECK_SIZE, *_ids])
-		_table = [[""] * 7 for _ in range(_n)]
-		for _r in _rows[1:]:
-			try:
-				_idx = int(_r[1]) - 1
-			except (ValueError, IndexError):
-				continue
-			if 0 <= _idx < _n and len(_r) >= 10:
-				# Art-sheet interps (cols 1..4) are often blank; fall back to
-				# the card's Image Meaning (title) so the Details view has
-				# explanatory text to show. Explicit interps win when present.
-				_title = _r[4]
-				_interps = [_r[5], _r[6], _r[7], _r[8]]
-				_interps = [i if i.strip() else _title for i in _interps]
-				_table[_idx] = [_title, *_interps, _r[9], _r[0]]
-		return np.array(_table, dtype=str)
-
-	return np.loadtxt(
-		card_defs_csv,
-		dtype=str,
-		comments=None,
-		delimiter=",",
-		converters=None,
-		skiprows=0,
-		usecols=None,
-		unpack=False,
-		ndmin=0,
-		encoding=None,
-		max_rows=None,
-		quotechar='"',
-	)
 
 
 # ---------------------------------------------------------------------------
@@ -1286,7 +1158,7 @@ def main() -> None:
 		c, \
 		canvas, \
 		card_defs, \
-		card_defs_csv, \
+		card_list, \
 		card_list, \
 		card_size, \
 		cols, \
@@ -1424,13 +1296,13 @@ def main() -> None:
 	#: the ``--sources`` directory, if it carries one.  ``None`` when no
 	#: ``--sources`` is given or it has no defs sheet — the engine then falls
 	#: back to dynamic interpretation text.
-	card_defs_csv = _find_defs_csv(pathlib.Path(args.source_images)) if args.source_images is not None else None
+	card_defs_csv = find_defs_csv(pathlib.Path(args.source_images)) if args.source_images is not None else None
 
 	#: Edge-value matrix.  Shape ``(DECK_SIZE, 4)``, dtype ``np.byte``.
-	card_list = _load_or_generate_card_list()
+	card_list = load_or_generate_card_list(args.edge_range, not args.no_duplicates, args.match_once)
 
 	#: Card-interpretation matrix, or ``None`` if definitions are unavailable.
-	card_defs = _load_card_defs()
+	card_defs = load_card_defs(card_defs_csv)
 
 	#: Compositor used for all card face generation.  The deck is always
 	#: composed in memory (WedgeCompositor): source art where --sources

@@ -14,6 +14,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the per-(card, rot) PNG cache and imports only the standard library — never
   `pasyans4` — keeping the dependency direction one-way (app → package). No
   behaviour change; covered by new headless tests plus an end-to-end HTTP check.
+- **Data loaders extracted** (`pasyans/gui_data.py`): the CSV / card-list loaders
+  (`_load_or_generate_card_list`, `_find_defs_csv`, `_load_card_defs`) moved out of
+  `pasyans4.py` into a new `pasyans.gui_data` module as `load_or_generate_card_list`,
+  `find_defs_csv`, `load_card_defs`. They take runtime config (edge range,
+  duplicate / match-once flags, the defs-CSV path) as parameters instead of reading
+  the app's `args` / `card_defs_csv` globals; `card_defs_csv` consequently dropped
+  from `main()`'s `global` block. Pure data loading (numpy + csv + pathlib, no
+  Tkinter), importing only the package — never `pasyans4`. Verified behaviour-
+  preserving against the original code on engine / art-sheet / variant / missing
+  fixtures, plus new `test_gui_data.py` regression tests.
 
 ## [0.6.0] - 2026-02-18
 
