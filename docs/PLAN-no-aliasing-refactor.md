@@ -253,3 +253,23 @@ Run `python3 pasyans4.py` and confirm, in order:
   stays GUI-side. This is a product/protocol choice; flagging rather than
   silently changing remote behaviour. Everything CI-verifiable in Phase 2 (2a) is
   done and committed.
+
+- **Phase 2b — done (option (a) adopted; awaiting GUI smoke test).** Operator
+  picked (a): model version semantics everywhere. Rewrote the GUI `click_card`
+  as a thin delegate: one `model.click(x, y)` call, then `ClickResult.kind`
+  branches for view work only — `void` returns silently; `deck_empty` sets the
+  status message and stamps `_last_version` (the model has already bumped
+  `version`; Tk has nothing to paint, and the SSE poll keeps its own cursor so
+  browsers still get the state-neutral repaint); `drawn` shows the loading
+  overlay and lazily generates the face; every non-void path ends with
+  `_update_status` / `show_card_rot` / `_debug_dump` and stamps
+  `_last_version` instead of bumping. The "mystical" reseed now happens only
+  inside the model; the GUI just refreshes `_seed_var` from
+  `random.getstate()`. The remote-behaviour worry from the finding above
+  turned out moot: the web path already ran through `model.click()`, so
+  browser-originated deck-empty clicks bumped `version` and pushed all along —
+  option (a) makes Tk match it rather than changing the protocol.
+  Gate: `py_compile` OK, `pyflakes` clean, `ruff` "All checks passed!", suite
+  **102 passed / 1 skipped**. The `ruff format` gate is red on
+  `pasyans/model.py` (Phase 2a leftover) and `pasyans4.py` (older) — verified
+  red at HEAD too, so it is pre-existing and left for a separate touch-up.

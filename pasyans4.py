@@ -1017,51 +1017,33 @@ def click_card(x: int, y: int) -> None:
 	    x: Column index ``[0, GRID_SIZE)``.
 	    y: Row index ``[0, GRID_SIZE)``.
 	"""
-	# Void cells are out of play: a click on one does nothing at all —
-	# no reseed, no draw.  They are permanently-unassigned slots.
-	if (x, y) in void_cells:
+	# All state mutation is delegated to model.click() (Phase 2b, option (a)):
+	# It owns the void check, the "mystical" RNG re-seed, reveal/rotate, the
+	# draw and the version bump -- including the deck-empty bump, so Tk and
+	# web clicks behave identically and remote views get a (state-neutral)
+	# SSE repaint after a deck-empty click.
+	result = model.click(x, y)
+
+	if result.kind == "void":
+		# Void cells are out of play: a click on one does nothing at all —
+		# no reseed, no draw, no bump.  They are permanently-unassigned slots.
 		return
 
-	# ---- Mystical RNG reseed ------------------------------------------------
-	# INTENTIONAL: Re-seed from system entropy on EVERY user interaction.
-	# This creates the "mystical connection" where the exact timing of clicks
-	# becomes part of the entropy chain that determines subsequent random draws.
-	#
-	# Why? In divination, the reader's intent and timing are believed to
-	# influence the reading. By re-seeding on each click, the user's timing
-	# directly shapes which card is drawn and its orientation.
-	# Do NOT remove this without discussion - it's a core design feature.
-	random.seed()
 	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 
-	card = model.spread[x, y]
-	r = model.rots[x, y]
+	if result.kind == "deck_empty":
+		_status_msg.set("Deck empty — no cards left to deal")
+		# The model bumped version (option (a)); Tk has nothing to paint, so
+		# stamp our poll cursor.  The SSE poll keeps its own cursor and still
+		# pushes the repaint to browsers.
+		_last_version["v"] = model.version
+		return
 
-	if r < 0:
-		# Hidden (UNSET_ROT sentinel) or locked (negative match rotation):
-		# reveal / unlock without changing the stored rotation.
-		model.rots[x, y] = abs(r)
-	else:
-		# Visible and free: advance rotation.
-		model.rots[x, y] = (r + 1) % 4
-
-	if card == UNSET_CARD:
-		# ---- First click on this slot: draw and generate -------------------
-
+	if result.kind == "drawn":
 		# Show loading overlay while image is being generated.
-		if not model.deck:
-			_status_msg.set("Deck empty — no cards left to deal")
-			return
+		card = result.drawn
 		_show_loading(x, y)
 		root.update_idletasks()  # force repaint before blocking PIL call
-
-		card_idx = random.randrange(len(model.deck))
-		r1 = random.randrange(4)
-		model.rots[x, y] = r1
-		model.org_rots[x, y] = r1
-		model.spread[x, y] = model.deck[card_idx]
-		del model.deck[card_idx]
-		card = model.spread[x, y]
 
 		# ---- Lazy image generation ----------------------------------------
 		if images[card] is None:
@@ -1078,7 +1060,6 @@ def click_card(x: int, y: int) -> None:
 	_update_status()
 	show_card_rot(x, y, model.rots[x, y])
 	_debug_dump(x, y)
-	model.version += 1  # push Tk change to all web views via the SSE poll
 	_last_version["v"] = model.version  # Tk painted this; poll should skip it
 
 
