@@ -1,5 +1,12 @@
 # Enterprise Project Documentation
 
+> **Architecture snapshot (v0.5.0).** This is the enterprise/architecture record as
+> of v0.5.0; its counts and "Future phases" are pinned to that version. The live
+> forward-looking backlog now lives in
+> [`PLAN-no-aliasing-refactor.md`](PLAN-no-aliasing-refactor.md) (Phase 6) and
+> [`TODO-view-parity.md`](TODO-view-parity.md) — the three former "Future phases"
+> (type-check gate, structured logging, config-file layer) were folded into Phase 6.
+
 > **Status: Active.** Phases 1–3 of the web bridge are complete and in use; the
 > project has since grown card-face and slot-image serving, JSON/CLI void
 > configuration, a packaged console entry point, and a CI/quality toolchain.

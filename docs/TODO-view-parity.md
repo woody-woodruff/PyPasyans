@@ -236,22 +236,21 @@ flagging it so it is a decision on record rather than an oversight.
 - Friend tokens are bearer tokens held in `localStorage`.
 
 ### 5.6 Pre-existing state in the working tree — NOT from this work
+### 5.6 Pre-existing working-tree state — RESOLVED
 
-Uncommitted changes were already present and are untouched: deleted
-`RGTCards/CardList.csv`, `RGTCards/CardList.xlsx`, `RGTCards/~$CardList.xlsx`,
-and `sessions/last_session.json`, plus a modified `utils/tests/test_deck.py`.
-The CSV deletions look potentially destructive and unrelated to any of the
-above — worth a look before anything gets committed.
-
+The deleted `RGTCards/CardList.csv` / `.xlsx` / `~$CardList.xlsx` and
+`sessions/last_session.json` flagged here earlier were a **deliberate legacy
+retirement**, committed in `2d2f54c` ("P2 split …") — the legacy `RGTList.csv`
+edge matrix and `RGTCards/` were retired when the deck moved to in-memory
+generation (see `pasyans/gui_data.load_or_generate_card_list`). Not accidental
+data loss. The working tree is now clean; nothing outstanding.
 ### 5.7 How to re-verify
 
 ```
-python3 -m pytest utils/tests -q      # 93 passed, 1 skipped
+make check                              # lint.sh (pyflakes + ruff + ruff format + JS gate) + pytest
+python3 -m pytest utils/tests -q        # 122 passed, 1 skipped
+python3 utils/check_js.py               # node --check on the web views' inline <script>
 ```
 
-JS syntax check (no browser needed):
-
-```
-python3 -c "import re,pathlib;print(re.search(r'<script>(.*?)</script>',pathlib.Path('pasyans/web/board.html').read_text(),re.S).group(1))" > /tmp/page.js
-node --check /tmp/page.js
-```
+Both gates run in CI via `lint.sh`. `utils/check_js.py` (view-parity §8) replaces
+the old ad-hoc one-liner and self-skips with a warning if `node` isn't installed.

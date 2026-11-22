@@ -137,14 +137,18 @@ pointer, not a duplicate).
 - **Untested web-bridge paths** (view-parity §3.3):
   - the `blocked` rejection reason has **no test** — add one;
   - the reply path is only tested single-client — add a multi-client test.
-- **JS syntax gate** (view-parity §8): wire the documented
-  `node --check` step on the extracted `<script>` from
-  `pasyans/web/board.html` into CI so web-view edits can't ship broken JS.
-- **Doc landscape cleanup**: `docs/WEB_BRIDGE_PLAN.md` and
-  `docs/ENTERPRISE_PROJECT.md` are largely historical/architectural; fold any
-  still-open lines into `TODO-view-parity.md` so there is exactly one live
-  backlog, then mark the others historical.
-
+- **JS syntax gate** (view-parity §8): ✅ **DONE** — `utils/check_js.py` runs
+  `node --check` on the inline `<script>` of `pasyans/web/*.html`, wired into
+  `lint.sh` (CI-enforced; self-skips without node).
+- **Doc landscape cleanup**: ✅ **DONE** — `WEB_BRIDGE_PLAN.md` and
+  `ENTERPRISE_PROJECT.md` marked historical/architectural (banners pointing here);
+  their still-open product items folded into this Phase 6 list below.
+- **Type-checking gate** (folded from `ENTERPRISE_PROJECT.md` Future phases): add a
+  `mypy`/`pyright` gate over `pasyans/` (proposed; not started).
+- **Structured logging / observability** (folded from `ENTERPRISE_PROJECT.md`):
+  replace `print`-style diagnostics with a structured logger (proposed; not started).
+- **Config-file layer** (folded from `ENTERPRISE_PROJECT.md`): configuration beyond
+  CLI flags + the session JSON (proposed; not started).
 ---
 
 ## Progress log

@@ -1,5 +1,11 @@
 # Web Server Plan — REST + minimal HTML GUI
 
+> **Historical / design record.** The web bridge described here is built (Phases
+> 0–3 + operator gate, all DONE). This file documents the *design and decisions*;
+> it is not a live backlog. Forward-looking web/view work is tracked in
+> [`TODO-view-parity.md`](TODO-view-parity.md); the broader refactor/backlog lives
+> in [`PLAN-no-aliasing-refactor.md`](PLAN-no-aliasing-refactor.md).
+
 Status: **rev 5 — Web bridge complete (2026-10-28).** Phases 0–3 plus the
 operator-session gate, per-friend edit permission, Tk approval dialog, card images
 over HTTP, the browser board page, and Polish are all built and green (98 tests
