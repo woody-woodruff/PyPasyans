@@ -42,6 +42,7 @@ does, so a later rewire of the GUI onto this class is behaviour-identical.
 from __future__ import annotations
 
 import random
+from typing import NamedTuple
 
 import numpy as np
 
@@ -62,6 +63,16 @@ _MP10 = [1, 0, 3, 2]  # right card of horizontal pair: edge j faces left  (slot 
 _MP01 = [2, 1, 0, 3]  # top card   of vertical pair:   edge i faces down  (slot 2)
 _MP11 = [0, 3, 2, 1]  # bottom card of vertical pair:  edge j faces up    (slot 0)
 
+
+class ClickResult(NamedTuple):
+	"""Outcome of one :meth:`BoardModel.click`.
+
+	``drawn`` is the id of a newly drawn card, else ``None``.  ``kind`` is one
+	of ``"drawn"`` / ``"deck_empty"`` / ``"rotated"`` / ``"void"`` so the view can tell an
+	empty-deck click from a rotation without re-deriving it.
+	"""
+	drawn: int | None
+	kind: str
 
 class BoardModel:
 	"""Pure Pasyans board: numpy state + rules, no Tkinter.
@@ -185,7 +196,7 @@ class BoardModel:
 											]
 										)
 
-	def click(self, x: int, y: int) -> int | None:
+	def click(self, x: int, y: int) -> ClickResult:
 		"""Handle a click on cell *(x, y)*; mutate state only (no rendering).
 
 		Re-seeds the global RNG (mystical connection).  Reveals/unlocks a hidden
@@ -193,12 +204,14 @@ class BoardModel:
 		card's rotation.  On the first click of an empty cell, draws a card from
 		:attr:`deck` and assigns its deal rotation.
 
-		Returns the id of a newly drawn card, or ``None`` if no card was drawn
+		Returns a :class:`ClickResult`: ``drawn`` is the id of a newly drawn card
+		(else ``None``); ``kind`` is ``"drawn"`` / ``"deck_empty"`` / ``"rotated"`` / ``"void"``
+		so the view can branch without re-deriving the outcome.
 		(void cell, deck empty, or the cell was already occupied).  The GUI uses
 		the return value to trigger lazy image generation.
 		"""
 		if (x, y) in self.void_cells:
-			return None
+			return ClickResult(None, "void")
 
 		# INTENTIONAL: re-seed from system entropy on every interaction.
 		random.seed()
@@ -217,7 +230,7 @@ class BoardModel:
 			# ---- First click on this slot: draw ----------------------------
 			if not self.deck:
 				self.version += 1
-				return None  # deck empty -- nothing left to deal
+				return ClickResult(None, "deck_empty")
 			card_idx = random.randrange(len(self.deck))
 			r1 = random.randrange(4)
 			self.rots[x, y] = r1
@@ -229,10 +242,10 @@ class BoardModel:
 			# fully-drawn cell (no lost update where the version changed but
 			# the draw hadn't landed yet).
 			self.version += 1
-			return int(self.spread[x, y])
+			return ClickResult(int(self.spread[x, y]), "drawn")
 
 		self.version += 1
-		return None
+		return ClickResult(None, "rotated")
 
 	def reset(self) -> None:
 		"""Restore every placed card to its deal-time rotation (re-seeds RNG)."""

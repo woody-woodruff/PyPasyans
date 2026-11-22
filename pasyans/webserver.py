@@ -575,7 +575,7 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 			elif not store.can_edit(self._token()):
 				self._send_json(403, {"error": "not permitted to edit"})
 				return
-			drawn = model.click(x, y)
+			drawn = model.click(x, y).drawn
 			# Record the turn for the operator's click log (the Tk app polls
 			# ``store.clicks_since`` and can reply; see ``queue_reply``).  Done
 			# after the mutation so a rejected op never appears as a click.

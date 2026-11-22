@@ -217,3 +217,24 @@ Run `python3 pasyans4.py` and confirm, in order:
   `(drawn_card_id, kind)` tuple vs a small `dataclass`/namedtuple, and the
   `kind` vocabulary (e.g. `drawn` / `deck_empty` / `rotated` / `occupied`) the
   GUI uses to pick the status-bar message. Awaiting operator's pick.
+
+- **Phase 2a — done (CI-verified, committed).** Picked the richer-result shape
+  the plan left open: a `NamedTuple` `ClickResult(drawn, kind)` (satisfies both
+  "tuple" and "small result object"). `model.click()` now returns it with
+  `kind` ∈ {`drawn`, `deck_empty`, `rotated`, `void`}. Updated the **webserver**
+  consumer to read `.drawn` so the remote JSON `"drawn"` field stays
+  byte-identical, and updated the model click tests to `.drawn`. A guarded
+  dry-run caught two things before writing: a `return None` *inside the
+  docstring* (not a code path) and a **fourth** real return — the
+  `void_cells` guard — which became `ClickResult(None, "void")`. Gate:
+  `py_compile` OK, `pyflakes` clean, `ruff` "All checks passed!", suite
+  **102 passed / 1 skipped**.
+
+  **Phase 2b — remaining, behavior-sensitive (smoke-test-only).** Rewriting the
+  GUI `click_card` to delegate to `model.click()` is NOT behavior-preserving as
+  the plan warns: `model.click()` bumps `version` on the deck-empty path but the
+  GUI does not, and `version` is the remote-sync token. Delegating as-is would
+  make deck-empty clicks bump version (spurious remote repaints). Needs an
+  explicit call: adopt model's version semantics, or have the GUI suppress the
+  bump on `kind == "deck_empty"`. Flagging rather than silently changing remote
+  behaviour.

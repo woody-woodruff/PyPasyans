@@ -108,7 +108,7 @@ class TestClick(unittest.TestCase):
 	def test_void_cell_is_noop(self):
 		m = self._model()
 		m.void_cells = {(0, 0)}
-		self.assertIsNone(m.click(0, 0))
+		self.assertIsNone(m.click(0, 0).drawn)
 		self.assertEqual(int(m.spread[0, 0]), UNSET_CARD)
 		self.assertEqual(len(m.deck), 4)
 
@@ -116,7 +116,7 @@ class TestClick(unittest.TestCase):
 		m = self._model()
 		m.spread[0, 0] = 0
 		m.rots[0, 0] = 2
-		self.assertIsNone(m.click(0, 0))
+		self.assertIsNone(m.click(0, 0).drawn)
 		self.assertEqual(int(m.rots[0, 0]), 3)
 		self.assertEqual(len(m.deck), 4)  # no draw
 
@@ -124,19 +124,19 @@ class TestClick(unittest.TestCase):
 		m = self._model()
 		m.spread[0, 0] = 0
 		m.rots[0, 0] = UNSET_ROT
-		self.assertIsNone(m.click(0, 0))
+		self.assertIsNone(m.click(0, 0).drawn)
 		self.assertEqual(int(m.rots[0, 0]), abs(UNSET_ROT))
 
 	def test_locked_card_unlocks_abs(self):
 		m = self._model()
 		m.spread[0, 0] = 0
 		m.rots[0, 0] = -3
-		self.assertIsNone(m.click(0, 0))
+		self.assertIsNone(m.click(0, 0).drawn)
 		self.assertEqual(int(m.rots[0, 0]), 3)
 
 	def test_empty_cell_draws_card(self):
 		m = self._model()
-		drawn = m.click(0, 0)
+		drawn = m.click(0, 0).drawn
 		self.assertIsNotNone(drawn)
 		self.assertIn(drawn, list(range(4)))
 		self.assertEqual(int(m.spread[0, 0]), drawn)
@@ -148,7 +148,7 @@ class TestClick(unittest.TestCase):
 	def test_deck_empty_returns_none(self):
 		m = self._model()
 		m.deck = []
-		self.assertIsNone(m.click(0, 0))
+		self.assertIsNone(m.click(0, 0).drawn)
 		self.assertEqual(int(m.spread[0, 0]), UNSET_CARD)
 
 
