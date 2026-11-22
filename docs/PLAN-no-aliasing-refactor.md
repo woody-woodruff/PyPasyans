@@ -151,8 +151,12 @@ pointer, not a duplicate).
   (surfaces 3 real `Client | None` assignments in `webserver` + Tkinter-stub noise in
   the wizard), extend to `utils/` (~22 PIL-stub/annotation errors in the dev tools),
   and `pasyans4.py` (434 errors — the dynamic view controller, likely never gated).
-- **Structured logging / observability** (folded from `ENTERPRISE_PROJECT.md`):
-  replace `print`-style diagnostics with a structured logger (proposed; not started).
+- **Structured logging / observability** (folded from `ENTERPRISE_PROJECT.md`): ✅
+  **DONE (scoped)** — `pasyans/log.py` provides `get_logger` + `configure_logging`;
+  the package (`deck.py`, `gui_data.py`) logs through it instead of `print`; the app
+  configures handlers at startup. Library convention (no handlers in the library,
+  NullHandler default). Future: convert `pasyans4.py`'s own CLI prints; the wizard
+  stays a standalone launcher (intentionally not coupled to the package logger).
 - **Config-file layer** (folded from `ENTERPRISE_PROJECT.md`): configuration beyond
   CLI flags + the session JSON (proposed; not started).
 ---
@@ -410,3 +414,18 @@ Run `python3 pasyans4.py` and confirm, in order:
   `check_untyped_defs` left off (Tkinter-stub noise in the wizard); enabling it + the
   3 `Client | None` issues it reveals, `utils/`, and `pasyans4.py` are future work.
   Remaining Phase 6: structured logging, config-file layer.
+
+- **Phase 6.2 — structured logging: DONE (scoped).** Added `pasyans/log.py`
+  (`get_logger` + idempotent `configure_logging`; NullHandler on the package root so
+  importing without configuring stays quiet). Library convention honoured: modules
+  emit, the app configures. Converted the package diagnostics — `deck.py` (6 prints:
+  WARN/ERROR→stderr, deck-built→INFO) and `gui_data.py` (3 `[INFO] card definitions`
+  prints) — to logger calls. `pasyans4.py` calls `configure_logging()` right after
+  arg parsing (before deck build). Format `[LEVEL] message` preserves the historical
+  output; INFO→stdout, WARNING+→stderr (verified via subprocess). The standalone
+  wizard launcher keeps its own `print` (not coupled to the package); `pasyans4.py`'s
+  own CLI prints left as-is (app output, not library diagnostics).
+  Caught the slice-2 trap again: my earlier truncated `sed` reads showed wrong print
+  text, so the first regex pass matched nothing — re-read the actual file before
+  converting. `make check` green (lint.sh exit 0 incl. mypy over 10 files; 122 passed).
+  Remaining Phase 6: config-file layer.

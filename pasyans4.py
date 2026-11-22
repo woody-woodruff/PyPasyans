@@ -158,6 +158,7 @@ from pasyans.deck import (
 )
 from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.gui_dialogs import open_pairing_dialog
+from pasyans.log import configure_logging
 from pasyans.model import BoardModel
 from pasyans.webserver import PairingStore, start_server
 from pasyans.webview import make_card_png_provider
@@ -1007,6 +1008,10 @@ def main() -> None:
 
 	_parser = _build_arg_parser()
 	args = _parser.parse_args()
+
+	# Route the package's diagnostics (deck build, defs loading, web bridge) to
+	# stdout/stderr.  Library modules log via pasyans.log; the app configures here.
+	configure_logging()
 
 	global GRID_ROWS, GRID_COLS
 	GRID_ROWS = args.rows

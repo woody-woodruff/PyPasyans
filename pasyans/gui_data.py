@@ -18,6 +18,9 @@ import pathlib
 import numpy as np
 
 from pasyans.deck import DECK_SIZE, CardDataGenerator
+from pasyans.log import get_logger
+
+_log = get_logger("gui_data")
 
 
 def load_or_generate_card_list(edge_range: int, allow_duplicates: bool, match_once: bool) -> np.ndarray:
@@ -62,7 +65,7 @@ def find_defs_csv(src_dir: pathlib.Path) -> pathlib.Path | None:
 	"""
 	canonical = src_dir / "RGTCards.csv"
 	if canonical.is_file():
-		print(f"[INFO] card definitions: {canonical} (same directory as sources)")
+		_log.info("card definitions: %s (same directory as sources)", canonical)
 		return canonical
 	for variant in sorted(src_dir.glob("RGTCards*.csv")):
 		try:
@@ -71,14 +74,14 @@ def find_defs_csv(src_dir: pathlib.Path) -> pathlib.Path | None:
 		except OSError:
 			continue
 		if len(rows) == DECK_SIZE and rows and len(rows[0]) >= 7:
-			print(f"[INFO] card definitions: {variant} (same directory as sources)")
+			_log.info("card definitions: %s (same directory as sources)", variant)
 			return variant
 		# Art-sheet format (e.g. LoremIpsoCards/RGTCards_Lorem.csv): a header
 		# row naming 'Image Name' and 'ID' columns plus at least DECK_SIZE
 		# data rows.  Entries beyond the deck size are ignored; load_card_defs
 		# remaps the wider column set into the engine layout.
 		if rows and "Image Name" in rows[0] and "ID" in rows[0] and len(rows) - 1 >= DECK_SIZE:
-			print(f"[INFO] card definitions: {variant} (art sheet, remapped)")
+			_log.info("card definitions: %s (art sheet, remapped)", variant)
 			return variant
 	return None
 

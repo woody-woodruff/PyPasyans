@@ -14,6 +14,10 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+from .log import get_logger
+
+_log = get_logger("deck")
+
 # ``compose_set`` lives in utils/ next to the package root.
 _UTILS_DIR = pathlib.Path(__file__).resolve().parent.parent / "utils"
 if str(_UTILS_DIR) not in sys.path:
@@ -192,39 +196,37 @@ class WedgeCompositor:
 		self.source_images: list[pathlib.Path] = []
 
 		if source_dir is None:
-			print(
-				"[WARN] WedgeCompositor with no --sources: faces will be procedural placeholders.",
-				file=sys.stderr,
-			)
+			_log.warning("WedgeCompositor with no --sources: faces will be procedural placeholders.")
 			return
 
 		try:
 			self.pool = _cs.load_pool(pathlib.Path(source_dir))
 		except _cs.DeckError as exc:
-			print(f"[ERROR] {exc}", file=sys.stderr)
+			_log.error("%s", exc)
 			raise SystemExit(1) from exc
 		if len(self.pool) < 4:
-			print(
-				f"[ERROR] need >= 4 numbered sources, found {len(self.pool)} in {source_dir}",
-				file=sys.stderr,
-			)
+			_log.error("need >= 4 numbered sources, found %d in %s", len(self.pool), source_dir)
 			raise SystemExit(1)
 
 		rng = random.Random(seed)
 		try:
 			self.plan = _cs.sample_set(rng, sorted(self.pool), DECK_SIZE)
 		except _cs.DeckError as exc:
-			print(f"[ERROR] cannot build a wedge deck: {exc}", file=sys.stderr)
+			_log.error("cannot build a wedge deck: %s", exc)
 			raise SystemExit(1) from exc
 
 		problems = _cs.validate_plan(self.plan)
 		if problems:
 			for p in problems:
-				print(f"[ERROR] {p}", file=sys.stderr)
+				_log.error("%s", p)
 			raise SystemExit(1)
 
 		self.source_images = [self.pool[n].path for n in sorted(self.pool)]
-		print(f"Wedge deck built in memory: {len(self.plan)} faces from {len(self.pool)} sources, every wedge used once.")
+		_log.info(
+			"Wedge deck built in memory: %d faces from %d sources, every wedge used once.",
+			len(self.plan),
+			len(self.pool),
+		)
 
 	# -- engine interface ----------------------------------------------------
 	def card_ids(self, card_index: int) -> list[int] | None:

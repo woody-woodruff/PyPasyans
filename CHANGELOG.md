@@ -15,6 +15,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `[tool.mypy]` config scoped to the shipped package + wizard (both clean), wired
   into `lint.sh`/CI. `pasyans4.py` (dynamic Tk view controller) and `utils/` dev
   tools are excluded for now (see plan Phase 6).
+- **Structured logging** (`pasyans/log.py`, Phase 6): the package now logs through a
+  shared `pasyans` logger (`get_logger`) instead of `print`; the application configures
+  handlers at startup via `configure_logging()` (stdout for INFO, stderr for WARNING+,
+  `[LEVEL] message` format preserved). Converted the library diagnostics in `deck.py`
+  and `gui_data.py`. The standalone wizard launcher and `pasyans4.py`'s own CLI output
+  keep their `print`s (not library diagnostics).
 
 ### Fixed
 - Latent typing bugs surfaced by the new gate: `webserver.PairingStore._details`
