@@ -160,19 +160,19 @@ pointer, not a duplicate).
 - **Config-file layer** (folded from `ENTERPRISE_PROJECT.md`): ✅ **DONE (scoped)** —
   `pasyans/config.py` reads an optional TOML file (flat or `[pasyans]` table) whose keys
   are parser dests; precedence **defaults < config < explicit flags** via a two-pass
-  `parse_args`; `--config PATH` on the shared parser (wizard included); when no `--config`
-  is given, `find_config()` auto-discovers `./pasyans.toml` (CWD only); bad files degrade
-  to CLI-only. Also closed the Phase 6.2 loose end where `args.log` was parsed but never
-  applied — added `level_from_name()` + a `--log` flag and wired
-  `configure_logging(level_from_name(args.log))`.
-  - ⚠️ **Known defect (NOT fixed, needs a syntax decision):** `apply_config_defaults`'
-    `rows`/`cols` handling is broken — it routes any `rows`/`cols` key through
-    `_convert_grid`, which *requires* a `[r, c]` pair and then assigns the whole tuple to
-    that single dest. Net effect: plain `rows = 4` / `cols = 6` (matching the `--rows`/
-    `--cols` int flags) are rejected, and `rows = [4, 6]` sets `args.rows` to a *tuple*
-    (which the GUI then assigns to `GRID_ROWS`). A config file therefore cannot set the
-    grid size correctly today. Fix needs a call on intended syntax (`rows`/`cols` as plain
-    ints, or a dedicated `grid = [r, c]` key that expands to both) — see Progress log.
+  `parse_args`; `--config PATH` on the shared parser (wizard included); a dedicated
+  `grid = [rows, cols]` key expands to the `rows`/`cols` dests (plain `rows`/`cols` ints
+  also work); when no `--config` is given, `find_config()` auto-discovers `./pasyans.toml`
+  (CWD only); bad files degrade to CLI-only. Also closed the Phase 6.2 loose end where
+  `args.log` was parsed but never applied — added `level_from_name()` + a `--log` flag and
+  wired `configure_logging(level_from_name(args.log))`.
+  - ✅ **`rows`/`cols` defect (fixed).** The old code routed any `rows`/`cols` key through
+    `_convert_grid`, which required a `[r, c]` pair and assigned the whole tuple to one
+    dest — so plain `rows = 4`/`cols = 6` were rejected and `rows = [4, 6]` set `args.rows`
+    to a tuple. Replaced with a dedicated `grid = [r, c]` key that expands to both dests as
+    ints; `rows`/`cols` now flow through the generic path as ordinary int dests. Verified:
+    `grid=[4,6]`→4×6, `rows=4/cols=6`→4×6, `--rows 9` overrides a config grid, bad
+    `grid="10x6"` degrades to built-ins.
 ---
 
 ## Progress log
@@ -452,7 +452,7 @@ Run `python3 pasyans4.py` and confirm, in order:
 > cited a non-existent `if dest in argv` skip). Rewritten below against the real
 > code; the `rows`/`cols` defect it surfaced is now flagged.
 
-- **Phase 6.3 — config-file layer: DONE (scoped), one defect open.** New
+- **Phase 6.3 — config-file layer: DONE (scoped).** New
   `pasyans/config.py` (stdlib `tomllib`, no new dep):
   - `load_config(path)` reads a flat TOML table, or a `[pasyans]` sub-table when
     present (`table = data.get("pasyans"); if not isinstance(table, dict):
@@ -485,15 +485,17 @@ Run `python3 pasyans4.py` and confirm, in order:
     `info`), and wired `configure_logging(level_from_name(args.log))` in the
     wizard. Verified: default→INFO, config `log=debug`→DEBUG, `--log error`
     overrides→ERROR, bad value→INFO.
-  - ⚠️ **`rows`/`cols` defect (open, needs a syntax decision).**
-    `apply_config_defaults` routes any `rows`/`cols` key through `_convert_grid`,
-    which *requires* a `[r, c]` pair and assigns the whole tuple to that single
-    dest. So plain `rows = 4`/`cols = 6` (matching the int flags) are rejected,
-    and `rows = [4, 6]` sets `args.rows` to a tuple (the GUI does
-    `GRID_ROWS = args.rows`). A config file cannot set the grid size correctly
-    today. Fix needs a decision on intended syntax — `rows`/`cols` as plain ints,
-    or a dedicated `grid = [r, c]` key expanding to both — then drop `_convert_grid`
-    accordingly.
+  - ✅ **`rows`/`cols` defect (fixed).** The old `apply_config_defaults` routed any
+    `rows`/`cols` key through `_convert_grid`, which *required* a `[r, c]` pair and
+    assigned the whole tuple to that single dest — so plain `rows = 4`/`cols = 6`
+    (matching the int flags) were rejected, and `rows = [4, 6]` set `args.rows` to a
+    tuple (the GUI does `GRID_ROWS = args.rows`). Fixed by going with a dedicated
+    `grid = [r, c]` key: it expands to `applied["rows"]`/`applied["cols"]` as ints, and
+    `rows`/`cols` now flow through the generic path as ordinary int dests.
+    `_convert_grid` is retained but now only serves the `grid` key (error message
+    updated). Verified live: `grid=[4,6]`→4×6, `rows=4/cols=6`→4×6, `--rows 9` overrides
+    a config grid, bad `grid="10x6"` degrades to built-ins. Rewrote the old
+    `test_apply_grid_pair_converted` (which had encoded the buggy tuple behaviour).
   - `make check` green: lint.sh exit 0 (pyflakes/ruff/format/mypy over 11 files,
-    check_js); 157 passed, 1 skipped (config/log/discovery tests in
+    check_js); 161 passed, 1 skipped (config/log/discovery/grid tests in
     `utils/tests/test_config.py`).

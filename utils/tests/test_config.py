@@ -55,10 +55,26 @@ def test_apply_normalises_dashes():
 	assert parser.get_default("edge_range") == 12
 
 
-def test_apply_grid_pair_converted():
+def test_apply_grid_key_expands_to_rows_cols():
+	# Dedicated `grid = [rows, cols]` key expands to both dests as plain ints.
 	parser = _build_arg_parser()
-	apply_config_defaults(parser, {"rows": [2, 2]})
-	assert parser.get_default("rows") == (2, 2)
+	applied = apply_config_defaults(parser, {"grid": [4, 6]})
+	assert applied["rows"] == 4 and applied["cols"] == 6
+	assert parser.get_default("rows") == 4 and parser.get_default("cols") == 6
+
+
+def test_apply_plain_rows_cols_ints():
+	# rows/cols are ordinary int dests now (matching --rows/--cols flags).
+	parser = _build_arg_parser()
+	apply_config_defaults(parser, {"rows": 4, "cols": 6})
+	assert parser.get_default("rows") == 4 and parser.get_default("cols") == 6
+
+
+def test_apply_bad_grid_is_skipped():
+	# A malformed grid (not a [r, c] int pair) is skipped, not applied.
+	parser = _build_arg_parser()
+	applied = apply_config_defaults(parser, {"grid": "10x6"})
+	assert "rows" not in applied and "cols" not in applied
 
 
 def test_apply_does_not_override_config_dest():
@@ -200,3 +216,22 @@ def test_no_config_and_no_discovery_uses_builtins(tmp_path, monkeypatch):
 	monkeypatch.chdir(tmp_path)
 	ns = parse_args(_build_arg_parser(), [])
 	assert ns.seed is None and ns.match_once is False
+
+
+# --- dedicated `grid` key, end-to-end through parse_args ---
+
+
+def test_grid_key_end_to_end(tmp_path):
+	# A config `grid = [rows, cols]` reaches the GUI's rows/cols as plain ints.
+	cfg = tmp_path / "p.toml"
+	cfg.write_text("grid = [4, 6]\n", encoding="utf-8")
+	ns = parse_args(_build_arg_parser(), ["--config", str(cfg)])
+	assert ns.rows == 4 and ns.cols == 6
+
+
+def test_grid_key_flag_overrides(tmp_path):
+	# An explicit --rows flag still beats a config grid.
+	cfg = tmp_path / "p.toml"
+	cfg.write_text("grid = [4, 6]\n", encoding="utf-8")
+	ns = parse_args(_build_arg_parser(), ["--config", str(cfg), "--rows", "9"])
+	assert ns.rows == 9 and ns.cols == 6

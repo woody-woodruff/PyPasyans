@@ -98,7 +98,7 @@ def _convert_grid(value: object) -> tuple[int, int] | None:
 	"""Convert a ``[rows, cols]`` config value to the ``(rows, cols)`` tuple."""
 	if isinstance(value, (list, tuple)) and len(value) == 2 and all(isinstance(v, int) for v in value):
 		return (int(value[0]), int(value[1]))
-	_log.error("config 'rows'/'cols' must be a [rows, cols] pair of ints; got %r", value)
+	_log.error("config 'grid' must be a [rows, cols] pair of ints; got %r", value)
 	return None
 
 
@@ -106,8 +106,10 @@ def apply_config_defaults(parser: argparse.ArgumentParser, config: dict[str, obj
 	"""Apply *config* as parser defaults, ignoring unknown keys (warned).
 
 	Keys are matched to parser dests after dash/underscore normalisation.  The
-	``config`` dest itself is never overridden from the file.  ``rows``/``cols``
-	are converted from a ``[r, c]`` pair to the tuple the flags produce.
+	``config`` dest itself is never overridden from the file.  A dedicated
+	``grid = [rows, cols]`` key expands to the ``rows`` and ``cols`` dests (use it
+	or plain ``rows``/``cols`` ints, not both); any other known dest is taken
+	as-is.
 
 	Args:
 	    parser: The argument parser to set defaults on.
@@ -120,13 +122,15 @@ def apply_config_defaults(parser: argparse.ArgumentParser, config: dict[str, obj
 	applied: dict[str, object] = {}
 	for raw_key, value in config.items():
 		dest = _normalise_key(raw_key)
-		if dest == "config" or dest not in known:
-			_log.warning("ignoring unknown config key: %s", raw_key)
-			continue
-		if dest in ("rows", "cols"):
+		# Dedicated `grid` key: a [rows, cols] pair that expands to both dests.
+		# It is not itself a parser dest, so handle it before the unknown-key check.
+		if dest == "grid":
 			grid = _convert_grid(value)
 			if grid is not None:
-				applied[dest] = grid
+				applied["rows"], applied["cols"] = grid
+			continue
+		if dest == "config" or dest not in known:
+			_log.warning("ignoring unknown config key: %s", raw_key)
 			continue
 		applied[dest] = value
 	if applied:
