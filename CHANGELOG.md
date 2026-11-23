@@ -21,6 +21,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `[LEVEL] message` format preserved). Converted the library diagnostics in `deck.py`
   and `gui_data.py`. The standalone wizard launcher and `pasyans4.py`'s own CLI output
   keep their `print`s (not library diagnostics).
+- **Python version guard** — `pasyans4.py` and `pasyans/__main__.py` now exit
+  with a clear message on interpreters older than 3.12 (matching
+  `requires-python`), instead of failing later with an obscure import/syntax
+  error when run directly.
+- **Structured errors** — new `pasyans.errors` module with a `PasyansError`
+  hierarchy (`ConfigError`, `DeckError`, `WebServerError`, `ComposeError`),
+  exported from the package root. Each concrete error also inherits the stdlib
+  type it replaces (`ValueError`/`RuntimeError`), so existing `except` clauses
+  keep working; `CardDataGenerator.generate()` now raises `DeckError`.
+- **Property-based tests** — `utils/tests/test_properties.py` (Hypothesis)
+  covering match-locking, rotation invariants, and deck integrity.
+- **Integration tests** — `utils/tests/test_integration.py`: full remote-session
+  round-trips (pair → approve → board → op) and concurrent-session consistency
+  over the real HTTP/SSE bridge.
+- **Shared test fixtures** — `utils/tests/conftest.py` with reusable board-model
+  and live-server fixtures (`deck_2x2`/`deck_3x3`/`deck_full`,
+  `live_board_server`, `approve`).
 
 ### Fixed
 - Latent typing bugs surfaced by the new gate: `webserver.PairingStore._details`

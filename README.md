@@ -3,7 +3,7 @@
 [![CI](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml/badge.svg)](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](https://www.python.org/downloads/)
 [![License: PolyForm NC](https://img.shields.io/badge/code-PolyForm%20NC%201.0.0-lightgrey)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-122%20passing-brightgreen)](#quick-start)
+[![Tests](https://img.shields.io/badge/tests-181%20passing-brightgreen)](#quick-start)
 [![Style: ruff](https://img.shields.io/badge/code%20style-ruff-blue)](https://github.com/astral-sh/ruff)
 
 A Python engine for **Pasyans** — a cartomancy (fortune-telling) deck. It pairs a
@@ -31,8 +31,9 @@ the model, compositor, toolchain, and web bridge without needing a display.
   (`make_set.py`), compose card faces (`compose_set.py`), and export sets
   (`export_set.py`).
 - **Tested** — `pytest` suite covering deck logic, the `compose_set` toolchain,
-  model state, the data loaders, the web-view provider, and the web bridge (122
-  passing, 1 skipped on Python 3.12).
+  model state, the data loaders, the web-view provider, the web bridge, plus
+  property-based invariants (Hypothesis) and end-to-end integration flows over
+   the HTTP/SSE bridge — 181 passing, 1 skipped on Python 3.12.
 
 ## Architecture at a glance
 
@@ -58,7 +59,7 @@ The web bridge is deliberately a *collaborative viewing layer for a trusted loca
 network*, not a public web service: clients pair and wait for an operator to
 approve them, most peers are read-only, and the single mutation available to them
 is a card rotation. That least-privilege model is documented in
-[SECURITY.md](SECURITY.md). See `docs/WEB_BRIDGE_PLAN.md` for the full design.
+[SECURITY.md](SECURITY.md). See `docs/archive/WEB_BRIDGE_PLAN.md` for the full design.
 
 ## Quick start
 
