@@ -109,6 +109,20 @@ Usage
 """
 
 # ---------------------------------------------------------------------------
+# Python version guard
+# ---------------------------------------------------------------------------
+# Fail with a clear message instead of an obscure SyntaxError/ImportError when
+# launched on an interpreter older than the project targets (mirrors
+# ``requires-python`` in pyproject.toml).  Kept dependency-free -- imports only
+# ``sys`` -- so it runs on any interpreter.  Also mirrored in pasyans/__main__.py
+# so ``python -m pasyans`` is covered too.
+
+import sys as _sys
+
+if _sys.version_info < (3, 12):  # noqa: UP036 -- guard is intentional; catches direct .py runs on old interpreters  # pragma: no cover
+	_sys.exit(f"PyPasyans requires Python 3.12 or newer (found {_sys.version.split()[0]}). Please install Python 3.12+ and re-run.")
+
+# ---------------------------------------------------------------------------
 # Standard library
 # ---------------------------------------------------------------------------
 
@@ -129,19 +143,13 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
 # ---------------------------------------------------------------------------
-# Local toolchain import shim
 # ---------------------------------------------------------------------------
-# ``compose_set`` lives in utils/ next to this script.  Make it importable
-# regardless of the current working directory (previously required running
-# with PYTHONPATH=utils from the project root).
-_UTILS_DIR = pathlib.Path(__file__).resolve().parent / "utils"
-if str(_UTILS_DIR) not in sys.path:
-	sys.path.insert(0, str(_UTILS_DIR))
-
+# Local toolchain import shim — compose_set is now in the package.
+# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # Pasyans package (P2 split: engine + CLI live in ./pasyans/)
 # ---------------------------------------------------------------------------
-from pasyans.cli import _build_arg_parser, parse_args
+from pasyans.cli import build_parser, parse_args
 from pasyans.deck import (
 	CLR_BG,
 	CLR_BORDER,
@@ -206,7 +214,7 @@ def _diag_self_test() -> int:
 	"""
 	import itertools
 
-	import compose_set as _cs
+	from pasyans import compose as _cs
 
 	checks = []
 
@@ -1006,7 +1014,7 @@ def main() -> None:
 		y, \
 		y_scrollbar
 
-	_parser = _build_arg_parser()
+	_parser = build_parser()
 	args = parse_args(_parser)
 
 	# Route the package's diagnostics (deck build, defs loading, web bridge) to
@@ -1172,7 +1180,7 @@ def main() -> None:
 		if args.source_images is None:
 			print("--list-sources needs --sources <dir>", file=sys.stderr)
 			raise SystemExit(2)
-		import compose_set as _cs
+		from pasyans import compose as _cs
 
 		pool = _cs.load_pool(args.source_images)  # rejections are warned on stderr
 		print(f"{args.source_images}: {len(pool)} sources accepted")
@@ -1192,7 +1200,7 @@ def main() -> None:
 			raise SystemExit(2)
 		import time as _time
 
-		import compose_set as _cs
+		from pasyans import compose as _cs
 
 		out = args.dump_cards
 		out.mkdir(parents=True, exist_ok=True)
@@ -1597,9 +1605,23 @@ def main() -> None:
 		# Tk-thread poll: repaint the board when a browser /op mutates the
 		# shared state (the web server can't touch Tk widgets cross-thread).
 		# Scheduled here so it only runs when the web bridge is on.
-		root.after(2000, _poll_remote_changes)
+	# Graceful shutdown: handle SIGINT/SIGTERM so the web server thread
+	# is stopped cleanly and the process exits without a traceback.
+	import signal
+
+	def _signal_handler(signum, frame):
+		quit_clicked()
+
+	signal.signal(signal.SIGINT, _signal_handler)
+	signal.signal(signal.SIGTERM, _signal_handler)
 
 	root.mainloop()
+
+	# Cleanup after mainloop exits (window closed or signal received).
+	if _web_server is not None:
+		_web_server.shutdown()
+		_web_server.server_close()
+		_web_server = None
 
 
 if __name__ == "__main__":

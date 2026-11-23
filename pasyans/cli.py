@@ -12,11 +12,11 @@ import pathlib
 ############################################################################################################################
 
 
-def _build_arg_parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:
 	"""Construct and return the CLI argument parser.
 
 	Keeping argument construction in its own function makes it independently
-	testable (``_build_arg_parser().parse_args([...])``) and isolates
+	testable (``build_parser().parse_args([...])``) and isolates
 	module-level side-effects.
 
 	Returns:
@@ -140,6 +140,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 		),
 	)
 	p.add_argument(
+		"--version",
+		action="version",
+		version=f"%(prog)s {__import__('pasyans').__version__}",
+	)
+	p.add_argument(
 		"-b",
 		"--border",
 		help="Highlight-border thickness in pixels for matched cards.",
@@ -197,7 +202,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 		"--port",
 		help="Start the embedded web bridge (REST + minimal HTML) on this TCP "
 		"port.  When omitted, no web layer starts and the app behaves exactly "
-		"as before.  Binds loopback by default; see docs/WEB_BRIDGE_PLAN.md.",
+		"as before.  Binds loopback by default; see docs/archive/WEB_BRIDGE_PLAN.md.",
 		default=None,
 		type=int,
 		dest="port",
@@ -217,7 +222,7 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
 	``parser.parse_args(argv)``.
 
 	Args:
-	    parser: A parser built by :func:`_build_arg_parser` (kept by the caller for
+	    parser: A parser built by :func:`build_parser` (kept by the caller for
 	        ``parser.error(...)`` during validation).
 	    argv: Argument list (defaults to ``sys.argv[1:]``).
 

@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .DS_Store
+**/.DS_Store
 .spyproject/
 .pytest_cache/
 .ruff_cache/
@@ -12,5 +13,3 @@ sessions/pasyans_*.json
 
 # scratch / OS cruft
 out.txt
-.DS_Store
-**/.DS_Store

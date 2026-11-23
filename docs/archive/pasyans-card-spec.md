@@ -263,8 +263,8 @@ RGCard_n07.png                  RGCard_p07.png
 Provide the two helpers and forbid string surgery anywhere else:
 
 ```python
-def card_id_to_stem(c: int) -> str: ...   # -7 -> "RGCard-m07"
-def stem_to_card_id(s: str) -> int: ...   # "RGCard-m07" -> -7
+def card_id_to_stem(c: int) -> str: ...  # -7 -> "RGCard-m07"
+def stem_to_card_id(s: str) -> int: ...  # "RGCard-m07" -> -7
 ```
 
 Zero-pad to 2 digits so lexical sort == numeric sort within a sign group.

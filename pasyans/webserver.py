@@ -1,7 +1,7 @@
 """
 pasyans.webserver -- embedded REST + minimal HTML layer (Web Server Plan).
 
-Phase 1 of ``docs/WEB_BRIDGE_PLAN.md``: identity & pairing, plus the
+Phase 1 of ``docs/archive/WEB_BRIDGE_PLAN.md``: identity & pairing, plus the
 ``--port``-gated server bootstrap.  The server runs **in the same process** as
 the Tk app and is a thin view onto the single authoritative ``BoardModel``.
 
@@ -39,6 +39,7 @@ from collections import deque
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from ._version import __version__
 from .model import UNSET_CARD
 
 __all__ = ["Client", "PairingStore", "start_server"]
@@ -596,6 +597,13 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 				self.close_connection = True
 				return
 			path = self.path.split("?", 1)[0]
+			if path == "/health":
+				uptime = time.monotonic() - self.server._start_time  # type: ignore[attr-defined]
+				self._send_json(
+					200,
+					{"status": "ok", "version": __version__, "uptime_s": round(uptime, 1)},
+				)
+				return
 			if path == "/":
 				self._send_html(200, _load_board_html())
 				return
@@ -876,6 +884,8 @@ def start_server(
 		(host, port),
 		_make_handler(store, model, card_defs, card_png, slot_images, card_size=card_size),
 	)
+	httpd._start_time = time.monotonic()  # type: ignore[attr-defined]
+	httpd.daemon_threads = True
 	thread = threading.Thread(target=httpd.serve_forever, daemon=True)
 	thread.start()
 	httpd._pasyans_thread = thread  # type: ignore[attr-defined]  # keep a handle so it is not GC'd

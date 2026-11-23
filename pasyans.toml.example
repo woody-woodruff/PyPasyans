@@ -1,0 +1,50 @@
+# pasyans.toml.example
+#
+# Copy this file to ``pasyans.toml`` in the project root to set defaults without
+# passing flags on every run.  Precedence: built-in defaults < this file < CLI flags.
+# Keys are the parser dest names (long flags with dashes turned to underscores).
+# Unknown keys are reported and ignored, so a typo never silently changes a real option.
+#
+# Usage:
+#   cp pasyans.toml.example pasyans.toml
+#   python3 pasyans4.py --sources /path/to/LoremIpsoCards
+
+# Directory of numbered source card images (required at runtime).
+# Equivalent to --sources.
+# sources = "LoremIpsoCards"
+
+# Seed the RNG for reproducible deals.  Omit for a fresh random deal each run.
+# Equivalent to --seed.
+# seed = 42
+
+# Card face size in pixels.  Equivalent to --size.
+# size = 120
+
+# Board grid as [rows, cols].  Equivalent to --rows / --cols.
+# grid = [2, 2]
+
+# Edge-value ceiling for generated cards.  Equivalent to --edge-range.
+# edge_range = 12
+
+# Allow only one match per card pair.  Equivalent to --match-once.
+# match_once = true
+
+# Suppress duplicate card faces in the deck.  Equivalent to --no-duplicates.
+# no_duplicates = false
+
+# Draw a visible border around each card.  Equivalent to --border.
+# border = false
+
+# Start the embedded web bridge on this TCP port.  Equivalent to --port.
+# Omit to disable the web layer entirely.
+# port = 8080
+
+# Split axis for the two-row layout: "horizontal" or "vertical".
+# Equivalent to --split-axis.
+# split_axis = "horizontal"
+
+# Write a structured JSONL log to this path.  Equivalent to --log.
+# log = "pasyans.jsonl"
+
+# Debug level (integer).  Equivalent to --debug.
+# debug = 0

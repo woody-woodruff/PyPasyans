@@ -9,19 +9,16 @@ Contains the deck constants plus the two composition classes
 import math
 import pathlib
 import random
-import sys
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+from .errors import DeckError
 from .log import get_logger
 
 _log = get_logger("deck")
 
 # ``compose_set`` lives in utils/ next to the package root.
-_UTILS_DIR = pathlib.Path(__file__).resolve().parent.parent / "utils"
-if str(_UTILS_DIR) not in sys.path:
-	sys.path.insert(0, str(_UTILS_DIR))
 
 
 ############################################################################################################################
@@ -94,7 +91,7 @@ class CardDataGenerator:
 		                (fewer than 4 distinct values available for one card).
 		"""
 		if not self.allow_duplicates and len(self._pool) < 4:
-			raise ValueError(
+			raise DeckError(
 				f"edge_range={self.edge_range} provides only {len(self._pool)} "
 				"distinct values but each card needs 4 unique edges when "
 				"--no-duplicates is set.  Increase --edge-range to at least 4."
@@ -183,7 +180,7 @@ class WedgeCompositor:
 	"""
 
 	def __init__(self, source_dir, card_size: int, seed=None, bg_colour=(15, 10, 30)) -> None:
-		import compose_set as _cs
+		from . import compose as _cs
 
 		self._cs = _cs
 		self.card_size = card_size

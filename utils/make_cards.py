@@ -34,11 +34,11 @@ import argparse
 import pathlib
 import sys
 
-_HERE = pathlib.Path(__file__).resolve().parent
+_HERE = pathlib.Path(__file__).resolve().parent.parent
 if str(_HERE) not in sys.path:
 	sys.path.insert(0, str(_HERE))
 
-import compose_set as cs
+from pasyans import compose as cs
 
 
 def load_cardlist(path: pathlib.Path) -> list[list[int]]:

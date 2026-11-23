@@ -21,7 +21,7 @@ for p in (ROOT, ROOT / "utils"):
 	if str(p) not in sys.path:
 		sys.path.insert(0, str(p))
 
-import compose_set as cs
+from pasyans import compose as cs
 
 FIXTURES = ROOT / "LoremIpsoCards"  # 50 numbered sources; '15-*' appears 3x
 

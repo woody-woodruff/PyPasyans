@@ -1,0 +1,14 @@
+# CODEOWNERS — defines who reviews changes to specific paths.
+# GitHub requires at least one owner per rule.
+# Format: <pattern> <owner1> <owner2> ...
+
+# Everything defaults to the project maintainer.
+* @woody-gs
+
+# Documentation changes.
+docs/ @woody-gs
+
+# CI and tooling.
+.github/ @woody-gs
+Makefile @woody-gs
+pyproject.toml @woody-gs

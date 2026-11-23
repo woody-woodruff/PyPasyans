@@ -19,7 +19,7 @@ for p in (ROOT, ROOT / "utils"):
 
 import compose_set as cs
 
-from pasyans.cli import _build_arg_parser
+from pasyans.cli import build_parser
 from pasyans.deck import (
 	DECK_SIZE,
 	GRID_SIZE,
@@ -43,11 +43,11 @@ class TestConstants(unittest.TestCase):
 class TestArgParser(unittest.TestCase):
 	def test_sources_alias(self):
 		# --sources is an alias of --source-images.
-		args = _build_arg_parser().parse_args(["--sources", "x"])
+		args = build_parser().parse_args(["--sources", "x"])
 		self.assertEqual(str(args.source_images), "x")
 
 	def test_defaults(self):
-		args = _build_arg_parser().parse_args([])
+		args = build_parser().parse_args([])
 		self.assertEqual(args.size, 300)
 		self.assertIsNone(args.seed)
 

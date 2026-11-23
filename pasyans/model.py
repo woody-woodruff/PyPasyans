@@ -1,7 +1,7 @@
 """
 pasyans.model -- pure board state for the Pasyans engines.
 
-Phase 0 of the Web Server Plan (docs/WEB_BRIDGE_PLAN.md): a faithful, Tk-free
+Phase 0 of the Web Server Plan (docs/archive/WEB_BRIDGE_PLAN.md): a faithful, Tk-free
 extraction of the board state and rules that currently live as module globals
 and free functions in ``pasyans4.py``.  This module holds **only** the model
 (numpy state + the mystical RNG); it imports no Tkinter, PIL, or file-dialog

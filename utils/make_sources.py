@@ -37,12 +37,13 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw
 
-_HERE = pathlib.Path(__file__).resolve().parent
+_HERE = pathlib.Path(__file__).resolve().parent.parent
 if str(_HERE) not in sys.path:
 	sys.path.insert(0, str(_HERE))
 
-import compose_set as cs
 from make_cards import load_cardlist
+
+from pasyans import compose as cs
 
 SLOTS = cs.SLOTS  # ('top', 'left', 'bottom', 'right')
 S = cs.S  # supersampled square size
