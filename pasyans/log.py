@@ -87,3 +87,28 @@ def configure_logging(level: int = logging.INFO) -> logging.Logger:
 	root.propagate = False
 	root._pasyans_configured = True  # type: ignore[attr-defined]
 	return root
+
+
+def level_from_name(name: str | None, default: int = logging.INFO) -> int:
+	"""Map a level *name* (e.g. ``"debug"``) to its numeric logging level.
+
+	Accepts any case and surrounding whitespace.  Unknown, empty, or ``None``
+	names fall back to ``default`` so a bad config value degrades gracefully at
+	startup rather than crashing — config-file values are not validated by the
+	argument parser's ``choices`` (they arrive via ``set_defaults``), so this is
+	the place that absorbs a typo like ``log = "verbose"``.
+
+	Args:
+	    name: Level name such as ``"debug"`` / ``"info"`` / ``"warning"`` /
+	        ``"error"`` (case-insensitive), or ``None``.
+	    default: Level returned when *name* is missing or unrecognised.
+
+	Returns:
+	    The corresponding ``logging`` level int (e.g. ``10`` for ``"debug"``).
+	"""
+	if not name:
+		return default
+	level = logging.getLevelName(str(name).strip().upper())
+	# getLevelName returns the int for a known name, or a "Level X" string for
+	# an unknown one; only accept the int.
+	return level if isinstance(level, int) else default

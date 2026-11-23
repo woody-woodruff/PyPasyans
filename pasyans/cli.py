@@ -123,6 +123,23 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 		dest="debug",
 	)
 	p.add_argument(
+		"--log",
+		metavar="LEVEL",
+		choices=["debug", "info", "warning", "error"],
+		default="info",
+		help=("diagnostic log verbosity (default: info).  A config-file 'log' key sets the default; this flag overrides it."),
+	)
+	p.add_argument(
+		"-c",
+		"--config",
+		metavar="PATH",
+		help=(
+			"path to a TOML config file supplying defaults for the options below "
+			"(explicit flags on the command line still win). Keys are the long-flag "
+			"names, e.g. port = 8080, edge-range = 12, match-once = true."
+		),
+	)
+	p.add_argument(
 		"-b",
 		"--border",
 		help="Highlight-border thickness in pixels for matched cards.",
@@ -187,3 +204,28 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 	)
 
 	return p
+
+
+def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -> argparse.Namespace:
+	"""Parse *argv* with an optional TOML config layer applied as defaults.
+
+	Two passes: first discover ``--config`` (and any explicit flags), then load
+	that file and set its values as parser defaults, then re-parse so the usual
+	precedence holds — **built-in defaults < config file < explicit CLI flags**.
+	When no ``--config`` is given this is exactly ``parser.parse_args(argv)``.
+
+	Args:
+	    parser: A parser built by :func:`_build_arg_parser` (kept by the caller for
+	        ``parser.error(...)`` during validation).
+	    argv: Argument list (defaults to ``sys.argv[1:]``).
+
+	Returns:
+	    The parsed namespace.
+	"""
+	from pasyans.config import apply_config_defaults, load_config  # local import: avoids import cycle at module load
+
+	pre, _ = parser.parse_known_args(argv)
+	config_path = getattr(pre, "config", None)
+	if config_path:
+		apply_config_defaults(parser, load_config(config_path))
+	return parser.parse_args(argv)

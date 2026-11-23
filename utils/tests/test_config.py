@@ -1,0 +1,155 @@
+"""
+utils.tests.test_config -- tests for the optional TOML config layer.
+
+Covers :mod:`pasyans.config` and the two-pass ``parse_args`` precedence
+(built-in defaults < config file < explicit CLI flags).  Headless: writes TOML
+fixtures under ``tmp_path`` and parses with the real engine parser.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import pytest
+
+from pasyans.cli import _build_arg_parser, parse_args
+from pasyans.config import apply_config_defaults, load_config
+from pasyans.log import level_from_name
+
+
+def test_load_config_flat(tmp_path):
+	cfg = tmp_path / "p.toml"
+	cfg.write_text("port = 8080\nseed = 42\nmatch-once = true\n", encoding="utf-8")
+	data = load_config(cfg)
+	assert data["port"] == 8080
+	assert data["seed"] == 42
+	assert data["match-once"] is True
+
+
+def test_load_config_pasyans_table(tmp_path):
+	cfg = tmp_path / "p.toml"
+	cfg.write_text("[pasyans]\nport = 9000\n", encoding="utf-8")
+	assert load_config(cfg) == {"port": 9000}
+
+
+def test_load_config_missing_is_empty(tmp_path):
+	assert load_config(tmp_path / "nope.toml") == {}
+
+
+def test_load_config_malformed_is_empty(tmp_path):
+	cfg = tmp_path / "bad.toml"
+	cfg.write_text("this is = = not toml", encoding="utf-8")
+	assert load_config(cfg) == {}
+
+
+def test_apply_known_keys_and_ignore_unknown():
+	parser = _build_arg_parser()
+	applied = apply_config_defaults(parser, {"port": 7000, "nonsense": 1})
+	assert applied == {"port": 7000}
+	assert parser.get_default("port") == 7000
+
+
+def test_apply_normalises_dashes():
+	parser = _build_arg_parser()
+	apply_config_defaults(parser, {"edge-range": 12})
+	assert parser.get_default("edge_range") == 12
+
+
+def test_apply_grid_pair_converted():
+	parser = _build_arg_parser()
+	apply_config_defaults(parser, {"rows": [2, 2]})
+	assert parser.get_default("rows") == (2, 2)
+
+
+def test_apply_does_not_override_config_dest():
+	parser = _build_arg_parser()
+	applied = apply_config_defaults(parser, {"config": "/somewhere"})
+	assert "config" not in applied
+
+
+def test_precedence_builtin_then_config_then_cli(tmp_path):
+	cfg = tmp_path / "p.toml"
+	cfg.write_text("port = 8080\nseed = 7\n", encoding="utf-8")
+
+	# Built-in default (no config, no flag).
+	assert parse_args(_build_arg_parser(), []).port is None
+
+	# Config fills the default.
+	ns = parse_args(_build_arg_parser(), ["--config", str(cfg)])
+	assert ns.port == 8080 and ns.seed == 7
+
+	# Explicit CLI flag beats the config value.
+	ns = parse_args(_build_arg_parser(), ["--config", str(cfg), "--port", "9999"])
+	assert ns.port == 9999 and ns.seed == 7
+
+
+def test_no_config_is_plain_parse():
+	ns = parse_args(_build_arg_parser(), ["--port", "1234", "--seed", "5"])
+	assert ns.port == 1234 and ns.seed == 5
+
+
+def test_bool_flag_from_config(tmp_path):
+	cfg = tmp_path / "p.toml"
+	cfg.write_text("match-once = true\nidle-safe = true\n", encoding="utf-8")
+	ns = parse_args(_build_arg_parser(), ["--config", str(cfg)])
+	assert ns.match_once is True and ns.idle_safe is True
+
+
+def test_bad_config_path_degrades_to_cli_only(tmp_path):
+	# A missing --config path must not crash; CLI still works.
+	ns = parse_args(_build_arg_parser(), ["--config", str(tmp_path / "missing.toml"), "--port", "5"])
+	assert ns.port == 5
+
+
+@pytest.mark.parametrize("key", ["port", "seed", "edge-range"])
+def test_scalar_types_line_up(tmp_path, key):
+	cfg = tmp_path / "p.toml"
+	cfg.write_text(f"{key} = 3\n", encoding="utf-8")
+	ns = parse_args(_build_arg_parser(), ["--config", str(cfg)])
+	dest = key.replace("-", "_")
+	assert getattr(ns, dest) == 3
+
+
+# --- log level wiring (config 'log' key / --log flag -> configure_logging) ---
+
+
+def test_log_default_is_info():
+	ns = parse_args(_build_arg_parser(), [])
+	assert ns.log == "info"
+
+
+def test_log_level_from_config(tmp_path):
+	cfg = tmp_path / "p.toml"
+	cfg.write_text('log = "debug"\n', encoding="utf-8")
+	ns = parse_args(_build_arg_parser(), ["--config", str(cfg)])
+	assert ns.log == "debug"
+
+
+def test_log_cli_overrides_config(tmp_path):
+	cfg = tmp_path / "p.toml"
+	cfg.write_text('log = "debug"\n', encoding="utf-8")
+	ns = parse_args(_build_arg_parser(), ["--config", str(cfg), "--log", "error"])
+	assert ns.log == "error"
+
+
+@pytest.mark.parametrize(
+	("name", "expected"),
+	[
+		("debug", logging.DEBUG),
+		("info", logging.INFO),
+		("warning", logging.WARNING),
+		("error", logging.ERROR),
+		("DEBUG", logging.DEBUG),  # case-insensitive
+		("  Info  ", logging.INFO),  # whitespace-tolerant
+	],
+)
+def test_level_from_name_known(name, expected):
+	assert level_from_name(name) == expected
+
+
+@pytest.mark.parametrize("name", [None, "", "verbose", "trace", 123])
+def test_level_from_name_falls_back(name):
+	# Unknown / empty / non-string names degrade to the default (INFO), so a
+	# bad config value can't crash startup.
+	assert level_from_name(name) == logging.INFO
+	assert level_from_name(name, default=logging.ERROR) == logging.ERROR

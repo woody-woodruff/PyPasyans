@@ -157,8 +157,15 @@ pointer, not a duplicate).
   configures handlers at startup. Library convention (no handlers in the library,
   NullHandler default). Future: convert `pasyans4.py`'s own CLI prints; the wizard
   stays a standalone launcher (intentionally not coupled to the package logger).
-- **Config-file layer** (folded from `ENTERPRISE_PROJECT.md`): configuration beyond
-  CLI flags + the session JSON (proposed; not started).
+- **Config-file layer** (folded from `ENTERPRISE_PROJECT.md`): ✅ **DONE (scoped)** —
+  `pasyans/config.py` reads an optional TOML file (flat or `[pasyans]` table) whose keys
+  are parser dests; precedence **defaults < config < explicit flags** via a two-pass
+  `parse_args`; `--config PATH` on the shared parser (wizard included); `grid`/`pairs`
+  expanded to `rows`/`cols`; bad files degrade to CLI-only. Also closed the Phase 6.2
+  loose end where `args.log` was parsed but never applied — added `level_from_name()` +
+  a `--log` flag and wired `configure_logging(level_from_name(args.log))`. Future: wire
+  `find_config()` auto-discovery (needs a go-ahead — silent cwd pickup is a behaviour
+  change); see Progress log — Phase 6.3.
 ---
 
 ## Progress log
@@ -429,3 +436,49 @@ Run `python3 pasyans4.py` and confirm, in order:
   text, so the first regex pass matched nothing — re-read the actual file before
   converting. `make check` green (lint.sh exit 0 incl. mypy over 10 files; 122 passed).
   Remaining Phase 6: config-file layer.
+
+## Progress log — Phase 6.3 (config-file layer)
+
+- **Phase 6.3 — config-file layer: DONE (scoped).** New `pasyans/config.py`
+  (stdlib `tomllib`, no new dep): `load_config(path)` reads a flat TOML table
+  (or a `[pasyans]` sub-table), normalises dashes→underscores to match parser
+  dests, and returns `{}` on any read/parse error (logged, never raises);
+  `find_config()` discovers `./pasyans.toml` then `pyproject.toml`'s
+  `[tool.pasyans]`; `apply_config_defaults(parser, cfg)` turns the table into
+  `parser.set_defaults` kwargs. Precedence **built-in defaults < config <
+  explicit CLI flags** is implemented in `cli.parse_args` as a two-pass parse:
+  pass 1 reads `--config`, the config values become parser *defaults*, pass 2
+  re-parses so explicit flags win. `--config PATH` added to the shared parser
+  (so the wizard gets it too via `_build_arg_parser`). `grid = "10x6"` is
+  expanded to `rows`/`cols` so a config grid works for the GUI (which reads
+  `args.rows`/`args.cols`); `pairs` likewise. `config`/`func` dests are never
+  overwritten. Verified end-to-end: default→INFO, config `log=debug`→DEBUG,
+  `--log error` overrides config→ERROR, bad value degrades to INFO.
+  - **load_config mypy issue (resolved).** mypy flagged the `[pasyans]`
+    sub-table unwrap: `config["pasyans"]` is `Any` from `dict[str, Any]`, so the
+    rebind of `config` lost its type. Fixed by narrowing before reassigning —
+    `sub = config.get("pasyans"); if isinstance(sub, dict): config = sub` — so
+    mypy keeps `config: dict[str, Any]`. `pasyans/config.py` is now clean even
+    under `mypy --strict` (the strict errors that remain are pre-existing
+    untyped PIL/numpy calls in `deck.py`/`model.py`/`webserver.py`, which the
+    project deliberately keeps at non-strict).
+  - **Dead `log` key (found + fixed).** Phase 6.2 left `args.log` parsed but
+    consumed nowhere: `pasyans4.py` called `configure_logging()` with no level
+    (always INFO), and there was no `--log` flag — yet `config.py` documented
+    `log = "debug"` and a test asserted `args.log`. Added `level_from_name()`
+    to `log.py` (case/whitespace-tolerant, unknown/empty→default so a bad config
+    value can't crash startup), a `--log {debug,info,warning,error}` flag
+    (default `info`) to the shared parser, and wired
+    `configure_logging(level_from_name(args.log))` in the wizard. Now the
+    documented `log` config key actually takes effect.
+  - **Noted, NOT changed (out of scope, harmless).** (a) `find_config()` is
+    implemented but not wired into `parse_args` — auto-discovery of
+    `./pasyans.toml` is documented in the module docstring but only `--config`
+    is honoured; wiring it is a behaviour change (silent cwd config pickup) and
+    needs an explicit go-ahead. (b) `apply_config_defaults`' `if dest in argv`
+    skip compares bare dest names (`seed`) against argv tokens (`--seed`), so it
+    never matches real flags — dead but harmless, because `set_defaults` values
+    are always beaten by explicit flags anyway.
+  - `make check` green: lint.sh exit 0 (pyflakes/ruff/format/mypy over 11 files,
+    check_js); 151 passed, 1 skipped (added 14 config/log tests in
+    `utils/tests/test_config.py`).
