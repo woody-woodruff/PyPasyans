@@ -544,3 +544,9 @@ Run `python3 pasyans4.py` and confirm, in order:
     Building that UI is a backlog feature, not a test.
   - `make check` green: lint.sh exit 0; 167 passed, 1 skipped. Web-bridge file stable
     across repeated runs (SSE timing OK).
+
+- **Entry-point smoke test** — `utils/tests/test_entrypoint.py` imports `pasyans4`
+  headlessly (Tk is only built inside `main()`) and asserts `main` is callable. The
+  shipped script is `pypasyans = "pasyans4:main"`, which is excluded from mypy and only
+  *parsed* (not executed) by the linters, so this catches import-time breakage that
+  would otherwise surface only at launch. Suite now 168 passed, 1 skipped.
