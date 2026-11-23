@@ -136,8 +136,17 @@ pointer, not a duplicate).
   These have never been exercised by hand — they are the highest-value
   unverified surface.
 - **Untested web-bridge paths** (view-parity §3.3):
-  - the `blocked` rejection reason has **no test** — add one;
-  - the reply path is only tested single-client — add a multi-client test.
+  - the `blocked` rejection reason has **no test** — ✅ **DONE (with a correction)** —
+    added `test_blocked_ip_connection_is_dropped`. Finding: the plan's premise was
+    slightly off. A *blocked* IP is **not** answered with a `reason` body — `do_GET`/
+    `do_POST` close the connection with no HTTP response (D14), so the request fails at
+    the transport layer. The test asserts that drop. Side note: this makes the `"blocked"`
+    branch of `_auth_reason` unreachable over HTTP (the drop precedes routing) — harmless
+    defensive code, left in place.
+  - the reply path is only tested single-client — ✅ **DONE** — added
+    `test_replies_are_isolated_per_client` (store-level: per-token queues never
+    cross) and `test_operator_reply_is_per_client_over_sse` (two live SSE streams
+    each drain only their own token's reply).
 - **JS syntax gate** (view-parity §8): ✅ **DONE** — `utils/check_js.py` runs
   `node --check` on the inline `<script>` of `pasyans/web/*.html`, wired into
   `lint.sh` (CI-enforced; self-skips without node).

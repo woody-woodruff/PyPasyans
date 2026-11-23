@@ -68,6 +68,36 @@ def test_pending_and_approved_snapshots():
 	assert {c.name for c in store.approved()} == {"b"}
 
 
+def test_replies_are_isolated_per_client():
+	# Operator replies are keyed by token: a reply queued for one client must
+	# never surface in another's queue (D14 -- no cross-client leakage).
+	store = PairingStore()
+	a = store.pair("alice", "10.0.0.1")
+	b = store.pair("bob", "10.0.0.2")
+	store.approve(a.token)
+	store.approve(b.token)
+
+	assert store.queue_reply(a.token, "hi alice") is True
+	assert store.queue_reply(b.token, "hi bob") is True
+
+	# Each client drains only its own reply, in order.
+	assert store.take_replies(a.token) == ["hi alice"]
+	assert store.take_replies(b.token) == ["hi bob"]
+
+	# Draining is destructive: a second take is empty for both.
+	assert store.take_replies(a.token) == []
+	assert store.take_replies(b.token) == []
+
+
+def test_queue_reply_unknown_token_is_noop():
+	store = PairingStore()
+	a = store.pair("alice", "10.0.0.1")
+	store.approve(a.token)
+	# An unknown token is rejected and nothing is queued for the real client.
+	assert store.queue_reply("nope", "leak?") is False
+	assert store.take_replies(a.token) == []
+
+
 # --------------------------------------------------------------------------- #
 # HTTP helpers + fixtures
 # --------------------------------------------------------------------------- #
@@ -589,6 +619,37 @@ def test_operator_reply_reaches_that_client_over_sse(board_server):
 		es.close()
 
 
+def test_operator_reply_is_per_client_over_sse(board_server):
+	# Two approved clients both stream /events.  Each stream drains only its own
+	# token's replies (store.take_replies(self._token())), so a reply addressed to
+	# one client must never surface on the other's stream.  Positive on both
+	# streams -- no reliance on asserting absence over a blocking read.
+	store, base, _model = board_server
+	token_a = _approve(store, base, name="alice")
+	token_b = _approve(store, base, name="bob")
+	es_a = urllib.request.urlopen(f"{base}/events?token={token_a}", timeout=5)
+	es_b = urllib.request.urlopen(f"{base}/events?token={token_b}", timeout=5)
+
+	def first_msg(es):
+		for _ in range(40):
+			if not es.readline().decode().startswith("event: msg"):
+				continue
+			return json.loads(es.readline().decode().split("data: ", 1)[1])["text"]
+		return None
+
+	try:
+		es_a.readline()  # prime: each stream's initial version frame
+		es_b.readline()
+		assert _post(f"{base}/operator/reply", {"id": token_a, "text": "for alice"})[0] == 200
+		assert _post(f"{base}/operator/reply", {"id": token_b, "text": "for bob"})[0] == 200
+		# Each stream's reply is its own -- never the other client's.
+		assert first_msg(es_a) == "for alice"
+		assert first_msg(es_b) == "for bob"
+	finally:
+		es_a.close()
+		es_b.close()
+
+
 def test_operator_reply_rejects_unknown_token(board_server):
 	_store, base, _model = board_server
 	assert _post(f"{base}/operator/reply", {"id": "nope", "text": "hi"})[0] == 404
@@ -658,3 +719,16 @@ def test_denied_token_is_not_reported_as_pending(board_server):
 	assert code == 401
 	# "pending" here is the bug this guards: the page would wait forever.
 	assert json.loads(raw)["reason"] == "denied"
+
+
+def test_blocked_ip_connection_is_dropped(board_server):
+	# Unlike pending/stale/denied (which return 401 + a reason), a *blocked* IP is
+	# silently dropped: do_GET/do_POST close the connection with no HTTP response
+	# (D14), so the request fails at the transport layer -- there is no reason body
+	# to read.  (The "blocked" branch of _auth_reason is therefore unreachable over
+	# HTTP; the drop happens before routing.)
+	store, base, _model = board_server
+	tok = _approve(store, base, name="mallory")
+	store.block(tok)  # records the client IP (127.0.0.1) as blocked this session
+	with pytest.raises((urllib.error.URLError, ConnectionResetError)):
+		urllib.request.urlopen(f"{base}/board?token={tok}", timeout=5)
