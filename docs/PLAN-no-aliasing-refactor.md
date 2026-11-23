@@ -1,10 +1,11 @@
 # Plan — No-Aliasing Refactor & Remaining Work
 
 Status: **Phases 0–5 + loose ends complete; Phase 6 automated backlog complete**
-(see Progress log). The only Phase 6 item left is a *feature to build*, not a test to
-add: an operator-side recent-clicks pane + reply button (the JSON API exists and is
-tested; no UI consumes it). Supersedes the forward-looking parts of
-`docs/REFACTOR_PASYANS4.md` (which stays as the dead-code / history record).
+(see Progress log). The operator friend-view panel (recent-clicks pane + reply button)
+**does exist** — `open_pairing_dialog` in `pasyans/gui_dialogs.py`; its store contract
+(`clicks_since` cursor + per-token `queue_reply`) is tested, only its Tk widget wiring is
+untested (a `Toplevel` needs a display, so it can't run in the headless suite).
+Supersedes the forward-looking parts of `docs/REFACTOR_PASYANS4.md` (dead-code/history).
 
 Goal: make `BoardModel` the single, authoritative owner of board state with
 **no aliasing and no name-translation layer**, then carry the remaining
@@ -133,20 +134,24 @@ item against that doc before starting (it is the source of truth; this is a
 pointer, not a duplicate).
 
 - **Friend-view manual launch checks** (view-parity §3.2, "Never launched") —
-  **automated where the feature exists; one is a feature gap, not a test gap:**
+  **automated where it can be; the rest is a genuine manual-only check (Tk), not a gap:**
   - *"re-pair after a server restart, confirm pairing survives"* — ✅ **automated** by
     `test_approved_client_survives_server_restart`. The store is in-memory and is
     *reused* across a server restart (the `PairingStore` outlives the HTTP server), so an
     approved token stays valid on a fresh server bound to a new port — no re-pairing.
     (There is no disk persistence; "survives" = the store instance persists.)
-  - *"Recent clicks pane and reply button render"* — ⚠️ **feature gap.** No operator UI
-    exists for this anywhere: the Tk app never calls `clicks_since`/`queue_reply`, and
-    there is no operator HTML page — only the JSON API (`GET /operator/clicks`,
-    `POST /operator/reply`), which **is** tested (`test_click_is_logged_for_operator`,
-    the reply tests). The friend view *receives* the operator's reply (`#opmsg`); that
-    receiving pane is now structure-tested by `test_friend_view_page_has_reply_and_details_panes`.
-    Building the operator-side recent-clicks pane + reply button (Tk or a small operator
-    page) is a **feature to build**, not a test to add — flagged for the backlog.
+  - *"Recent clicks pane and reply button render"* — the panel **exists**: it is
+    `open_pairing_dialog` in `pasyans/gui_dialogs.py` (extracted from `pasyans4.py` in
+    Phase 4) — a "Recent clicks" feed (`clicks_box`) plus a reply entry + **Reply** button.
+    *(An earlier revision of this plan wrongly called this a "feature gap" — it was an
+    incomplete search that missed `gui_dialogs.py`; corrected here.)* Its **store contract**
+    is tested (`clicks_since` cursor via `test_click_is_logged_for_operator`; per-token
+    `queue_reply` via the reply-isolation tests), and the friend-side receiving pane
+    (`#opmsg`) is structure-tested. What is **not** tested is the dialog's own Tk wiring
+    (`_send_reply` → `queue_reply(target)`, `_poll_clicks` retargeting) — it builds a
+    `Toplevel`, so it needs a display and can't run in the headless suite. This remains a
+    **manual launch check** (run the app, open the Friends window, watch a browser click
+    appear and reply to it), not something to fake in CI.
 - **Untested web-bridge paths** (view-parity §3.3):
   - the `blocked` rejection reason has **no test** — ✅ **DONE (with a correction)** —
     added `test_blocked_ip_connection_is_dropped`. Finding: the plan's premise was
@@ -538,10 +543,13 @@ Run `python3 pasyans4.py` and confirm, in order:
     "pairing survives" check (there is no disk persistence).
   - Friend-view structure — `test_friend_view_page_has_reply_and_details_panes`: the
     served friend-view page ships the `#opmsg` (operator-reply) and `#details` panes.
-  - **Feature gap (NOT a test gap):** the operator-side *recent-clicks pane + reply
-    button* have no UI anywhere — the Tk app never calls `clicks_since`/`queue_reply`
-    and there is no operator HTML page; only the JSON API exists (and is tested).
-    Building that UI is a backlog feature, not a test.
+  - **Correction (my earlier error):** I had flagged the operator *recent-clicks pane +
+    reply button* as a "feature gap / no UI anywhere." That was **wrong** — an incomplete
+    search that grepped only `pasyans4.py`/`pasyans-wizard.py` and missed `pasyans/gui_dialogs.py`.
+    The panel exists: `open_pairing_dialog` there builds a "Recent clicks" feed and a reply
+    entry + Reply button (`_send_reply` → `store.queue_reply(target)`, retargeted to the
+    most-recent clicker by `_poll_clicks`). Its store contract is tested; only its Tk
+    `Toplevel` wiring is untested (needs a display). It stays a manual launch check.
   - `make check` green: lint.sh exit 0; 167 passed, 1 skipped. Web-bridge file stable
     across repeated runs (SSE timing OK).
 
