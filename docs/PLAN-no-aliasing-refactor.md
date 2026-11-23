@@ -2,9 +2,10 @@
 
 Status: **Phases 0–5 + loose ends complete; Phase 6 automated backlog complete**
 (see Progress log). The operator friend-view panel (recent-clicks pane + reply button)
-**does exist** — `open_pairing_dialog` in `pasyans/gui_dialogs.py`; its store contract
-(`clicks_since` cursor + per-token `queue_reply`) is tested, only its Tk widget wiring is
-untested (a `Toplevel` needs a display, so it can't run in the headless suite).
+**does exist** — `open_pairing_dialog` in `pasyans/gui_dialogs.py`. Its pure logic is now
+extracted and tested headlessly (`format_time`/`format_click_line`/`next_reply_target` +
+the `clicks_since`/`queue_reply` store contract); only the thin Tk glue (widget build,
+`_send_reply` button wiring) remains a manual check (a `Toplevel` needs a display).
 Supersedes the forward-looking parts of `docs/REFACTOR_PASYANS4.md` (dead-code/history).
 
 Goal: make `BoardModel` the single, authoritative owner of board state with
@@ -147,11 +148,12 @@ pointer, not a duplicate).
     incomplete search that missed `gui_dialogs.py`; corrected here.)* Its **store contract**
     is tested (`clicks_since` cursor via `test_click_is_logged_for_operator`; per-token
     `queue_reply` via the reply-isolation tests), and the friend-side receiving pane
-    (`#opmsg`) is structure-tested. What is **not** tested is the dialog's own Tk wiring
-    (`_send_reply` → `queue_reply(target)`, `_poll_clicks` retargeting) — it builds a
-    `Toplevel`, so it needs a display and can't run in the headless suite. This remains a
-    **manual launch check** (run the app, open the Friends window, watch a browser click
-    appear and reply to it), not something to fake in CI.
+    (`#opmsg`) is structure-tested. The dialog's **pure logic is now extracted** into
+    module-level functions — `format_time`, `format_click_line` (the feed line, using the
+    event's wall-clock `ts`) and `next_reply_target` (retarget the reply to the newest
+    clicker) — and covered headlessly by `utils/tests/test_gui_dialogs.py`. What remains a
+    **manual launch check** is only the thin Tk glue (building the `Toplevel`, the
+    `_send_reply` button wiring) — it needs a display and can't run in the headless suite.
 - **Untested web-bridge paths** (view-parity §3.3):
   - the `blocked` rejection reason has **no test** — ✅ **DONE (with a correction)** —
     added `test_blocked_ip_connection_is_dropped`. Finding: the plan's premise was
@@ -548,8 +550,9 @@ Run `python3 pasyans4.py` and confirm, in order:
     search that grepped only `pasyans4.py`/`pasyans-wizard.py` and missed `pasyans/gui_dialogs.py`.
     The panel exists: `open_pairing_dialog` there builds a "Recent clicks" feed and a reply
     entry + Reply button (`_send_reply` → `store.queue_reply(target)`, retargeted to the
-    most-recent clicker by `_poll_clicks`). Its store contract is tested; only its Tk
-    `Toplevel` wiring is untested (needs a display). It stays a manual launch check.
+    most-recent clicker by `_poll_clicks`). Its store contract is tested; its pure logic is
+    now extracted + tested (see the refactor entry below); only the Tk `Toplevel` glue
+    remains a manual launch check.
   - `make check` green: lint.sh exit 0; 167 passed, 1 skipped. Web-bridge file stable
     across repeated runs (SSE timing OK).
 
@@ -558,3 +561,27 @@ Run `python3 pasyans4.py` and confirm, in order:
   shipped script is `pypasyans = "pasyans4:main"`, which is excluded from mypy and only
   *parsed* (not executed) by the linters, so this catches import-time breakage that
   would otherwise surface only at launch. Suite now 168 passed, 1 skipped.
+
+
+## Progress log — operator friend-view dialog: extract pure logic (testability)
+
+- **Refactor — `pasyans/gui_dialogs.py`:** lifted the operator friend-view dialog's
+  pure logic out of the `Toplevel`-building `open_pairing_dialog` into module-level,
+  headlessly-testable functions:
+  - `format_time(ts)` — the `HH:MM:SS` stamp (was the nested `_fmt_time`), now shared by
+    the client list and the click feed.
+  - `format_click_line(event)` — one Recent-clicks feed line, using the event's
+    wall-clock `ts` (not the monotonic `seq`).
+  - `next_reply_target(events)` — `(token, name)` of the newest clicker, or `None` when
+    there are no events; `_poll_clicks` now retargets the reply through it.
+  `_refresh` and `_poll_clicks` were rewired to call these; behaviour is unchanged. The
+  functions are duck-typed (return-annotated only) to match the module's existing style
+  and avoid a new import.
+- **Tests — `utils/tests/test_gui_dialogs.py`** (new, headless): `format_time` matches
+  local `strftime`; `format_click_line` uses `ts` not `seq` and the exact spacing;
+  `next_reply_target` returns `None` on empty and the most-recent clicker otherwise.
+- **What this changes about the manual check:** the dialog's *logic* (feed formatting +
+  reply targeting) is now covered in CI; only the thin Tk glue (window build, the
+  `_send_reply` button wiring) stays a manual launch check.
+- `make check` green: lint.sh exit 0 (pyflakes/ruff/format/mypy over 30 files, check_js);
+  172 passed, 1 skipped (+4).

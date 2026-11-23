@@ -43,6 +43,37 @@ def copy_share_link(win, web_server) -> None:
 	win.clipboard_append(link)
 
 
+def format_time(ts: float) -> str:
+	"""Format a wall-clock timestamp as ``HH:MM:SS``.
+
+	Shared by the Recent-clicks feed and the client list.  Pure (no Tk), so it is
+	unit-testable without a display.
+	"""
+	return datetime.fromtimestamp(ts).strftime("%H:%M:%S")
+
+
+def format_click_line(event) -> str:
+	"""Render one browser card-turn as a single Recent-clicks feed line.
+
+	Uses the event's wall-clock ``ts`` (not the monotonic ``seq`` counter) for the
+	time.  Pure (no Tk), so the feed's formatting is unit-testable headlessly.
+	"""
+	return f"{format_time(event.ts)}  {event.name}  turned ({event.x},{event.y})"
+
+
+def next_reply_target(events) -> tuple[str, str] | None:
+	"""Return ``(token, name)`` of whoever turned a card most recently.
+
+	The operator's reply is retargeted to the newest clicker on each poll; returns
+	``None`` when there are no events (nothing to retarget to).  Pure, so the
+	targeting rule is testable without a display.
+	"""
+	if not events:
+		return None
+	last = events[-1]
+	return last.token, last.name
+
+
 def open_pairing_dialog(root, store, web_server) -> None:
 	"""Operator approval window (D6): approve/deny pending web friends.
 
@@ -103,9 +134,6 @@ def open_pairing_dialog(root, store, web_server) -> None:
 	#: Click cursor, so each poll shows only what is new and never repeats.
 	_cursor = [0]
 
-	def _fmt_time(ts: float) -> str:
-		return datetime.fromtimestamp(ts).strftime("%H:%M:%S")
-
 	#: "Allow edits" state, keyed by token, so a refresh rebuild keeps the
 	#: operator's click.  ``_refresh`` destroys and recreates every row on a
 	#: 2s tick; a fresh ``BooleanVar`` per row reset the checkbox out from
@@ -124,7 +152,7 @@ def open_pairing_dialog(root, store, web_server) -> None:
 		for client in pending:
 			row = ttk.Frame(list_frame)
 			row.pack(fill="x", pady=3)
-			label = f"{client.name}  ·  {client.ip}  ·  {_fmt_time(client.first_seen)}"
+			label = f"{client.name}  ·  {client.ip}  ·  {format_time(client.first_seen)}"
 			ttk.Label(row, text=label, style="TLabel").pack(side="left", expand=True, anchor="w")
 			allow = edit_vars.get(client.token)
 			if allow is None:
@@ -186,7 +214,7 @@ def open_pairing_dialog(root, store, web_server) -> None:
 			return
 		clicks_box.configure(state="normal")
 		for e in events:
-			clicks_box.insert("end", f"{_fmt_time(e.ts)}  {e.name}  turned ({e.x},{e.y})\n")
+			clicks_box.insert("end", format_click_line(e) + "\n")
 		lines = int(clicks_box.index("end-1c").split(".")[0])
 		if lines > _CLICK_VIEW_MAX:
 			clicks_box.delete("1.0", f"{lines - _CLICK_VIEW_MAX}.0")
@@ -194,9 +222,11 @@ def open_pairing_dialog(root, store, web_server) -> None:
 		clicks_box.configure(state="disabled")
 		# Reply targets whoever acted most recently; held in a list because
 		# _send_reply reads it at click time.
-		_last[0], _last[1] = events[-1].token, events[-1].name
+		target = next_reply_target(events)
+		if target is not None:
+			_last[0], _last[1] = target
+			reply_to.config(text="Reply to: " + target[1])
 		_cursor[0] = events[-1].seq
-		reply_to.config(text="Reply to: " + events[-1].name)
 
 	# Rebuild the list periodically while the window lives.
 	def _tick():
