@@ -13,7 +13,7 @@ import logging
 import pytest
 
 from pasyans.cli import _build_arg_parser, parse_args
-from pasyans.config import apply_config_defaults, load_config
+from pasyans.config import apply_config_defaults, find_config, load_config
 from pasyans.log import level_from_name
 
 
@@ -153,3 +153,50 @@ def test_level_from_name_falls_back(name):
 	# bad config value can't crash startup.
 	assert level_from_name(name) == logging.INFO
 	assert level_from_name(name, default=logging.ERROR) == logging.ERROR
+
+
+# --- find_config auto-discovery (./pasyans.toml when no --config) ---
+
+
+def test_find_config_finds_pasyans_toml(tmp_path):
+	cfg = tmp_path / "pasyans.toml"
+	cfg.write_text("seed = 7\n", encoding="utf-8")
+	assert find_config(tmp_path) == cfg
+
+
+def test_find_config_none_when_absent(tmp_path):
+	assert find_config(tmp_path) is None
+
+
+def test_parse_args_discovers_config(tmp_path, monkeypatch):
+	# No --config passed; a pasyans.toml in the CWD is picked up automatically.
+	(tmp_path / "pasyans.toml").write_text("seed = 7\nmatch-once = true\n", encoding="utf-8")
+	monkeypatch.chdir(tmp_path)
+	ns = parse_args(_build_arg_parser(), [])
+	assert ns.seed == 7 and ns.match_once is True
+
+
+def test_discovered_config_loses_to_explicit_flag(tmp_path, monkeypatch):
+	# A discovered pasyans.toml sets the default, but an explicit flag still wins.
+	(tmp_path / "pasyans.toml").write_text("seed = 7\n", encoding="utf-8")
+	monkeypatch.chdir(tmp_path)
+	ns = parse_args(_build_arg_parser(), ["--seed", "999"])
+	assert ns.seed == 999
+
+
+def test_explicit_config_skips_discovery(tmp_path, monkeypatch):
+	# When --config is given, CWD discovery is skipped entirely (the stray
+	# pasyans.toml with seed=7 must NOT be read).
+	(tmp_path / "pasyans.toml").write_text("seed = 7\n", encoding="utf-8")
+	other = tmp_path / "other.toml"
+	other.write_text("seed = 9\n", encoding="utf-8")
+	monkeypatch.chdir(tmp_path)
+	ns = parse_args(_build_arg_parser(), ["--config", str(other)])
+	assert ns.seed == 9
+
+
+def test_no_config_and_no_discovery_uses_builtins(tmp_path, monkeypatch):
+	# Empty CWD, no --config: built-in defaults only.
+	monkeypatch.chdir(tmp_path)
+	ns = parse_args(_build_arg_parser(), [])
+	assert ns.seed is None and ns.match_once is False

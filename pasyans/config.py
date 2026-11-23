@@ -21,6 +21,10 @@ option).  The grid ``rows``/``cols`` may be given as a ``[r, c]`` pair; they are
 converted to the same ``(rows, cols)`` tuple the ``--rows``/``--cols`` flags
 produce.  Everything else is taken as-is (TOML ints/bools/strings line up with
 the parser's typed defaults).
+
+When no ``--config`` is passed, ``pasyans.toml`` in the current working
+directory is discovered automatically via :func:`find_config`; pass an explicit
+``--config`` to override that or point elsewhere.
 """
 
 from __future__ import annotations
@@ -62,6 +66,27 @@ def load_config(path: str | pathlib.Path) -> dict[str, object]:
 	if not isinstance(table, dict):
 		table = data
 	return dict(table)
+
+
+def find_config(start: pathlib.Path | None = None) -> pathlib.Path | None:
+	"""Locate an optional ``pasyans.toml`` config file, or ``None``.
+
+	Looks in *start* (default: the current working directory) for a
+	``pasyans.toml``.  This backs automatic discovery when no ``--config`` is
+	given; an explicit ``--config`` always wins, because :func:`pasyans.cli.parse_args`
+	only calls this when no ``--config`` was supplied.  Discovery is limited to
+	the CWD (no upward search) so a stray file elsewhere can't silently change a
+	run.
+
+	Args:
+	    start: Directory to search; defaults to the current working directory.
+
+	Returns:
+	    The path to ``pasyans.toml`` if it exists, else ``None``.
+	"""
+	base = pathlib.Path(start) if start is not None else pathlib.Path.cwd()
+	candidate = base / "pasyans.toml"
+	return candidate if candidate.is_file() else None
 
 
 def _normalise_key(key: str) -> str:

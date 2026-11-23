@@ -160,12 +160,19 @@ pointer, not a duplicate).
 - **Config-file layer** (folded from `ENTERPRISE_PROJECT.md`): ✅ **DONE (scoped)** —
   `pasyans/config.py` reads an optional TOML file (flat or `[pasyans]` table) whose keys
   are parser dests; precedence **defaults < config < explicit flags** via a two-pass
-  `parse_args`; `--config PATH` on the shared parser (wizard included); `grid`/`pairs`
-  expanded to `rows`/`cols`; bad files degrade to CLI-only. Also closed the Phase 6.2
-  loose end where `args.log` was parsed but never applied — added `level_from_name()` +
-  a `--log` flag and wired `configure_logging(level_from_name(args.log))`. Future: wire
-  `find_config()` auto-discovery (needs a go-ahead — silent cwd pickup is a behaviour
-  change); see Progress log — Phase 6.3.
+  `parse_args`; `--config PATH` on the shared parser (wizard included); when no `--config`
+  is given, `find_config()` auto-discovers `./pasyans.toml` (CWD only); bad files degrade
+  to CLI-only. Also closed the Phase 6.2 loose end where `args.log` was parsed but never
+  applied — added `level_from_name()` + a `--log` flag and wired
+  `configure_logging(level_from_name(args.log))`.
+  - ⚠️ **Known defect (NOT fixed, needs a syntax decision):** `apply_config_defaults`'
+    `rows`/`cols` handling is broken — it routes any `rows`/`cols` key through
+    `_convert_grid`, which *requires* a `[r, c]` pair and then assigns the whole tuple to
+    that single dest. Net effect: plain `rows = 4` / `cols = 6` (matching the `--rows`/
+    `--cols` int flags) are rejected, and `rows = [4, 6]` sets `args.rows` to a *tuple*
+    (which the GUI then assigns to `GRID_ROWS`). A config file therefore cannot set the
+    grid size correctly today. Fix needs a call on intended syntax (`rows`/`cols` as plain
+    ints, or a dedicated `grid = [r, c]` key that expands to both) — see Progress log.
 ---
 
 ## Progress log
@@ -439,46 +446,54 @@ Run `python3 pasyans4.py` and confirm, in order:
 
 ## Progress log — Phase 6.3 (config-file layer)
 
-- **Phase 6.3 — config-file layer: DONE (scoped).** New `pasyans/config.py`
-  (stdlib `tomllib`, no new dep): `load_config(path)` reads a flat TOML table
-  (or a `[pasyans]` sub-table), normalises dashes→underscores to match parser
-  dests, and returns `{}` on any read/parse error (logged, never raises);
-  `find_config()` discovers `./pasyans.toml` then `pyproject.toml`'s
-  `[tool.pasyans]`; `apply_config_defaults(parser, cfg)` turns the table into
-  `parser.set_defaults` kwargs. Precedence **built-in defaults < config <
-  explicit CLI flags** is implemented in `cli.parse_args` as a two-pass parse:
-  pass 1 reads `--config`, the config values become parser *defaults*, pass 2
-  re-parses so explicit flags win. `--config PATH` added to the shared parser
-  (so the wizard gets it too via `_build_arg_parser`). `grid = "10x6"` is
-  expanded to `rows`/`cols` so a config grid works for the GUI (which reads
-  `args.rows`/`args.cols`); `pairs` likewise. `config`/`func` dests are never
-  overwritten. Verified end-to-end: default→INFO, config `log=debug`→DEBUG,
-  `--log error` overrides config→ERROR, bad value degrades to INFO.
-  - **load_config mypy issue (resolved).** mypy flagged the `[pasyans]`
-    sub-table unwrap: `config["pasyans"]` is `Any` from `dict[str, Any]`, so the
-    rebind of `config` lost its type. Fixed by narrowing before reassigning —
-    `sub = config.get("pasyans"); if isinstance(sub, dict): config = sub` — so
-    mypy keeps `config: dict[str, Any]`. `pasyans/config.py` is now clean even
-    under `mypy --strict` (the strict errors that remain are pre-existing
-    untyped PIL/numpy calls in `deck.py`/`model.py`/`webserver.py`, which the
-    project deliberately keeps at non-strict).
+> Correction note: an earlier version of this entry was written from a truncated
+> read of `config.py` and overstated what existed (it claimed `find_config` was
+> already present, described a `grid`/`pairs` expansion that does not exist, and
+> cited a non-existent `if dest in argv` skip). Rewritten below against the real
+> code; the `rows`/`cols` defect it surfaced is now flagged.
+
+- **Phase 6.3 — config-file layer: DONE (scoped), one defect open.** New
+  `pasyans/config.py` (stdlib `tomllib`, no new dep):
+  - `load_config(path)` reads a flat TOML table, or a `[pasyans]` sub-table when
+    present (`table = data.get("pasyans"); if not isinstance(table, dict):
+    table = data`), normalises dashes→underscores to match parser dests, and
+    returns `{}` on any read/parse error (logged, never raises).
+  - `apply_config_defaults(parser, cfg)` matches keys to parser dests, warns and
+    skips unknown keys, never overwrites the `config` dest, and applies the rest
+    via `parser.set_defaults`.
+  - Precedence **built-in defaults < config < explicit CLI flags** via a two-pass
+    `cli.parse_args`: pass 1 `parse_known_args` reads `--config`, the file's
+    values become parser *defaults*, pass 2 re-parses so explicit flags win.
+    `--config PATH` added to the shared parser (wizard included via
+    `_build_arg_parser`).
+  - **`find_config()` (implemented + wired this pass).** Discovers `./pasyans.toml`
+    in the CWD only (no upward search, no `pyproject.toml` support — that was a
+    misremembering); `parse_args` calls it only when no `--config` is given, so an
+    explicit `--config` always wins and discovery is skipped entirely when one is
+    set. Verified live: discovered `seed=7`; `--config other.toml` → seed=9
+    (discovery skipped); `--seed 42` beats discovered config.
+  - **load_config mypy issue (resolved).** The `[pasyans]` unwrap rebound the
+    local to `Any`; fixed by the `isinstance(table, dict)` narrowing above so it
+    stays `dict[str, object]`. `pasyans/config.py` is clean even under `mypy
+    --strict` (remaining strict errors are pre-existing untyped PIL/numpy calls in
+    `deck.py`/`model.py`/`webserver.py`, kept at non-strict by design).
   - **Dead `log` key (found + fixed).** Phase 6.2 left `args.log` parsed but
-    consumed nowhere: `pasyans4.py` called `configure_logging()` with no level
-    (always INFO), and there was no `--log` flag — yet `config.py` documented
-    `log = "debug"` and a test asserted `args.log`. Added `level_from_name()`
-    to `log.py` (case/whitespace-tolerant, unknown/empty→default so a bad config
-    value can't crash startup), a `--log {debug,info,warning,error}` flag
-    (default `info`) to the shared parser, and wired
-    `configure_logging(level_from_name(args.log))` in the wizard. Now the
-    documented `log` config key actually takes effect.
-  - **Noted, NOT changed (out of scope, harmless).** (a) `find_config()` is
-    implemented but not wired into `parse_args` — auto-discovery of
-    `./pasyans.toml` is documented in the module docstring but only `--config`
-    is honoured; wiring it is a behaviour change (silent cwd config pickup) and
-    needs an explicit go-ahead. (b) `apply_config_defaults`' `if dest in argv`
-    skip compares bare dest names (`seed`) against argv tokens (`--seed`), so it
-    never matches real flags — dead but harmless, because `set_defaults` values
-    are always beaten by explicit flags anyway.
+    consumed nowhere (`configure_logging()` called with no level; no `--log`
+    flag) while `config.py` documented `log = "debug"`. Added `level_from_name()`
+    to `log.py` (case/whitespace-tolerant, unknown/empty→default so a bad value
+    can't crash startup), a `--log {debug,info,warning,error}` flag (default
+    `info`), and wired `configure_logging(level_from_name(args.log))` in the
+    wizard. Verified: default→INFO, config `log=debug`→DEBUG, `--log error`
+    overrides→ERROR, bad value→INFO.
+  - ⚠️ **`rows`/`cols` defect (open, needs a syntax decision).**
+    `apply_config_defaults` routes any `rows`/`cols` key through `_convert_grid`,
+    which *requires* a `[r, c]` pair and assigns the whole tuple to that single
+    dest. So plain `rows = 4`/`cols = 6` (matching the int flags) are rejected,
+    and `rows = [4, 6]` sets `args.rows` to a tuple (the GUI does
+    `GRID_ROWS = args.rows`). A config file cannot set the grid size correctly
+    today. Fix needs a decision on intended syntax — `rows`/`cols` as plain ints,
+    or a dedicated `grid = [r, c]` key expanding to both — then drop `_convert_grid`
+    accordingly.
   - `make check` green: lint.sh exit 0 (pyflakes/ruff/format/mypy over 11 files,
-    check_js); 151 passed, 1 skipped (added 14 config/log tests in
+    check_js); 157 passed, 1 skipped (config/log/discovery tests in
     `utils/tests/test_config.py`).

@@ -212,7 +212,9 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
 	Two passes: first discover ``--config`` (and any explicit flags), then load
 	that file and set its values as parser defaults, then re-parse so the usual
 	precedence holds — **built-in defaults < config file < explicit CLI flags**.
-	When no ``--config`` is given this is exactly ``parser.parse_args(argv)``.
+	When no ``--config`` is given, ``pasyans.toml`` in the CWD is discovered via
+	:func:`pasyans.config.find_config`; with neither, this is exactly
+	``parser.parse_args(argv)``.
 
 	Args:
 	    parser: A parser built by :func:`_build_arg_parser` (kept by the caller for
@@ -222,10 +224,14 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
 	Returns:
 	    The parsed namespace.
 	"""
-	from pasyans.config import apply_config_defaults, load_config  # local import: avoids import cycle at module load
+	from pasyans.config import apply_config_defaults, find_config, load_config  # local import: avoids import cycle at module load
 
 	pre, _ = parser.parse_known_args(argv)
 	config_path = getattr(pre, "config", None)
+	if not config_path:
+		# No explicit --config: discover ./pasyans.toml (CWD only).  An explicit
+		# --config above always wins, since discovery is skipped when one is set.
+		config_path = find_config()
 	if config_path:
 		apply_config_defaults(parser, load_config(config_path))
 	return parser.parse_args(argv)
