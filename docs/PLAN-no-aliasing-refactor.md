@@ -1,8 +1,10 @@
 # Plan — No-Aliasing Refactor & Remaining Work
 
-Status: **Phases 0–5 + loose ends complete** (see Progress log). Only Phase 6
-(product backlog, *beyond* the refactor) remains. Supersedes the forward-looking
-parts of `docs/REFACTOR_PASYANS4.md` (which stays as the dead-code / history record).
+Status: **Phases 0–5 + loose ends complete; Phase 6 automated backlog complete**
+(see Progress log). The only Phase 6 item left is a *feature to build*, not a test to
+add: an operator-side recent-clicks pane + reply button (the JSON API exists and is
+tested; no UI consumes it). Supersedes the forward-looking parts of
+`docs/REFACTOR_PASYANS4.md` (which stays as the dead-code / history record).
 
 Goal: make `BoardModel` the single, authoritative owner of board state with
 **no aliasing and no name-translation layer**, then carry the remaining
@@ -130,11 +132,21 @@ and summarized here so this plan covers everything outstanding. Verify each
 item against that doc before starting (it is the source of truth; this is a
 pointer, not a duplicate).
 
-- **Friend-view manual launch checks** (view-parity §3.2, "Never launched"):
-  run the Tk app and confirm the *Recent clicks* pane and reply button render;
-  re-pair in a browser after a server restart and confirm pairing survives.
-  These have never been exercised by hand — they are the highest-value
-  unverified surface.
+- **Friend-view manual launch checks** (view-parity §3.2, "Never launched") —
+  **automated where the feature exists; one is a feature gap, not a test gap:**
+  - *"re-pair after a server restart, confirm pairing survives"* — ✅ **automated** by
+    `test_approved_client_survives_server_restart`. The store is in-memory and is
+    *reused* across a server restart (the `PairingStore` outlives the HTTP server), so an
+    approved token stays valid on a fresh server bound to a new port — no re-pairing.
+    (There is no disk persistence; "survives" = the store instance persists.)
+  - *"Recent clicks pane and reply button render"* — ⚠️ **feature gap.** No operator UI
+    exists for this anywhere: the Tk app never calls `clicks_since`/`queue_reply`, and
+    there is no operator HTML page — only the JSON API (`GET /operator/clicks`,
+    `POST /operator/reply`), which **is** tested (`test_click_is_logged_for_operator`,
+    the reply tests). The friend view *receives* the operator's reply (`#opmsg`); that
+    receiving pane is now structure-tested by `test_friend_view_page_has_reply_and_details_panes`.
+    Building the operator-side recent-clicks pane + reply button (Tk or a small operator
+    page) is a **feature to build**, not a test to add — flagged for the backlog.
 - **Untested web-bridge paths** (view-parity §3.3):
   - the `blocked` rejection reason has **no test** — ✅ **DONE (with a correction)** —
     added `test_blocked_ip_connection_is_dropped`. Finding: the plan's premise was
@@ -508,3 +520,27 @@ Run `python3 pasyans4.py` and confirm, in order:
   - `make check` green: lint.sh exit 0 (pyflakes/ruff/format/mypy over 11 files,
     check_js); 161 passed, 1 skipped (config/log/discovery/grid tests in
     `utils/tests/test_config.py`).
+
+## Progress log — Phase 6 web-bridge automation
+
+- **Phase 6 web-bridge: automated backlog complete.** Closed the two "untested
+  web-bridge paths" and automated the automatable half of the "friend-view manual
+  launch checks" (commit `60bfe8f` + this pass):
+  - Multi-client reply isolation — `test_replies_are_isolated_per_client` (store-level,
+    per-token queues never cross) and `test_operator_reply_is_per_client_over_sse`
+    (two live SSE streams each drain only their own token).
+  - Blocked IP — `test_blocked_ip_connection_is_dropped`. Correction: a blocked IP is
+    silently dropped (no HTTP response), so there is no `reason` body over HTTP; the
+    `"blocked"` branch of `_auth_reason` is unreachable over HTTP (left as defensive).
+  - Pairing survives a restart — `test_approved_client_survives_server_restart`: the
+    in-memory `PairingStore` is reused across a server restart, so an approved token
+    stays valid on a fresh server (new port). This is the real semantics of the plan's
+    "pairing survives" check (there is no disk persistence).
+  - Friend-view structure — `test_friend_view_page_has_reply_and_details_panes`: the
+    served friend-view page ships the `#opmsg` (operator-reply) and `#details` panes.
+  - **Feature gap (NOT a test gap):** the operator-side *recent-clicks pane + reply
+    button* have no UI anywhere — the Tk app never calls `clicks_since`/`queue_reply`
+    and there is no operator HTML page; only the JSON API exists (and is tested).
+    Building that UI is a backlog feature, not a test.
+  - `make check` green: lint.sh exit 0; 167 passed, 1 skipped. Web-bridge file stable
+    across repeated runs (SSE timing OK).

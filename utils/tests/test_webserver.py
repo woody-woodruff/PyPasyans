@@ -732,3 +732,45 @@ def test_blocked_ip_connection_is_dropped(board_server):
 	store.block(tok)  # records the client IP (127.0.0.1) as blocked this session
 	with pytest.raises((urllib.error.URLError, ConnectionResetError)):
 		urllib.request.urlopen(f"{base}/board?token={tok}", timeout=5)
+
+
+def test_approved_client_survives_server_restart():
+	# Automates the plan's "pairing survives a server restart" check.  A restart
+	# reuses the same PairingStore (the store outlives the HTTP server), so an
+	# already-approved client keeps its token -- no re-pairing needed.
+	store = PairingStore()
+	store.open_session()
+	model = _model()
+
+	httpd1 = start_server(store, 0, model=model)
+	base1 = f"http://127.0.0.1:{httpd1.server_address[1]}"
+	token = _approve(store, base1, name="gina")
+	assert _get(f"{base1}/board", token=token)[0] == 200
+	httpd1.shutdown()
+	httpd1.server_close()
+
+	# Restart: a fresh HTTP server on a new port, but the SAME store.
+	httpd2 = start_server(store, 0, model=model)
+	base2 = f"http://127.0.0.1:{httpd2.server_address[1]}"
+	try:
+		# The old token is still approved on the new server.
+		assert _get(f"{base2}/board", token=token)[0] == 200
+		assert token in {c.token for c in store.approved()}
+	finally:
+		httpd2.shutdown()
+		httpd2.server_close()
+
+
+def test_friend_view_page_has_reply_and_details_panes(server):
+	# The friend view (GET /) must ship the elements the operator's reply and the
+	# match-details pane populate -- the client-side counterpart to /operator/reply
+	# and the SSE msg/details events.  Static structure check (the inline JS is
+	# gated separately by check_js); proves the panes are present in the served
+	# page.  NOTE: the *operator*-side "recent clicks" pane + reply button have no
+	# UI anywhere (Tk or web) -- only the JSON API (/operator/clicks, /operator/
+	# reply) exists, and that API is covered by the click/reply tests above.
+	_store, base = server
+	code, body = _get(f"{base}/")
+	assert code == 200
+	for element in ('id="pair"', 'id="boardView"', 'id="details"', 'id="opmsg"'):
+		assert element in body, f"friend-view page missing {element}"
