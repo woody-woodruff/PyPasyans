@@ -207,6 +207,36 @@ connection draining. Required if viewer count grows beyond ~20.
 
 ---
 
+## Bugs & Defects
+
+### B1 — Duplicate `DeckError` classes (`errors` vs `compose`)
+
+**Status:** 🔴 Open (found 2026-11-23, during P5)
+
+**What:** Two unrelated `DeckError` classes coexist in the package:
+- `pasyans.errors.DeckError(PasyansError, ValueError)` — the canonical one,
+  exported from `pasyans/__init__.py` and raised by
+  `CardDataGenerator.generate()` (`deck.py:94`).
+- `pasyans.compose.DeckError(ValueError)` — a separate class, raised by the
+  compose pipeline (`compose.py:85, 264, 292`) and caught at `compose.py:430/438`.
+
+`pasyans.errors.DeckError is pasyans.compose.DeckError` → **False**.
+
+**Impact:** `except pasyans.DeckError` / `except pasyans.PasyansError` does **not**
+catch compose-originated deck errors (e.g. `pasyans.compose.load_pool("/nonexistent")`),
+so the unified P5 hierarchy is silently incomplete. `deck.py` already imports both
+(`from .errors import DeckError` for its raise, and catches `_cs.DeckError` —
+compose's — at `deck.py:201/211`).
+
+**Fix:** Have `pasyans/compose.py` use the canonical `pasyans.errors.DeckError`
+(import it, drop the local class), or alias `compose.DeckError = errors.DeckError`
+for back-compat. Then update `test_compose_set.py` (uses `cs.DeckError`) and the
+`utils/compose_set.py` shim re-export accordingly.
+
+**Priority:** low — a correctness/contract gap, not a happy-path runtime crash.
+
+---
+
 ## Enterprise IT Level
 
 ### E1 — SBOM Generation
@@ -452,3 +482,8 @@ compliance. Also just good practice.
 | 2026-11-23 | P2 | Done | `utils/tests/test_integration.py` end-to-end + concurrent sessions; +5 tests |
 | 2026-11-23 | P4 | Done | Python 3.12 version guard in `pasyans4.py` + `__main__.py` |
 | 2026-11-23 | P5 | Done | `pasyans/errors.py` hierarchy + exports; `DeckError` wired into deck.py |
+| 2026-11-23 | B1 | Open | Duplicate `DeckError` (`errors` vs `compose`); compose bypasses the `PasyansError` hierarchy |
+| 2026-11-24 | P6 (partial) | Done | SSE is now event-driven push (full payload on `notify_changed()`), `retry: 1500` added; async rewrite still deferred as unnecessary at LAN scale |
+| 2026-11-24 | W1 | Open | Click drain is a 100 ms `root.after` poll; could be event-signalled via `root.event_generate` + a condition wait for sub-frame latency |
+| 2026-11-24 | W2 | Open | Browser `/card.png` 404-retry path is now nearly dead code (frames promise faces only after compositing); keep as safety net, remove if it never fires in the field |
+| 2026-11-24 | W3 | Open | No wizard button to close the board — closing is localhost `POST /operator/close` only; add a Close Board toggle to the wizard |

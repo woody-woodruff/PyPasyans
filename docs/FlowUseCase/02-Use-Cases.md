@@ -183,50 +183,56 @@
 | Field | Value |
 |-------|-------|
 | **ID** | UC-006 |
-| **Primary Actor** | Remote Viewer |
-| **Modules** | `[WEB]` |
-| **Precondition** | Web bridge is running (UC-005 complete). Viewer is on the same LAN. |
-| **Postcondition** | A pairing request is queued for operator approval. Viewer receives a pending status. |
+| **Actor** | Friend (remote) |
+| **Preconditions** | Board session is open |
+| **Postconditions** | Friend has a token; request waits for operator approval |
 
-### Main Flow
+**Main Flow:**
+1. Friend opens the board URL on their device.
+2. The page POSTs `/pair` with their chosen display name.
+3. The server parks the request as `pending` and returns `{id, status:
+   "pending"}`; the browser stores the id as its token.
+4. The page polls `GET /board`; while pending it gets 401 and shows a
+   "waiting for approval" screen.
+5. The operator sees the request in the pairing wizard (Tk dialog, or
+   `GET /operator/pending` from localhost) and approves it with
+   rights (§ UC-007).
+6. The next poll returns the board payload; the page renders it and
+   opens the SSE stream.
 
-1. Remote Viewer opens `http://<host>:<port>/` in a browser.
-2. `[WEB]` serves the minimal HTML join page.
-3. Viewer enters a pairing code (displayed by the operator in the Tk status bar) and submits.
-4. `[WEB]` `POST /pair` validates the code against the current session code.
-5. If valid, `[WEB]` creates a `PendingRequest` and queues it for operator review.
-6. `[WEB]` returns `202 Accepted` with a request ID.
-7. Viewer's browser polls `GET /events` (SSE) for approval status.
+**Alternative Flows:**
+- **3a. Session closed:** Server returns 423; the page shows "the board
+  is closed right now."
+- **5a. Denied:** Polls return 401 with `reason: "denied"`; the page
+  drops the token and returns to the request screen — asking again
+  files a fresh pending request under a new token.
+- **5b. Operator reply:** `POST /operator/reply` queues `{text}` for that
+  session; it arrives as an SSE `msg` event once the browser is approved
+  and connected.
 
-### Alternate Flows
-
-- **A1 — Invalid code:** `[WEB]` returns `403 Forbidden`. Viewer sees "Invalid pairing code."
-- **A2 — Board closed:** `[WEB]` returns `503 Service Unavailable`. Viewer sees "Board is closed."
-- **A3 — Device already blocked:** `[WEB]` returns `403 Forbidden` immediately without queuing.
-
----
+**Business Rules:**
+- BR-009: Pairing requires explicit operator approval
 
 ## UC-007 — Approve Pairing Request
 
 | Field | Value |
 |-------|-------|
 | **ID** | UC-007 |
-| **Primary Actor** | Operator |
-| **Modules** | `[DLG]` `[WEB]` |
-| **Precondition** | At least one pending pairing request exists (UC-006 complete). |
-| **Postcondition** | The viewer is added to the approved-pair list and receives live board updates. |
+| **Actor** | Operator (local) |
+| **Preconditions** | A pending request exists |
+| **Postconditions** | Friend is approved with per-session rights |
 
-### Main Flow
+**Main Flow:**
+1. Operator opens the pairing wizard on the host machine.
+2. The wizard lists pending requests (`GET /operator/pending`).
+3. Operator sets per-request rights: `allow_play`, `allow_edits`.
+4. Operator taps Approve; the wizard POSTs `/operator/approve`.
+5. The session becomes `approved` with those rights; the friend's next
+   `/board` poll succeeds and the live view starts.
 
-1. Operator opens the **Pairing Manager** dialog (`[DLG]` `PairingManagerDialog`).
-2. `[DLG]` fetches pending requests via `GET /operator/pending`.
-3. Operator selects a request and clicks **Approve**.
-4. `[DLG]` calls `POST /operator/approve` with the request ID.
-5. `[WEB]` moves the device from the pending queue to the approved-pair list.
-6. `[WEB]` pushes an SSE `approved` event to the viewer's open connection.
-7. Viewer's browser transitions to the live board view.
-
----
+**Business Rules:**
+- BR-010: Per-request rights (canPlay, canEdit)
+- Operator routes are localhost-only; no token involved.
 
 ## UC-008 — Deny Pairing Request
 
@@ -271,58 +277,67 @@
 
 ---
 
-## UC-010 — View Live Board (Remote)
+## UC-010 — View Live Board (Friend)
 
 | Field | Value |
 |-------|-------|
 | **ID** | UC-010 |
-| **Primary Actor** | Remote Viewer |
-| **Modules** | `[WEB]` `[VIEW]` |
-| **Precondition** | Viewer is approved (UC-007 complete). Board is open. |
-| **Postcondition** | Viewer's browser displays the current board state and receives real-time updates. |
+| **Actor** | Friend (remote) |
+| **Preconditions** | Approved session with a valid token |
+| **Postconditions** | Friend sees current board state, kept current |
 
-### Main Flow
+**Main Flow:**
+1. Friend's page fetches `GET /board` (full payload) and renders it.
+2. The page opens `GET /events` (SSE).
+3. The server sends the full board payload as the first frame.
+4. Whenever the app finishes a mutation (local or browser click), the
+   change signal wakes the watcher and the **whole payload** is pushed as
+   a `data:` frame; the page re-renders directly from it.
+5. Card faces arrive as `/card/<id>.png`, promised by `img: true` on
+   cells in the same frame.
 
-1. Viewer's browser opens `GET /events` (SSE connection).
-2. `[WEB]` registers the connection in the SSE subscriber list.
-3. `[VIEW]` `WebviewProvider.face_png()` provides card face images on demand.
-4. Viewer's browser renders the board using the initial state snapshot.
-5. On each board mutation (click, match, reset), `[WEB]` pushes an SSE `board_update` event.
-6. Viewer's browser re-renders the affected cells.
-7. `[WEB]` sends a keepalive comment (`:keepalive`) every 15 seconds to prevent proxy timeouts.
+**Alternative Flows:**
+- **2a. SSE fails:** The page falls back to polling `GET /board` every
+  4 s.
+- **4a. Idle link:** A `: keep-alive` comment is sent every
+  `SSE_WAIT_SECONDS` (10 s) to hold the connection open.
+- **4b. Board closed:** Subsequent requests return 423; the page shows
+  the closed-board message.
 
-### Alternate Flows
+**Business Rules:**
+- BR-012: Push-based updates (SSE); no version-polling round-trips
 
-- **A1 — Board closed:** `[WEB]` pushes an SSE `board_closed` event. Viewer's browser shows "Board is closed."
-- **A2 — Connection dropped:** Viewer's browser reconnects automatically (EventSource auto-retry).
-
----
-
-## UC-011 — Click Card (Remote)
+## UC-011 — Play Card (Friend)
 
 | Field | Value |
 |-------|-------|
 | **ID** | UC-011 |
-| **Primary Actor** | Remote Viewer |
-| **Modules** | `[WEB]` `[MODEL]` |
-| **Precondition** | Viewer is approved. Board is open. |
-| **Postcondition** | The board model is updated; all connected viewers see the result. |
+| **Actor** | Friend (remote) |
+| **Preconditions** | Approved session with `can_play` |
+| **Postconditions** | Card assigned and rotated; all views updated |
 
-### Main Flow
+**Main Flow:**
+1. Friend clicks an empty slot; the page POSTs `/op` with the cell
+   coordinates.
+2. The server gates on rights, enqueues the click, and acks
+   `{ok, queued}` immediately — the browser is done.
+3. The Tk thread drains the queue and plays the click through the same
+   `click_card` path as a local click (assign, rotate, composite the
+   face, repaint).
+4. On completion the app signals the change; every connected browser
+   receives the full board payload over SSE, graphic included.
 
-1. Viewer taps a card cell in the browser.
-2. Browser sends `POST /click` with `{x, y}` JSON body.
-3. `[WEB]` validates the viewer's session token.
-4. `[MODEL]` `BoardModel.click(x, y)` is called.
-5. `[WEB]` broadcasts the resulting `ClickResult` to all SSE subscribers.
-6. All viewers (including the operator's Tk view) update their display.
+**Alternative Flows:**
+- **2a. No `can_play` (or slot occupied without `can_edit`):** 403; the
+  page leaves the board as-is.
+- **2b. Session closed:** 423.
+- **Blocked IP:** every request from a blocked address has its
+  connection closed before routing (no response at all); `/pair` from a
+  blocked address reports `reason: "blocked"`.
 
-### Alternate Flows
-
-- **A1 — Unauthorised token:** `[WEB]` returns `401 Unauthorized`.
-- **A2 — Board closed:** `[WEB]` returns `403 Forbidden`.
-
----
+**Business Rules:**
+- BR-013: One event loop — browser clicks are handled exactly like
+  local clicks, never applied by the web server
 
 ## UC-012 — Open / Close Board to Viewers
 
@@ -332,18 +347,28 @@
 | **Primary Actor** | Operator |
 | **Modules** | `[DLG]` `[WEB]` |
 | **Precondition** | Web bridge is running. |
-| **Postcondition** | Board access state is toggled. All connected viewers are notified. |
+| **Postcondition** | Pairing window toggled; closed board rejects requests. |
 
 ### Main Flow
 
-1. Operator opens the **Web Control** dialog (`[DLG]` `WebControlDialog`).
-2. Operator clicks **Close Board** (or **Open Board**).
-3. `[DLG]` calls `POST /operator/board` with `{open: true/false}`.
-4. `[WEB]` updates the board-open flag.
-5. `[WEB]` broadcasts an SSE `board_open` or `board_closed` event to all subscribers.
-6. When closed: new pairing requests return `503`; existing viewers see a "closed" overlay.
+1. Operator opens the pairing wizard (`[DLG]`).
+2. The wizard shows the share link (`http://<host>.local:<port>`) and
+   lists requests.
+3. Approving a request opens the session (`store.open_session()`);
+   closing is `POST /operator/close` (localhost) →
+   `store.close_session()`.
+4. While closed, `/pair` returns 423 and approved sessions'
+   `/board`/`/events`/`/op` return 423; browsers show "the board is
+   closed right now."
 
----
+### Alternative Flows
+
+- **4a. Re-open:** pending and approved tokens work again on the next
+  poll; no re-pairing needed.
+
+### Business Rules
+
+- BR-015: Operator controls board visibility.
 
 ## UC-013 — Configure Application
 

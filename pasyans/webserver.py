@@ -57,6 +57,11 @@ DENIED = "denied"
 #: How many recent browser clicks the store keeps for the operator to read.
 #: Bounded so a long session cannot grow the log without limit.
 _CLICK_LOG_MAX = 200
+#: Safety bound on the SSE watcher's wait for a change signal.  A push
+#: normally lands the instant the app notifies; this only bounds the damage
+#: of a notify that was missed, and doubles as the keep-alive comment
+#: interval (LAN, so a generous bound is fine).
+SSE_WAIT_SECONDS = 10.0
 
 
 @dataclass
@@ -124,6 +129,17 @@ class PairingStore:
 		#: each SSE stream emits only on change.  Same shape as ``model.version``.
 		self._details: list[dict[str, str]] = []
 		self._details_seq: int = 0
+		#: Browser card-clicks awaiting the app's event loop, oldest first.
+		#: ``POST /op`` enqueues here instead of mutating the model itself; the
+		#: Tk thread drains via :meth:`take_clicks` and plays each click through
+		#: the same ``click_card`` handler a local click uses -- so graphics are
+		#: built and the board redraws no matter who clicked.
+		self._pending_clicks: deque[tuple[int, int]] = deque()
+		#: Set when state browsers care about changed (board version, queued
+		#: reply, details text).  The SSE watcher waits on this instead of
+		#: polling, so a push lands as soon as the app is done with a change --
+		#: and never mid-change, when a card exists but its face does not yet.
+		self._changed = threading.Event()
 
 	def pair(self, name: str, ip: str) -> Client:
 		"""Mint a **pending** client and return it (D6: approval is separate)."""
@@ -285,6 +301,7 @@ class PairingStore:
 			if token not in self._by_token:
 				return False
 			self._replies.setdefault(token, []).append(text)
+			self._changed.set()
 			return True
 
 	def take_replies(self, token: str) -> list[str]:
@@ -304,11 +321,46 @@ class PairingStore:
 		with self._lock:
 			self._details = records
 			self._details_seq += 1
+			self._changed.set()
 
 	def details_state(self) -> tuple[int, list]:
 		"""Current ``(seq, records)`` of the broadcast details, for the SSE poll."""
 		with self._lock:
 			return self._details_seq, self._details
+
+	def enqueue_click(self, x: int, y: int) -> None:
+		"""Queue a browser card-click for the app's event loop.
+
+		Does **not** touch the model: the Tk thread drains the queue via
+		:meth:`take_clicks` and plays each click through ``click_card``, the
+		same handler a local click uses -- so the face graphic is built and the
+		canvas redraws no matter who clicked.  Returns as soon as the click is
+		safe-kept; the browser's authoritative update arrives over SSE.
+		"""
+		with self._lock:
+			self._pending_clicks.append((int(x), int(y)))
+
+	def take_clicks(self) -> list[tuple[int, int]]:
+		"""Drain and return queued browser clicks, oldest first (app thread)."""
+		with self._lock:
+			clicks = list(self._pending_clicks)
+			self._pending_clicks.clear()
+		return clicks
+
+	def notify_changed(self) -> None:
+		"""Signal that browser-visible state changed (see ``_changed``)."""
+		self._changed.set()
+
+	def wait_for_change(self, timeout: float) -> bool:
+		"""Block until :meth:`notify_changed` fires or *timeout* seconds pass.
+
+		Returns True if a change was signalled.  Consumes the signal, so every
+		wake re-reads state; a missed notify is caught by the timeout, which is
+		why callers pass a modest safety bound rather than waiting forever.
+		"""
+		hit = self._changed.wait(timeout)
+		self._changed.clear()
+		return hit
 
 
 # --------------------------------------------------------------------------- #
@@ -427,44 +479,56 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 			return vals[0] if vals else None
 
 		def _send_sse(self, model) -> None:
-			"""Stream ``{version}`` over Server-Sent Events until the client drops.
+			"""Stream the board over Server-Sent Events until the client drops.
 
-			D10 primary push channel.  Polls ``model.version`` on a short tick and
-			emits only on change; the model has no event object, so a low-frequency
-			poll is the simplest correct bridge (a Condition would require threading
-			a notifier through every Tk mutator).  Kept short-lived per request: the
-			client reconnects, so a dropped socket unwinds on the next write.
+			D10 primary push channel, event-driven: rather than polling a timer
+			the watcher waits on the store's change signal, so a frame lands the
+			moment the app finishes a change -- and, because the app signals only
+			after compositing the card face, a pushed board never names a card
+			whose PNG would 404.  The frame carries the full ``/board`` payload,
+			so the browser renders without a follow-up GET.  The wait's timeout
+			only bounds a missed notify.  Kept short-lived per request: the client
+			reconnects (re-syncing via ``/board``), so a dropped socket unwinds on
+			the next write.
 			"""
+			token = self._token() or ""
 			self.send_response(200)
 			self.send_header("content-type", "text/event-stream")
 			self.send_header("cache-control", "no-cache")
 			self.send_header("connection", "close")
 			self.end_headers()
+			# Reconnect after 1.5 s (LAN); the browser's EventSource default
+			# is longer and we would rather re-sync quickly.
+			self.wfile.write(b"retry: 1500\n\n")
 			last = None
 			last_dseq = 0
 			try:
 				while True:
 					version = model.version
 					if version != last:
-						self.wfile.write(f"data: {json.dumps({'version': version})}\n\n".encode())
-						self.wfile.flush()
 						last = version
-					# Operator replies ride the same stream as ``event: msg`` so a
-					# reply arrives without a board change (and so the browser
-					# needs no second connection or polling loop of its own).
-					for text in store.take_replies(self._token() or ""):
-						self.wfile.write(b"event: msg\ndata: " + json.dumps({"text": text}).encode() + b"\n\n")
+						payload = _board_payload(
+							model,
+							card_defs,
+							can_edit=store.can_edit(token),
+							can_play=store.can_play(token),
+							slot_images=slot_images,
+							card_size=card_size,
+						)
+						self.wfile.write(f"data: {json.dumps(payload)}\n\n".encode())
 						self.wfile.flush()
-					# Match details ride the same stream as ``event: details``: a
-					# broadcast plain-text table the Tk user reveals on demand.
-					# Emitted only when the sequence advances, so a re-click after
-					# placing more cards pushes the freshly-recomputed table.
+					for text in store.take_replies(token):
+						self.wfile.write(f"event: msg\ndata: {json.dumps({'text': text})}\n\n".encode())
+						self.wfile.flush()
 					dseq, drecs = store.details_state()
 					if dseq != last_dseq:
-						self.wfile.write(b"event: details\ndata: " + json.dumps({"matches": drecs}).encode() + b"\n\n")
-						self.wfile.flush()
 						last_dseq = dseq
-					time.sleep(0.5)
+						self.wfile.write(f"event: details\ndata: {json.dumps({'matches': drecs})}\n\n".encode())
+						self.wfile.flush()
+					# Nothing to send: sleep on the change signal.  A notify
+					# (the app finished a change) wakes us immediately; the
+					# timeout only bounds a missed notify.
+					store.wait_for_change(SSE_WAIT_SECONDS)
 			except (BrokenPipeError, ConnectionResetError, OSError):
 				# Client disconnected; end the stream quietly.
 				return
@@ -576,21 +640,10 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 			elif not store.can_edit(self._token()):
 				self._send_json(403, {"error": "not permitted to edit"})
 				return
-			drawn = model.click(x, y).drawn
-			# Record the turn for the operator's click log (the Tk app polls
-			# ``store.clicks_since`` and can reply; see ``queue_reply``).  Done
-			# after the mutation so a rejected op never appears as a click.
 			store.record_click(self._token() or "", x, y)
-			self._send_json(
-				200,
-				{
-					"ok": True,
-					"version": model.version,
-					"cell": {"x": x, "y": y, "drawn": drawn},
-				},
-			)
+			store.enqueue_click(x, y)
+			self._send_json(200, {"ok": True, "queued": True})
 
-		# -- routes ----------------------------------------------------------- #
 		# -- routes ----------------------------------------------------------- #
 		def do_GET(self):
 			if store.is_blocked(self.client_address[0]):

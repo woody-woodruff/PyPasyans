@@ -124,6 +124,15 @@ def _get(url, token=None):
 		return e.code, e.read().decode("utf-8")
 
 
+def _read_sse_data(resp):
+	"""Read the next ``data:`` line, skipping preamble (retry:, keep-alive
+	comments) and the blank line that terminates the previous frame."""
+	line = resp.readline().decode("utf-8")
+	while not line.startswith("data: "):
+		line = resp.readline().decode("utf-8")
+	return json.loads(line[len("data: ") :].strip())
+
+
 def _post_with_token(url, token, payload):
 	req = urllib.request.Request(
 		url,
@@ -306,10 +315,41 @@ def test_events_sse_pushes_version(board_server):
 	# Open the SSE stream and read the first event frame.
 	resp = urllib.request.urlopen(f"{base}/events?token={token}", timeout=5)
 	try:
-		frame = resp.readline().decode("utf-8")  # "data: {...}"
-		assert frame.startswith("data: ")
-		event = json.loads(frame[len("data: ") :].strip())
+		event = _read_sse_data(resp)
 		assert "version" in event
+	finally:
+		resp.close()
+
+
+def test_events_sse_frame_carries_full_board(board_server):
+	# The push channel streams the whole /board payload so the browser renders
+	# a frame without a follow-up GET (the streamlined LAN flow).
+	store, base, _model = board_server
+	token = _approve(store, base)
+	resp = urllib.request.urlopen(f"{base}/events?token={token}", timeout=5)
+	try:
+		event = _read_sse_data(resp)
+		# Same shape as GET /board (the real model's board_dict adds `cells`;
+		# the stub here only guarantees `board`).
+		assert "board" in event
+		assert "version" in event
+	finally:
+		resp.close()
+
+
+def test_events_sse_pushes_on_notify(board_server):
+	# Event-driven push: when the app signals that a change settled (faces
+	# composited, canvas repainted), the watcher emits the new board at once.
+	store, base, model = board_server
+	token = _approve(store, base)
+	resp = urllib.request.urlopen(f"{base}/events?token={token}", timeout=5)
+	try:
+		first = _read_sse_data(resp)
+		assert first["version"] == model.version
+		model.click(0, 0)  # the app plays the click...
+		store.notify_changed()  # ...and signals it is done
+		pushed = _read_sse_data(resp)
+		assert pushed["version"] == model.version
 	finally:
 		resp.close()
 
@@ -326,17 +366,20 @@ def test_op_blocked_until_approved(board_server):
 	assert code == 403  # not permitted to edit (covers unapproved + read-only)
 
 
-def test_op_rotate_ccw_mutates_model(board_server):
+def test_op_enqueue_click_for_app_loop(board_server):
 	store, base, model = board_server
 	token = _approve(store, base)
 	before = model.version
 	code, body = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})
 	assert code == 200
 	payload = json.loads(body)
-	assert payload["ok"] is True
-	assert payload["version"] == before + 1
-	# The model actually advanced: cell (0,0) now holds a card.
-	assert int(model.spread[0, 0]) != -1  # not UNSET_CARD
+	assert payload["ok"] is True and payload["queued"] is True
+	# The server never mutates the model: the click waits in the queue for the
+	# app's event loop, where click_card handles it exactly like a local click
+	# (face built, canvas redrawn, browsers pushed).
+	assert model.version == before
+	assert int(model.spread[0, 0]) == -1  # still UNSET_CARD
+	assert store.take_clicks() == [(0, 0)]
 
 
 def test_op_rejects_unknown_op(board_server):
@@ -375,11 +418,15 @@ def test_readonly_friend_can_watch_but_not_edit(board_server):
 
 
 def test_play_only_friend_can_draw_but_not_turn(board_server):
-	store, base, _model = board_server
+	store, base, model = board_server
 	token = _approve(store, base, name="player", allow_edits=False, allow_play=True)
 	# An empty slot is a play -> allowed.
 	code, _ = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})
 	assert code == 200
+	# The app's loop plays the queued click (see _drain_web_clicks), so the
+	# slot becomes occupied...
+	for x, y in store.take_clicks():
+		model.click(x, y)
 	# Now (0,0) is occupied -> turning it needs edit rights, which this friend lacks.
 	code, body = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 0, "y": 0})
 	assert code == 403

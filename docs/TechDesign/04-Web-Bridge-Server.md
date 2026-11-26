@@ -1,249 +1,155 @@
 # 04 — Web Bridge Server
 
-**Document ID:** PYP-TD-004  
-**Version:** 1.0  
-**Status:** Current  
-**Module:** `pasyans/webserver.py`
+**Document ID:** TD-04
+**Scope:** Embedded HTTP server exposing the board to browsers
+**Status:** Current
+**Depends on:** TD-01 (Model), TD-05 (View Provider)
 
 ---
 
 ## 1. Purpose
 
-The Web Bridge Server embeds a `ThreadingHTTPServer` inside the application
-process, exposing a REST + SSE API over LAN. It allows remote viewers to
-observe and interact with the board in real time, subject to operator-approved
-pairing.
+A small REST + SSE server, embedded in the Tkinter process, that lets
+phones and laptops join the table over the LAN without installing
+anything. It is a *bridge*, not a second client: it never mutates the
+model itself. Browser input travels into the app's own event loop and is
+handled exactly like a click on the Tk canvas.
 
-The server is **LAN-only by design**. It binds to `127.0.0.1` by default;
-exposing it to the LAN requires the operator to explicitly pass `--host
-0.0.0.0`. See `SECURITY.md` for the full threat model.
-
----
-
-## 2. Public Interface
-
-| Symbol | Type | Description |
-|--------|------|-------------|
-| `WebServer` | `class` | Embedded HTTP server with REST + SSE |
-| `WebServer.__init__(model, provider, port, host)` | constructor | Binds and starts the server |
-| `WebServer.shutdown()` | `() -> None` | Stops the server thread cleanly |
-| `WebServer.broadcast(event_type, data)` | `(str, dict) -> None` | Push an SSE event to all subscribers |
-| `WebServer.is_approved(device_id)` | `(str) -> bool` | Check if a device is in the approved-pair list |
-| `WebServer.is_blocked(device_id)` | `(str) -> bool` | Check if a device is blocked |
-| `WebServer.board_open` | `bool` | Whether the board is currently open to viewers |
-
----
-
-## 3. REST API
-
-### Viewer Endpoints
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| `GET` | `/` | None | Serve the HTML join page |
-| `POST` | `/pair` | Pairing code | Submit a pairing request |
-| `GET` | `/events` | Session token | SSE stream (live board updates) |
-| `POST` | `/click` | Session token | Click a cell on the board |
-| `GET` | `/card/<stem>.png` | Session token | Serve a card face image |
-
-### Operator Endpoints
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| `GET` | `/operator/pending` | Localhost | List pending pairing requests |
-| `POST` | `/operator/approve` | Localhost | Approve a pending request |
-| `POST` | `/operator/deny` | Localhost | Deny a pending request |
-| `POST` | `/operator/block` | Localhost | Block a device |
-| `POST` | `/operator/board` | Localhost | Open or close the board |
-
-Operator endpoints are restricted to `127.0.0.1` requests only.
-
----
-
-## 4. Pairing Flow (Server-Side)
+## 2. Architecture
 
 ```
-POST /pair {code: "..."}
-    │
-    ├── [DECISION: board_open?]
-    │     NO  → 503 "Board is closed"
-    │
-    ├── [DECISION: device_id in _blocked?]
-    │     YES → 403 "Device blocked"
-    │
-    ├── [DECISION: code == session_code?]
-    │     NO  → 403 "Invalid code"
-    │
-    └── YES → create PendingRequest(device_id, timestamp)
-              add to _pending queue
-              return 202 {request_id: "..."}
+Browser (board.html)                Tk app (pasyans4.py)
+────────────────────                ──────────────────────
+POST /pair ──► pending queue ──►   operator approves (wizard / /operator/*)
+POST /op   ──► click queue    ──►  _drain_web_clicks (root.after, 100 ms)
+                                    └─ click_card(x, y)   # same path as a
+                                       face build, repaint,  local Tk click
+                                       store.notify_changed()
+GET /events ◄── SSE watcher ◄────  change signal (threading.Event)
 ```
 
-The **session code** is a short random string generated at server startup and
-displayed in the operator's Tk status bar. It rotates on each application
-launch.
+The server thread and the Tk thread communicate only through the
+`PairingStore` (locks + a change event). The web thread reads the model
+to build payloads but **never writes it**; every mutation runs on the Tk
+thread, so there is no cross-thread model locking.
 
----
+## 3. Components (`pasyans/webserver.py`)
 
-## 5. SSE Protocol
+| Component          | Responsibility                                                     |
+|--------------------|--------------------------------------------------------------------|
+| `PairingStore`     | Sessions, rights, pending approvals, click queue, change signal    |
+| `start_server()`   | Binds the HTTP server; returns once the port is live               |
+| Request handler    | Routes below; token auth; rights gating; enqueues clicks           |
+| SSE watcher        | Per-connection loop; pushes the full board payload on each change  |
+| `_board_payload()` | The one board snapshot shape, shared by `/board` and SSE frames    |
 
-### Connection
+### `PairingStore` essentials
 
-```
-GET /events HTTP/1.1
-Accept: text/event-stream
-X-Session-Token: <token>
-```
+| Method                              | Meaning                                                        |
+|-------------------------------------|----------------------------------------------------------------|
+| `add_request(sid, name)`            | Park a new pairing request (status `PENDING`)                  |
+| `grant(sid, status, can_edit, can_play)` | Approve/deny; sets the per-session rights                 |
+| `take_pending()`                    | Snapshot of requests awaiting the operator                     |
+| `enqueue_click(x, y)` / `take_clicks()` | The browser→Tk click queue (drained on the Tk thread)      |
+| `notify_changed()` / `wait_for_change(timeout)` | The change signal the SSE watcher sleeps on            |
 
-Server responds with `Content-Type: text/event-stream` and holds the
-connection open.
+## 4. Endpoints
 
-### Event Types
+| Method | Path                  | Auth        | Purpose                                        |
+|--------|-----------------------|-------------|------------------------------------------------|
+| GET    | `/health`             | none        | Liveness                                       |
+| GET    | `/`                   | none        | The single-page client (`web/board.html`)      |
+| POST   | `/pair`               | none        | `{name}` → `{id, status:"pending"}`; 423 while the session is closed |
+| GET    | `/board`              | token       | Full board payload (see §5)                    |
+| GET    | `/events`             | token       | SSE stream (see §6)                            |
+| POST   | `/op`                 | token       | Queue a click; `{ok, queued}` — never mutates  |
+| GET    | `/card/<id>.png`      | token       | Card face PNG (404 until the app composites it) |
+| GET    | `/card/<id>/slot/<x>-<y>.png` | token | Card face in slot background (404 → browser falls back to bare face) |
+| GET    | `/operator/pending`   | localhost | Requests awaiting approval                     |
+| POST   | `/operator/approve`   | localhost | `{id, allow_edits, allow_play}`                |
+| POST   | `/operator/reply`     | localhost | `{id, message}` → delivered to that browser as an SSE `msg` |
+| POST   | `/operator/deny`      | localhost | `{id}` — one-shot rejection                    |
+| POST   | `/operator/block`     | localhost | `{id}` — revoked, re-pairing refused           |
+| POST   | `/operator/open` / `/operator/close` | operator | Open/close the pairing window       |
+| GET    | `/operator/clicks`    | localhost | Recent click log (diagnostics)                 |
 
-| Event | Data | Trigger |
-|-------|------|---------|
-| `board_update` | `{cells: [...], matched: [...]}` | Any board mutation |
-| `approved` | `{}` | Operator approves this viewer's request |
-| `denied` | `{}` | Operator denies this viewer's request |
-| `blocked` | `{}` | Operator blocks this device |
-| `board_open` | `{}` | Operator opens the board |
-| `board_closed` | `{}` | Operator closes the board |
-| `keepalive` | *(comment line `:keepalive`)* | Every 15 seconds |
+Tokens are handed out at approval and sent as `x-auth-token` (or
+`?token=` for `EventSource`, which cannot set headers). The `/operator/*`
+routes take no token: they are reachable from localhost only.
 
-### SSE Wire Format
+## 5. Board payload
 
-```
-event: board_update
-data: {"cells": [{"x":0,"y":0,"card_id":5,"matched":false,"rot":0}, ...]}
+`GET /board` and the SSE default frame share one shape, built by
+`_board_payload(model, card_defs, can_edit, can_play)`:
 
-:keepalive
-
-event: board_closed
-data: {}
-```
-
----
-
-## 6. Internal Design
-
-### Threading Model
-
-```
-WebServer (daemon thread)
-    │
-    └── ThreadingHTTPServer
-            │
-            ├── Thread per HTTP request (short-lived)
-            │       - POST /pair → validate, queue, return 202
-            │       - POST /click → lock model, click, broadcast, return 200
-            │       - GET /card/* → read cache, return PNG
-            │
-            └── Thread per SSE connection (long-lived)
-                    - Holds response stream open
-                    - Server pushes events via subscriber list
-                    - Keepalive every 15s prevents proxy timeout
-```
-
-### Subscriber Management
-
-```python
-class WebServer:
-    _subscribers: list[SSEConnection]   # active SSE connections
-    _sub_lock: threading.Lock           # protects _subscribers
-
-    def broadcast(self, event_type: str, data: dict):
-        with self._sub_lock:
-            for conn in self._subscribers:
-                conn.send(event_type, data)
+```json
+{
+  "version": 12,
+  "can_edit": true,
+  "can_play": true,
+  "board": [{"x": 0, "y": 0, "card": 7, "rot": 1, "img": true}, ...],
+  "cells": [[...]],
+  "card_defs": {...}
+}
 ```
 
-Dead connections are pruned on the next broadcast attempt.
-
-### Access Control State
-
-```python
-_pending: dict[str, PendingRequest]     # request_id → request
-_approved: set[str]                     # device_ids with live access
-_blocked: set[str]                      # device_ids permanently rejected
-_board_open: bool                       # global board access flag
+`img: true` promises `/card/<id>.png` is already available — the flag is
+```json
+{
+  "version": 12,
+  "can_edit": true,
+  "can_play": true,
+  "board": [{"x": 0, "y": 0, "card": 7, "rot": 1, "natural": 0, "img": true}, ...],
+  "cells": [[...]],
+  "card_defs": {...}
+}
 ```
 
-All four are protected by `_pair_lock`.
+Cells come from ``model.board_dict()`` (``x, y, card, rot, natural``;
+``card`` is ``-1`` when empty). ``_board_payload`` then adds ``img: true``
+per cell — see below.
+```
 
----
+The watcher pushes the **whole payload** per change — the browser never
+needs a follow-up `GET /board` after a push. It sleeps on
+`store.wait_for_change(SSE_WAIT_SECONDS)`; `notify_changed()` from the Tk
+thread wakes it, so a frame lands the moment faces are composited and
+the canvas is repainted. The timeout is only a safety bound (and the
+keep-alive interval), not a poll cadence.
 
-## 7. Dependencies
+## 7. Rights model
 
-| Module | Imports | Reason |
-|--------|---------|--------|
-| `webserver.py` | `http.server`, `threading`, `json`, `secrets`, `logging` | HTTP, concurrency, serialisation, token generation |
-| `webserver.py` | `pasyans.model` | `BoardModel`, `UNSET_CARD` |
-| `webserver.py` | `pasyans.webview` | `WebviewProvider` protocol |
+Per session, chosen by the operator at approval:
 
----
+| Right       | Grants                                   |
+|-------------|------------------------------------------|
+| `can_play`  | Clicks on empty slots (plays a card)     |
+| `can_edit`  | Clicks on occupied slots (turns a card)  |
 
-## 8. Thread Safety
+`POST /op` is gated here, before enqueueing; the Tk thread then applies
+the click through the same `click_card` path as a local click.
 
-| Resource | Lock | Held By |
-|----------|------|---------|
-| `_subscribers` | `_sub_lock` | `broadcast()`, SSE connect/disconnect |
-| `_pending`, `_approved`, `_blocked`, `_board_open` | `_pair_lock` | All pairing and board-access operations |
-| `BoardModel` (via web) | `_model_lock` | `POST /click` handler |
+## 8. Threading model
 
-The Tk main thread does **not** acquire these locks. It reads `BoardModel`
-state directly after the web thread releases `_model_lock`. This is safe
-because numpy array reads are atomic at the C level for scalar indexing.
+- HTTP server: `ThreadingHTTPServer`, one thread per connection.
+- Web threads: auth, rights check, enqueue, payload snapshots (reads).
+- Tk thread: `_drain_web_clicks` plays queued clicks via `click_card`,
+  then `notify_changed()`; `_poll_remote_changes` is the safety-net
+  repaint for changes from other mutators (operator actions, reseed).
+- Sync: `PairingStore`'s lock guards sessions/queue; the change signal is
+  a `threading.Condition`-backed event. The model itself is only touched
+  on the Tk thread.
 
----
+## 9. Security
 
-## 9. Error Handling
+LAN-only by default (bind address, no auth beyond the session token).
+Tokens are random and handed out only after operator approval; blocked
+sessions cannot re-pair. See SECURITY.md for the full threat model.
 
-| Error | Source | HTTP Response |
-|-------|--------|---------------|
-| Invalid pairing code | `POST /pair` | `403 Forbidden` |
-| Board closed | `POST /pair`, `POST /click` | `503 Service Unavailable` |
-| Device blocked | `POST /pair` | `403 Forbidden` |
-| Missing/invalid session token | `GET /events`, `POST /click` | `401 Unauthorized` |
-| Unknown card stem | `GET /card/*` | `404 Not Found` |
-| Malformed JSON body | `POST /click` | `400 Bad Request` |
-| Port already in use | `WebServer.__init__` | Raises `OSError`; caller handles |
+## 10. Configuration
 
----
-
-## 10. Security Considerations
-
-| Concern | Mitigation |
-|---------|------------|
-| Internet exposure | Binds to `127.0.0.1` by default; LAN requires explicit `--host 0.0.0.0` |
-| Brute-force pairing code | Code is 6 alphanumeric chars (~2.2B combinations); no rate limiting (LAN-only, accepted risk) |
-| Session hijacking | Tokens are `secrets.token_hex(16)` (128-bit); no TLS (LAN-only, accepted risk) |
-| Operator endpoint abuse | Restricted to `127.0.0.1` source IP check |
-| DoS via SSE connections | No connection limit (LAN-only, accepted risk) |
-
-See `SECURITY.md` for the full threat model and accepted-risk register.
-
----
-
-## 11. Testing
-
-- `utils/tests/test_webserver.py` covers:
-  - Pairing: valid code → 202, invalid code → 403, blocked → 403
-  - Board closed → 503
-  - Approve/deny/block state transitions
-  - SSE event format correctness
-  - Click with valid token → model updated
-  - Click with invalid token → 401
-  - Operator endpoints reject non-localhost
-
----
-
-## 12. Design Decisions
-
-| ID | Decision | Rationale |
-|----|----------|-----------|
-| D1 | `ThreadingHTTPServer` over asyncio | Stdlib-only; appropriate for LAN scale (< 10 concurrent viewers) |
-| D2 | SSE over WebSocket | Simpler client (native `EventSource`); one-directional push is sufficient |
-| D3 | Session token in header | Avoids URL logging; `X-Session-Token` custom header |
-| D4 | Operator endpoints localhost-only | Simple IP check; no auth needed for local operator |
-| D5 | 15s keepalive | Below common proxy idle timeouts (30s, 60s) |
-| D6 | No TLS | LAN-only by design; TLS would require certificate management with no security benefit on a trusted network |
+| Setting      | Default | Notes                                   |
+|--------------|---------|-----------------------------------------|
+| `host`       | `0.0.0.0` | Reachable from other devices on the LAN |
+| `port`       | `8000`  | `0` picks a free port (tests)           |
+| `SSE_WAIT_SECONDS` | `10.0` | Watcher safety timeout / keep-alive interval |

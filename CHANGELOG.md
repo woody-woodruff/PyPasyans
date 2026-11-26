@@ -5,7 +5,28 @@ All notable changes to PyPasyans are documented here. The format follows
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [Unreleased]
 
+### Changed
+- **Web click flow is now event-driven end to end.** `POST /op` no longer
+  mutates the model from the web thread; it gates on rights and enqueues
+  the click, and the Tk thread drains the queue (`_drain_web_clicks`,
+  100 ms) through the same `click_card` path as a local click — fixing
+  the defect where a web user's click assigned a card but never produced
+  its graphic. The browser is done after the ack.
+- **SSE pushes the full board payload** on every change (woken by
+  `PairingStore.notify_changed()`), replacing version-polling that forced
+  a follow-up `GET /board`; frames arrive only after faces are
+  composited, so `img: true` never promises a missing graphic. Added a
+  `retry: 1500` directive; `SSE_WAIT_SECONDS` is now a 10 s safety
+  timeout / keep-alive interval rather than a poll cadence.
+
+### Docs
+- Rewrote `docs/TechDesign/04-Web-Bridge-Server.md` and
+  `05-Web-View-Provider.md` to match the shipped implementation;
+  corrected the concurrency model in `00-Architecture-Overview.md`;
+  updated pairing/live-view use cases and process flows in
+  `docs/FlowUseCase/` (name + operator approval, `/op` queue, SSE push).
 ### Added
 - **JS syntax gate** (`utils/check_js.py`): extracts each inline `<script>` from the
   web views (`pasyans/web/*.html`) and runs `node --check`, wired into `lint.sh` so
@@ -80,7 +101,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Docs
 - README architecture tree now lists the extracted `pasyans/webview.py`,
   `gui_data.py`, and `gui_dialogs.py`; test-count badge/feature line refreshed to
-  122 passing. `docs/REFACTOR_PASYANS4.md` carries a banner marking it superseded
+  122 passing. `docs/archive/REFACTOR_PASYANS4.md` carries a banner marking it superseded
   for forward work by `docs/PLAN-no-aliasing-refactor.md` (retained as history).
 ## [0.6.0] - 2026-02-18
 
@@ -120,7 +141,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (zero instantiations) plus its dangling references.
 
 ### Docs
-- **`docs/REFACTOR_PASYANS4.md`**: phased refactor plan for the GUI entry
+- **`docs/archive/REFACTOR_PASYANS4.md`**: phased refactor plan for the GUI entry
   point, with a verified finding that board state is already aliased onto
   `BoardModel` (no parallel state to collapse).
 

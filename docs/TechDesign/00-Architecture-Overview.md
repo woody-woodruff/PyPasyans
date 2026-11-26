@@ -116,12 +116,11 @@ for the web server:
 └─────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────┐
-│  Web Server Thread (daemon)                             │
+│  Web Server Threads (daemon, one per connection)        │
 │                                                         │
-│  - ThreadingHTTPServer.accept() loop                    │
-│  - One thread per HTTP request                          │
-│  - SSE long-poll connections                            │
-│  - BoardModel reads (snapshot) and writes (click)       │
+│  - ThreadingHTTPServer accept loop                      │
+│  - Auth, rights gating, click enqueue (never mutates)   │
+│  - SSE watchers: read-only board snapshots, push frames │
 └─────────────────────────────────────────────────────────┘
 ```
 
@@ -129,14 +128,15 @@ for the web server:
 
 | Resource | Protection |
 |----------|------------|
-| `BoardModel` state | `threading.Lock` inside `WebServer` for click operations |
-| SSE subscriber list | `threading.Lock` in `WebServer._subscribers` |
-| Pairing state (pending, approved, blocked) | `threading.Lock` in `WebServer` |
+| `BoardModel` state | Mutated on the Tk thread only — web clicks are queued and drained there via `root.after()` |
+| Click queue, pairing state, change signal | `threading.Lock` / condition inside `PairingStore` |
+| SSE watchers | Read-only snapshots; woken by the store's change signal |
 | Tkinter canvas | Main thread only; web events marshalled via `root.after()` |
 
-The `WebServer` holds a reference to the `BoardModel` and calls `click()`
-under its own lock. The Tk mainloop never holds a lock — it reads model
-state directly after the web thread releases it.
+The web server never calls `click()` on the model. Browser clicks land in
+`PairingStore`'s queue; the Tk thread drains it (`_drain_web_clicks`) and
+plays each click through the same `click_card` path as a local click, so
+the Tk mainloop remains the single writer of model state.
 
 ---
 
@@ -149,10 +149,9 @@ Source Images ──▶ CardDataGenerator ──▶ Edge Matrix ──▶ BoardM
                           ┌─────────────────────────────┼────────────────┐
                           │                             │                │
                           ▼                             ▼                ▼
-                    Tkinter Canvas              WebServer SSE      WebServer REST
-                      [GUI]                    (board_update)     (click, pair)
-```
-
+                          ▼                             ▼                ▼
+                    Tkinter Canvas              Web Server SSE     Web Server REST
+                      [GUI]                   (push board frame)  (op, pair)
 ---
 
 ## 6. Technology Stack
@@ -208,12 +207,16 @@ PyPasyans/
 │   ├── gui_data.py
 │   └── log.py
 ├── utils/
-│   ├── compose_set.py       # Wedge geometry + compositor
-│   ├── make_set.py          # Offline set builder
-│   └── tests/               # pytest suite
-├── docs/
-│   ├── FlowUseCase/         # Flow & use-case documents
-│   ├── TechDesign/          # Technical design documents (this set)
-│   └── archive/             # Historical design docs
-└── .github/workflows/ci.yml # CI pipeline
-```
+### P6 — Async Web Server (Future)
+
+**Status:** Deferred — the threaded `ThreadingHTTPServer` plus event-driven
+SSE push is sufficient for LAN use.
+
+**Problem:** The SSE watcher blocks one thread per connected browser, and
+the Tk thread polls the click queue on a fixed 100 ms `root.after` tick.
+
+**Approach:** asyncio with aiohttp, or starlette/uvicorn, with the click
+queue surfaced to Tk via an event instead of a poll tick.
+
+**Trade-off:** Significant rewrite of `webserver.py` for no user-visible
+gain at LAN scale; one blocked thread per friend is cheap.

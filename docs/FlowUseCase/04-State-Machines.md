@@ -173,17 +173,16 @@ Each cell on the board is in exactly one of the following states.
                      ▼
               ┌──────────────┐
               │   CLOSED     │  (all viewers see "closed" overlay)
-              └──────────────┘
+  APPROVED ─────────────────────────────────────────────────────────────
+          │
+          │   (session active; canPlay / canEdit rights apply per click)
+          │
+          ├─── operator blocks → DENIED + IP recorded; every later
+          │                     request from that IP has its connection
+          │                     dropped for the rest of the process
+          │
+          └─── process restart → all tokens forgotten (no persistence)
 ```
-
-### State Definitions
-
-| State | Description |
-|-------|-------------|
-| `CLOSED` | Board is not accessible to viewers. New pair requests → `503`. |
-| `OPEN` | Board is accessible. Viewers can pair, view, and click. |
-| `VIEWING` | Viewer has an open SSE connection but has not clicked. |
-| `INTERACTING` | Viewer has clicked at least one card this session. |
 
 ---
 
@@ -253,12 +252,14 @@ Each cell on the board is in exactly one of the following states.
    │  CONNECTED  │      │  REJECTED   │  (401/403)
    └──────┬──────┘      └─────────────┘
           │
-          │  keepalive every 15s
-          │  board_update events
+          │  full-payload frames pushed on every change;
+          │  ": keep-alive" comment every SSE_WAIT_SECONDS (10 s)
           │
-          ├─── connection drop ───▶ DISCONNECTED (browser auto-retries)
+          ├─── connection drop ───▶ DISCONNECTED (EventSource retries
+          │                          after `retry: 1500`; the page falls
+          │                          back to polling /board every 4 s)
           │
-          ├─── operator blocks ───▶ DISCONNECTED (server closes stream)
-          │
-          └─── board_closed ──────▶ CONNECTED (viewer sees overlay, stream stays open)
+          └─── operator blocks ───▶ DISCONNECTED (the IP's connections
+                                     are dropped; the page shows its
+                                     connection-error state)
 ```

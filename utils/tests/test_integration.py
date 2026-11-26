@@ -99,8 +99,18 @@ def test_full_session_pair_approve_op_roundtrip(approve, live_board_server):
 	assert board["version"] == 0
 	assert isinstance(board["board"], list)
 
-	status, _body = _post(f"{base}/op", {"op": "rotate_ccw", "x": 0, "y": 0}, token)
+	status, body = _post(f"{base}/op", {"op": "rotate_ccw", "x": 0, "y": 0}, token)
 	assert status == 200
+	assert body["queued"] is True  # safe-kept; the app's loop plays it
+
+	# Until the app drains, the authoritative board has not moved.
+	_status_mid, board_mid = _get(f"{base}/board", token)
+	assert board_mid["version"] == 0
+
+	# Simulate the app's event loop (what _drain_web_clicks does on the Tk
+	# thread): take each queued click and play it through the model.
+	for x, y in _store.take_clicks():
+		_model.click(x, y)
 
 	status, board2 = _get(f"{base}/board", token)
 	assert status == 200
@@ -128,6 +138,10 @@ def test_concurrent_sessions_see_shared_version(approve, live_board_server):
 	# An op applied through session A must be visible to session B.
 	status, _body = _post(f"{base}/op", {"op": "rotate_ccw", "x": 1, "y": 0}, token_a)
 	assert status == 200
+
+	# The app's loop plays the queued click (see _drain_web_clicks)...
+	for x, y in _store.take_clicks():
+		_model.click(x, y)
 
 	_status_b2, board_b2 = _get(f"{base}/board", token_b)
 	assert board_b2["version"] == board_a["version"] + 1

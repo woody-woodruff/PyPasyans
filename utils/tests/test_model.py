@@ -2,7 +2,7 @@
 """utils/tests/test_model.py -- unittest suite for the pure pasyans BoardModel.
 
 Pins the behaviour extracted verbatim from ``pasyans4.py`` during Phase 0 of
-the Web Server Plan (docs/WEB_BRIDGE_PLAN.md): the match scan, the click state
+the Web Server Plan (docs/archive/WEB_BRIDGE_PLAN.md): the match scan, the click state
 machine, reset/zero, match locking, and the session round-trip.  The model uses
 the global ``random`` module and re-seeds on interaction, so the draw test
 asserts only RNG-independent invariants.

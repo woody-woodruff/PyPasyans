@@ -700,9 +700,11 @@ def click_card(x: int, y: int) -> None:
 	if result.kind == "deck_empty":
 		_status_msg.set("Deck empty — no cards left to deal")
 		# The model bumped version (option (a)); Tk has nothing to paint, so
-		# stamp our poll cursor.  The SSE poll keeps its own cursor and still
-		# pushes the repaint to browsers.
+		# stamp our poll cursor.  The SSE watcher keeps its own cursor, so
+		# wake it to push the new deck state to browsers now.
 		_last_version["v"] = model.version
+		if _pairing_store is not None:
+			_pairing_store.notify_changed()
 		return
 
 	if result.kind == "drawn":
@@ -727,6 +729,12 @@ def click_card(x: int, y: int) -> None:
 	show_card_rot(x, y, model.rots[x, y])
 	_debug_dump(x, y)
 	_last_version["v"] = model.version  # Tk painted this; poll should skip it
+	if _pairing_store is not None:
+		# Browser-visible state settled: push it.  Signalling *here* (after
+		# the face was composited) is what guarantees a pushed board never
+		# names a card whose PNG would 404 -- for local and remote clicks
+		# alike.
+		_pairing_store.notify_changed()
 
 
 def show_match_details() -> None:
@@ -909,20 +917,43 @@ def load_session() -> None:
 	_last_version["v"] = model.version  # Tk painted this; poll should skip it
 
 
-def _poll_remote_changes() -> None:
-	"""Repaint the Tk board when the web server mutated the shared state.
+#: How often the Tk loop picks up browser clicks queued by ``POST /op``.
+#: Short because it is the browser's perceived input latency; the work per
+#: tick is one lock and (usually) an empty list.
+WEB_CLICK_DRAIN_MS = 100
 
-	Browsers mutate the shared numpy arrays via ``POST /op`` and bump
-	``model.version`` (after the draw lands, so a bumped version always means
-	a fully consistent board).  Tk has no event for that, so this Tk-thread
-	poll repaints every revealed cell from the current shared state whenever
-	the version moves past the last one Tk itself accounted for.  A
-	browser-drawn card has no Tk-side PIL face yet, so each cell's face is
-	generated lazily here exactly as ``click_card`` does for a local click.
+#: Safety-net period for :func:`_poll_remote_changes`; the normal push path
+#: is the store's change signal, this only catches missed notifies.
+REMOTE_POLL_MS = 2000
+
+
+def _drain_web_clicks() -> None:
+	"""Play browser clicks queued by ``POST /op`` through the local handler.
+
+	The web server never mutates the model itself -- it only safe-keeps the
+	click.  This runs on the Tk thread inside the event loop, so a browser
+	click is handled exactly like a local one (face generated, canvas
+	redrawn, status updated), and ``click_card``'s notify then pushes the
+	result to every browser over SSE.  One source, one flow.
+	"""
+	if _pairing_store is not None:
+		for x, y in _pairing_store.take_clicks():
+			click_card(x, y)
+	root.after(WEB_CLICK_DRAIN_MS, _drain_web_clicks)
+
+
+def _poll_remote_changes() -> None:
+	"""Safety-net repaint of the Tk board on any version change Tk missed.
+
+	In the click-through-the-loop flow every mutation runs on this thread (see
+	:func:`_drain_web_clicks`), so the board is already painted when the
+	version moves; this only catches changes from other mutators (operator
+	actions, reseed) and lazily generates any card face the browser payload
+	now promises (``img: true``), exactly as ``click_card`` does for a click.
 
 	It deliberately does NOT call ``set_bttn_clrs`` or ``find_matches``: those
 	mutate ``rots`` (lock cards) / re-seed the RNG, and match state is not in
-	the web payload at all (see docs/TODO-view-parity.md).  So after a browser
+	the web payload at all (see docs/archive/TODO-view-parity.md).  So after a browser
 	action the card identity and rotation stay correct in Tk, while match
 	borders remain the operator's own "Show Matches" concern.
 
@@ -932,6 +963,7 @@ def _poll_remote_changes() -> None:
 	"""
 	if model is not None and model.version != _last_version["v"]:
 		_last_version["v"] = model.version
+		regenerated = False
 		for x in range(GRID_COLS):
 			for y in range(GRID_ROWS):
 				card = model.spread[x, y]
@@ -941,9 +973,18 @@ def _poll_remote_changes() -> None:
 					with _images_lock:
 						images[card] = compositor.generate_face(card)
 						_img_src[card] = "compositor"
+					regenerated = True
 				show_card_rot(x, y, abs(int(model.rots[x, y])))
 		_update_status()
-	root.after(2000, _poll_remote_changes)
+		if regenerated and _pairing_store is not None:
+			# Faces now exist that did not before -- the img:true promise in
+			# the browser payload only holds from here.  Wake the SSE watcher
+			# so a late or reconnecting browser re-fetches against complete
+			# graphics.  (In the click-through-the-loop flow this branch is
+			# a safety net: click_card already generates faces before it
+			# notifies.)
+			_pairing_store.notify_changed()
+	root.after(REMOTE_POLL_MS, _poll_remote_changes)
 
 
 def main() -> None:
@@ -1602,9 +1643,11 @@ def main() -> None:
 		)
 		_friends_btn.state(["!disabled"])  # web layer on: enable the approval dialog
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
-		# Tk-thread poll: repaint the board when a browser /op mutates the
-		# shared state (the web server can't touch Tk widgets cross-thread).
-		# Scheduled here so it only runs when the web bridge is on.
+		# Tk-thread loops: drain browser clicks through click_card (one flow
+		# for every click source) and repaint on any missed change signal.
+		# Scheduled here so they only run when the web bridge is on.
+		root.after(REMOTE_POLL_MS, _poll_remote_changes)
+		root.after(WEB_CLICK_DRAIN_MS, _drain_web_clicks)
 	# Graceful shutdown: handle SIGINT/SIGTERM so the web server thread
 	# is stopped cleanly and the process exits without a traceback.
 	import signal

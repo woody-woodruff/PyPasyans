@@ -163,29 +163,18 @@ async function onCell(x, y, card) {
   // a player (canPlay) to play a card, or an editor (canEdit) to request the
   // Tk app assign one. A read-only viewer (neither) is still blocked.
   if (empty ? !(canPlay || canEdit) : !canEdit) return;
-  // Clicking an unassigned slot marks it occupied *locally* right away, so the
-  // browser immediately requests that slot's image instead of waiting for the
-  // next SSE tick. The server's authoritative board update (the SSE tick that
-  // follows the /op POST below) overwrites this optimistic flag, so everything
-  // else behaves exactly as before.
-  if (empty && boardDims) {
-    const cell = boardDims.board.find(
-      (c) => c.x === x && c.y === y);
-    if (cell) { cell.img = true; render(boardDims); }
-  }
   const {status} = await api('/op', {
     method: 'POST',
     headers: {'content-type': 'application/json'},
     body: JSON.stringify({op: 'rotate_ccw', x: x, y: y})
   });
-  // A 200 bumps the model version.  Pull the authoritative board right away so
-  // the optimistic ``img`` flag set above is overwritten immediately -- waiting
-  // only for the SSE tick let a stale optimistic mark bleed into the next click
-  // when the stream was slow or down.  The SSE tick still arrives and is a
-  // no-op re-render.  403 -> lost right.
-  if (status === 200) {
-    await refresh();
-  } else if (status === 403) {
+  // 200 means the click is safe-kept: the app plays it through its own event
+  // loop and the result arrives over SSE *with its graphics built*, so there
+  // is nothing to fetch or fake here -- the browser is done.  (No optimistic
+  // img mark: it used to paper over the server mutating the model without
+  // building the face, which is exactly the defect this flow removes.)
+  // 403 -> lost right.
+  if (status === 403) {
     if (empty) canPlay = false; else canEdit = false;
     $('role').textContent = roleText();
   }
@@ -260,7 +249,15 @@ function connect() {
   if (!token || es) return;
   es = new EventSource('/events?token=' + encodeURIComponent(token));
   es.onopen = () => { sseFails = 0; stopPolling(); };
-  es.onmessage = (ev) => { try { refresh(); } catch (e) {} };
+  // Board frames carry the whole /board payload (see _send_sse), so render
+  // straight from the event; anything unparseable falls back to a re-fetch.
+  es.onmessage = (ev) => {
+    let d = null;
+    try { d = JSON.parse(ev.data); } catch (e) {}
+    // render() needs the cells grid; if a frame ever lacks it, re-fetch.
+    if (d && d.cells) { show('board'); render(d); }
+    else refresh();
+  };
   // Operator replies arrive as a *named* event, so onmessage never sees them.
   es.addEventListener('msg', (ev) => {
     let d = null;

@@ -39,9 +39,9 @@ def make_card_png_provider(
 	* Applies the same ``(rot * 90)`` counter-clockwise quarter-turn the Tk
 	  display uses, so a remote friend sees exactly the local rotation.
 	* Memoises the PNG encoding per ``(card, rot)`` so repeat requests skip PIL
-	  entirely (D11: native resolution, cached by card+rot).
 	* Returns ``None`` when the face isn't built yet (card not revealed) so the
-	  route answers 404 and the browser retries on the next SSE tick.
+	  route answers 404 and the browser retries when the next pushed frame
+	  still promises the face.
 
 	``images`` is captured by reference: the app mutates the list in place
 	(``images[card] = face``), never rebinds it, so the provider always sees the

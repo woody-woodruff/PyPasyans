@@ -156,9 +156,9 @@ START (operator clicks Reset)
   ▼
 [6] Reset status bar counters  ────────────────────────────────  [GUI]
   │
-  ▼
 [7] [DECISION: web bridge active?]
-  │     YES → broadcast SSE board_update to all viewers
+  │     YES → store.notify_changed() → every SSE viewer is pushed
+  │           the full board payload (new deal, new faces)
   │
   ▼
 END (board ready for new session)
@@ -166,71 +166,55 @@ END (board ready for new session)
 
 ---
 
-## PF-004 — Web Bridge Pairing Flow
+## PF-004 — Pairing Flow
 
 ```
-START (viewer opens browser at http://<host>:<port>/)
+START (friend opens board URL on their device)
   │
   ▼
 [1] GET /  ────────────────────────────────────────────────────  [WEB]
-  │     Serve minimal HTML join page
+  │     Serve the single-page client (web/board.html)
   │
   ▼
-[2] Viewer enters pairing code, submits  ──────────────────────  [Viewer]
+[2] Friend enters a display name, taps Join  ──────────────────  [Viewer]
   │
   ▼
-[3] POST /pair {code: "..."}  ─────────────────────────────────  [WEB]
+[3] POST /pair {name}  ────────────────────────────────────────  [WEB]
   │
   ▼
-[4] [DECISION: board open?]
-  │     NO  → return 503 "Board is closed" → END
+[4] [DECISION: session open?]
+  │     NO  → return 423 "session closed" → page shows closed notice → END
   │
   ▼
-[5] [DECISION: device in blocked set?]
-  │     YES → return 403 "Device blocked" → END
+[5] Park request as PENDING; return {id, status:"pending"}  ───  [WEB]
+  │     Browser stores id as its token
   │
   ▼
-[6] [DECISION: code valid?]
-  │     NO  → return 403 "Invalid code" → END
+[6] Browser polls GET /board ──────────────────────────────────  [WEB]
+  │     401 pending → "waiting for approval" screen
   │
   ▼
-[7] Create PendingRequest, add to queue  ──────────────────────  [WEB]
+[7] Operator opens the pairing wizard  ────────────────────────  [DLG]
+  │      GET /operator/pending → list of pending requests (localhost)
   │
   ▼
-[8] Return 202 {request_id: "..."}  ───────────────────────────  [WEB]
+[8] [DECISION: operator action?]
+  │     APPROVE (with rights) → [9a]
+  │     REPLY               → POST /operator/reply; {text} queued as an
+  │                           SSE msg for this session (delivered once
+  │                           approved and connected) → back to [7]
+  │     DENY                → request marked DENIED; polls keep 401 → END
+  │     BLOCK               → session revoked and blocked; re-pairing
+  │                           from that token refused → END
   │
   ▼
-[9] Viewer opens SSE: GET /events  ────────────────────────────  [WEB]
-  │     Connection held open; server sends keepalive every 15s
+[9a] POST /operator/approve {id, allow_edits, allow_play}  ────  [WEB]
+  │      Session becomes APPROVED with per-session rights
   │
   ▼
-[10] Operator opens Pairing Manager dialog  ───────────────────  [DLG]
-  │      GET /operator/pending → list of pending requests
-  │
-  ▼
-[11] [DECISION: operator action?]
-  │     APPROVE → [12a]
-  │     DENY    → [12b]
-  │     BLOCK   → [12c]
-  │
-  ▼
-[12a] POST /operator/approve {request_id}  ────────────────────  [WEB]
-  │      Move device to approved-pair list
-  │      Push SSE "approved" event to viewer
-  │      Viewer transitions to live board view → goto PF-005
-  │
-  ▼
-[12b] POST /operator/deny {request_id}  ───────────────────────  [WEB]
-  │      Remove request from queue
-  │      Push SSE "denied" event to viewer
-  │      Viewer shows "Request denied" → END
-  │
-  ▼
-[12c] POST /operator/block {device_id}  ───────────────────────  [WEB]
-  │      Add device to blocked set
-  │      Remove from approved-pair list if present
-  │      Push SSE "blocked" event to viewer
-  │      All future requests from this device → 403 → END
+[10] Next GET /board returns the payload; page renders and
+  │      opens GET /events (SSE) ──────────────────────────────  [WEB]
+  │      → live session, see PF-005
 ```
 
 ---
@@ -238,44 +222,48 @@ START (viewer opens browser at http://<host>:<port>/)
 ## PF-005 — Remote Viewer Live Session Flow
 
 ```
-START (viewer approved, SSE connection open)
+START (viewer approved; token held)
   │
   ▼
-[1] GET /events (SSE)  ────────────────────────────────────────  [WEB]
-  │     Server sends initial board state snapshot
+[1] GET /board → render; then GET /events (SSE)  ──────────────  [WEB]
+  │     First frame is the full board payload
   │
   ▼
 [2] Browser renders board  ────────────────────────────────────  [Viewer]
-  │     For each cell: GET /card/<stem>.png → [VIEW] face_png()
+  │     Cells with img:true fetch /card/<id>.png (slot variant,
+  │     falling back to the bare face); faces always exist by the
+  │     time a frame promises them
   │
   ▼
 [3] Viewer taps cell (x, y)  ──────────────────────────────────  [Viewer]
   │
   ▼
-[4] POST /click {x, y}  ───────────────────────────────────────  [WEB]
+[4] POST /op {op, x, y}  ──────────────────────────────────────  [WEB]
   │
   ▼
-[5] [DECISION: session token valid?]
-  │     NO  → return 401 → END
+[5] [DECISION: session open?]
+  │     NO  → return 423 → page shows closed notice → END
   │
   ▼
-[6] [DECISION: board open?]
+[6] [DECISION: any rights? (coarse; per-cell check later)]
   │     NO  → return 403 → END
   │
   ▼
-[7] BoardModel.click(x, y)  ───────────────────────────────────  [MODEL]
+[7] store.enqueue_click(x, y); return {ok, queued}  ───────────  [WEB]
+  │     The web server never mutates the model; browser is done
   │
   ▼
-[8] Broadcast SSE "board_update" to all subscribers  ──────────  [WEB]
-  │     Includes ClickResult for all connected viewers
+[8] Tk thread drains the queue (root.after, 100 ms)  ──────────  [APP]
+  │     click_card(x, y): per-cell rights, assign/rotate,
+  │     composite faces, repaint canvas — same path as a local click
   │
   ▼
-[9] All viewers re-render affected cells  ─────────────────────  [Viewer]
+[9] store.notify_changed()  ───────────────────────────────────  [APP]
+  │     Wakes every SSE watcher; each pushes the FULL board payload
   │
   ▼
-[10] [DECISION: operator closes board?]
-  │     YES → broadcast SSE "board_closed" → all viewers show "closed" overlay → END
-  │     NO  → goto [3]
+[10] All viewers re-render from the pushed frame  ─────────────  [Viewer]
+  │      goto [3]
 ```
 
 ---
