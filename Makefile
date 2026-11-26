@@ -21,7 +21,7 @@ lint:
 	bash lint.sh
 
 format:
-	$(PY) -m ruff format pasyans/*.py utils/*.py utils/tests/*.py pasyans-4.py pasyans-wizard.py
+	ruff format pasyans pasyans4.py pasyans-wizard.py utils/*.py utils/tests/*.py
 
 test:
 	$(PY) -m pytest -q
@@ -29,7 +29,7 @@ test:
 check: lint test
 
 run:
-	$(PY) pasyans-4.py
+	$(PY) pasyans4.py
 
 clean:
 	rm -rf .pytest_cache .ruff_cache build dist *.egg-info

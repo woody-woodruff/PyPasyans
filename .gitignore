@@ -13,3 +13,5 @@ sessions/pasyans_*.json
 
 # scratch / OS cruft
 out.txt
+.coverage
+.hypothesis/

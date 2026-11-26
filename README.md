@@ -3,7 +3,7 @@
 [![CI](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml/badge.svg)](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](https://www.python.org/downloads/)
 [![License: PolyForm NC](https://img.shields.io/badge/code-PolyForm%20NC%201.0.0-lightgrey)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-181%20passing-brightgreen)](#quick-start)
+[![Tests](https://img.shields.io/badge/tests-183%20passing-brightgreen)](utils/tests/)
 [![Style: ruff](https://img.shields.io/badge/code%20style-ruff-blue)](https://github.com/astral-sh/ruff)
 
 A Python engine for **Pasyans** — a cartomancy (fortune-telling) deck. It pairs a
@@ -33,7 +33,7 @@ the model, compositor, toolchain, and web bridge without needing a display.
 - **Tested** — `pytest` suite covering deck logic, the `compose_set` toolchain,
   model state, the data loaders, the web-view provider, the web bridge, plus
   property-based invariants (Hypothesis) and end-to-end integration flows over
-   the HTTP/SSE bridge — 181 passing, 1 skipped on Python 3.12.
+   the HTTP/SSE bridge — 183 passing, 1 skipped on Python 3.12.
 
 ## Architecture at a glance
 
@@ -110,5 +110,5 @@ attribution. Commercial use is not granted.
 
 ## Status
 
-Active development. The `docs/ENTERPRISE_PROJECT.md` document records a full
+Active development. The `docs/archive/ENTERPRISE_PROJECT.md` document records a full
 repo review with verified/run status for every component.

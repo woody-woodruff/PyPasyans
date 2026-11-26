@@ -49,7 +49,7 @@ make check
 
 - Keep commits focused; one logical change per commit.
 - Reference the relevant doc when a change alters behaviour documented in
-  `docs/` (notably `docs/WEB_BRIDGE_PLAN.md` for the web bridge).
+  `docs/` (notably `docs/archive/WEB_BRIDGE_PLAN.md` for the web bridge).
 - Add or update tests alongside behaviour changes — the suite is the contract
   for the model, compositor, and web bridge.
 
