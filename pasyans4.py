@@ -96,7 +96,7 @@ Usage
     python pasyans.py --sources ./sources --no-duplicates --split-axis v
 
 :author:  <your name>
-:version: 0.2.0
+:version: 0.7.0
 :license: <your licence>
 
 .. todo::
@@ -168,13 +168,14 @@ from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_car
 from pasyans.gui_dialogs import open_pairing_dialog
 from pasyans.log import configure_logging, level_from_name
 from pasyans.model import BoardModel
+from pasyans.resources import bundled_sources_dir
 from pasyans.webserver import PairingStore, start_server
 from pasyans.webview import make_card_png_provider
 
 # ---------------------------------------------------------------------------
 # Module metadata  (consumed by setuptools, Sphinx autodoc, and CI pipelines)
 # ---------------------------------------------------------------------------
-__version__ = "0.2.0"
+__version__ = "0.7.0"
 __all__: list[str] = []  # nothing is intended to be imported from this module
 
 #: Board geometry (rows x cols).  Defaults to a square GRID_SIZE grid and is
@@ -1131,6 +1132,13 @@ def main() -> None:
 			_parser.error(f"--slot-img-file: {exc}")
 		except (TypeError, ValueError) as exc:
 			_parser.error(f"--slot-img-file: {exc}")
+	# Packaged/container builds ship LoremIpsoCards next to the app; auto-load it
+	# so the GUI shows real card art unless --sources was passed explicitly.
+	# Gated in pasyans.resources so plain source runs are byte-for-byte unchanged.
+	if args.source_images is None:
+		_bundled_sources = bundled_sources_dir()
+		if _bundled_sources is not None:
+			args.source_images = _bundled_sources
 	# placeholders is what makes a typo'd path look like a crash under a GUI
 	# launcher: the window opens with flat coloured cards and nothing says why.
 	if args.source_images is not None:

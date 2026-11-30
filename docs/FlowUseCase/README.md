@@ -1,6 +1,6 @@
 # PyPasyans — Flow & Use-Case Documentation
 
-**Version:** 0.6.0  
+**Version:** 0.7.0  
 **Last updated:** 2026-11-23  
 **Status:** Current — reflects code as of `main`
 

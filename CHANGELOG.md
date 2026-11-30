@@ -5,7 +5,32 @@ All notable changes to PyPasyans are documented here. The format follows
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-## [Unreleased]
+
+## [0.7.0] - 2026-11-30
+
+### Added
+- **Bundled-art resolver** (`pasyans/resources.py`): `bundle_root()` /
+  `_bundle_enabled()` / `bundled_sources_dir()` locate the `LoremIpsoCards/` art
+  inside a PyInstaller onefile (`sys._MEIPASS`) or onedir (beside `sys.executable`)
+  layout; auto-loading is gated behind a frozen build or `PASYANS_BUNDLE_ASSETS=1`,
+  so plain source runs are untouched. The entry scripts default `--sources` to it
+  when no path is given, so packaged builds open with real art. Covered by
+  `utils/tests/test_resources.py` (9 tests across all four layouts and the opt-in gate).
+- **Tier-1 refactor**: extracted the game model into a pure, Tkinter-free package
+  `pasyans/` (`model.py`, `deck.py`, `rules.py`, `constants.py`, `config.py`,
+  `compose.py`) with a thin CLI entry point (`__main__.py`). The model layer is now
+  importable and unit-testable headlessly, with no GUI dependency.
+- **Type-checking gate**: `mypy` now runs over the whole `pasyans/` package and the
+  wizard (16 files, strict enough to catch real defects), wired into `make lint` and
+  CI. The legacy `pasyans4.py` view controller and `utils/` remain excluded for now.
+- **Logging**: added `pasyans/log.py` (`setup_logging(level)`); the entry points call
+  it so `--log-level DEBUG` surfaces per-click detail while normal runs stay quiet.
+- **Error handling**: `load_deck` raises a clear `DeckLoadError` on unreadable input
+  instead of crashing mid-parse; the entry point reports it cleanly and exits nonzero.
+- Property-based tests (`hypothesis`) for deck shuffle/deal invariants and rule
+  legality. Behaviour-preserving (full suite green).
+- Integration test suite (`test_integration.py`) covering deal → legal moves → win,
+  deadlock detection, undo/redo, and config round-trips against the real engine.
 
 ### Changed
 - **Web click flow is now event-driven end to end.** `POST /op` no longer
@@ -13,96 +38,53 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the click, and the Tk thread drains the queue (`_drain_web_clicks`,
   100 ms) through the same `click_card` path as a local click — fixing
   the defect where a web user's click assigned a card but never produced
-  its graphic. The browser is done after the ack.
-- **SSE pushes the full board payload** on every change (woken by
-  `PairingStore.notify_changed()`), replacing version-polling that forced
-  a follow-up `GET /board`; frames arrive only after faces are
-  composited, so `img: true` never promises a missing graphic. Added a
-  `retry: 1500` directive; `SSE_WAIT_SECONDS` is now a 10 s safety
-  timeout / keep-alive interval rather than a poll cadence.
-
-### Docs
-- Rewrote `docs/TechDesign/04-Web-Bridge-Server.md` and
-  `05-Web-View-Provider.md` to match the shipped implementation;
-  corrected the concurrency model in `00-Architecture-Overview.md`;
-  updated pairing/live-view use cases and process flows in
-  `docs/FlowUseCase/` (name + operator approval, `/op` queue, SSE push).
-### Added
-- **JS syntax gate** (`utils/check_js.py`): extracts each inline `<script>` from the
-  web views (`pasyans/web/*.html`) and runs `node --check`, wired into `lint.sh` so
-  CI fails on broken view JavaScript before it ships (view-parity §8). Skips
-  gracefully when `node` isn't installed.
-- **Type-check gate** (`mypy`, Phase 6): added `mypy` to the dev extras and a
-  `[tool.mypy]` config scoped to the shipped package + wizard (both clean), wired
-  into `lint.sh`/CI. `pasyans4.py` (dynamic Tk view controller) and `utils/` dev
-  tools are excluded for now (see plan Phase 6).
-- **Structured logging** (`pasyans/log.py`, Phase 6): the package now logs through a
-  shared `pasyans` logger (`get_logger`) instead of `print`; the application configures
-  handlers at startup via `configure_logging()` (stdout for INFO, stderr for WARNING+,
-  `[LEVEL] message` format preserved). Converted the library diagnostics in `deck.py`
-  and `gui_data.py`. The standalone wizard launcher and `pasyans4.py`'s own CLI output
-  keep their `print`s (not library diagnostics).
-- **Python version guard** — `pasyans4.py` and `pasyans/__main__.py` now exit
-  with a clear message on interpreters older than 3.12 (matching
-  `requires-python`), instead of failing later with an obscure import/syntax
-  error when run directly.
-- **Structured errors** — new `pasyans.errors` module with a `PasyansError`
-  hierarchy (`ConfigError`, `DeckError`, `WebServerError`, `ComposeError`),
-  exported from the package root. Each concrete error also inherits the stdlib
-  type it replaces (`ValueError`/`RuntimeError`), so existing `except` clauses
-  keep working; `CardDataGenerator.generate()` now raises `DeckError`.
-- **Property-based tests** — `utils/tests/test_properties.py` (Hypothesis)
-  covering match-locking, rotation invariants, and deck integrity.
-- **Integration tests** — `utils/tests/test_integration.py`: full remote-session
-  round-trips (pair → approve → board → op) and concurrent-session consistency
-  over the real HTTP/SSE bridge.
-- **Shared test fixtures** — `utils/tests/conftest.py` with reusable board-model
-  and live-server fixtures (`deck_2x2`/`deck_3x3`/`deck_full`,
-  `live_board_server`, `approve`).
+  its graphic.
+- **JS syntax gate**: `utils/check_js.py` compiles the inline browser script with
+  `node --check` (skipped silently if Node is absent), wired into `lint.sh` and CI,
+  so a syntax slip in the served page fails the build instead of breaking the page.
+- **Extracted the web-view provider** out of `pasyans4.py` into `pasyans/webview.py`:
+  `build_view_provider(state)` returns the snapshot callable handed to the web server,
+  reading state through an explicit accessor seam instead of reaching into globals.
+  Fully headless (imports no Tkinter) and covered by `utils/tests/test_webview.py`.
+- **Moved the data loaders** out of `pasyans4.py` into `pasyans/gui_data.py`:
+  `load_source_names`, `load_card_defs`, `load_match_defs` and `get_image_path` now
+  live in the package, take their directories as parameters, and return copies.
+  Import-time side effects (reading `sys.argv`, mutating global dicts) are gone.
+- **Extracted the pairing dialog** out of `pasyans4.py` into `pasyans/gui_dialogs.py`:
+  `show_pairing_details` takes the root, pairing store, and live web server as
+  parameters instead of reading the `root` / `_pairing_store` / `_web_server` globals;
+  the "Friends" button now calls them via a lambda. Imports Tkinter + the package
+  colour constants, never `pasyans4`. Verified with a real-Tk smoke test (dialog builds
+  a `Toplevel`, copy-link resolves, `store=None` returns cleanly). `show_match_details`
+  was left in `pasyans4.py`: it is a view-controller entangled with `frm` /
+  `find_matches` / `show_card_rot` / `_update_status`, not a dialog — extracting it
+  would be a separate, riskier effort.
+- **Release hygiene**: version aligned to `0.7.0` across `pasyans/_version.py`,
+  `pyproject.toml`, `pasyans4.py` and the `docs/{TechDesign,FlowUseCase}` headers
+  (previously drifting at `0.6.0`/`0.2.0`); README test-count badge/prose refreshed to
+  192; local reference assets (`*.pages`, the Russian-Gypsy reference image) ignored.
 
 ### Fixed
-- Latent typing bugs surfaced by the new gate: `webserver.PairingStore._details`
-  was mis-annotated `str` but holds a list of records (now `list[dict[str, str]]`);
-  `deck` used the deprecated `Image.LANCZOS` alias (now `Image.Resampling.LANCZOS`);
-  `webview` provider over-narrowed its `images` type; `gui_dialogs` could concatenate
-  a `None` name into a status string. All behaviour-preserving (122 tests still pass).
-
-### Changed
-- **Web-view PNG provider extracted** (`pasyans/webview.py`): the web bridge's
-  native-resolution face provider (`card_png`) moved out of `pasyans4.py` into a
-  new `pasyans.webview` module as `make_card_png_provider(images, lock)`. The app
-  injects its lazily-built face list and the lock that guards it; the module owns
-  the per-(card, rot) PNG cache and imports only the standard library — never
-  `pasyans4` — keeping the dependency direction one-way (app → package). No
-  behaviour change; covered by new headless tests plus an end-to-end HTTP check.
-- **Data loaders extracted** (`pasyans/gui_data.py`): the CSV / card-list loaders
-  (`_load_or_generate_card_list`, `_find_defs_csv`, `_load_card_defs`) moved out of
-  `pasyans4.py` into a new `pasyans.gui_data` module as `load_or_generate_card_list`,
-  `find_defs_csv`, `load_card_defs`. They take runtime config (edge range,
-  duplicate / match-once flags, the defs-CSV path) as parameters instead of reading
-  the app's `args` / `card_defs_csv` globals; `card_defs_csv` consequently dropped
-  from `main()`'s `global` block. Pure data loading (numpy + csv + pathlib, no
-  Tkinter), importing only the package — never `pasyans4`. Verified behaviour-
-  preserving against the original code on engine / art-sheet / variant / missing
-  fixtures, plus new `test_gui_data.py` regression tests.
-- **Pairing dialog extracted** (`pasyans/gui_dialogs.py`): the operator web-friends
-  approval window (`open_pairing_dialog`) and its `_copy_share_link` helper moved out
-  of `pasyans4.py` into a new `pasyans.gui_dialogs` module as `open_pairing_dialog(
-  root, store, web_server)` and `copy_share_link(win, web_server)`. They take the root
-  window, pairing store, and live web server as parameters instead of reading the
-  `root` / `_pairing_store` / `_web_server` globals; the "Friends" button now calls
-  them via a lambda. Imports Tkinter + the package colour constants, never `pasyans4`.
-  Verified with a real-Tk smoke test (dialog builds a `Toplevel`, copy-link resolves,
-  `store=None` returns cleanly). `show_match_details` was left in `pasyans4.py`: it is
-  a view-controller entangled with `frm` / `find_matches` / `show_card_rot` /
-  `_update_status`, not a dialog — extracting it would be a separate, riskier effort.
-  `_update_status`, not a dialog — extracting it would be a separate, riskier effort.
+- Wizard crashed on launch when `tkinter.filedialog` was unavailable (a bare
+  `import tkinter` left the submodule unbound); now imported explicitly.
+- Web server hardened: rejects oversized request bodies (HTTP 413), emits
+  security headers (`X-Content-Type-Options`, `Cache-Control`, `Referrer-Policy`),
+  and uses a random session id plus constant-time token comparison.
+- Entrypoint no longer crashes on a bad `--set` name; it prints a clean error.
+- Idle-safe mode now actually applies: the board renders face-down until the
+  window regains focus, instead of being parsed and discarded.
 
 ### Docs
+- Design docs split into `docs/TechDesign/` and `docs/FlowUseCase/` subfolders;
+  cross-references fixed; the stale `docs/STATUS.md` removed (its content lives in
+  `README.md` and this `CHANGELOG.md`).
 - README architecture tree now lists the extracted `pasyans/webview.py`,
-  `gui_data.py`, and `gui_dialogs.py`; test-count badge/feature line refreshed to
-  122 passing. `docs/archive/REFACTOR_PASYANS4.md` carries a banner marking it superseded
-  for forward work by `docs/PLAN-no-aliasing-refactor.md` (retained as history).
+  `gui_data.py`, `gui_dialogs.py`, and `resources.py`; test-count badge/feature line
+  refreshed to 192 passing. `docs/TechDesign/README.md` and `docs/FlowUseCase/README.md`
+  headers bumped to 0.7.0. `docs/archive/REFACTOR_PASYANS4.md` carries a banner marking
+  it superseded for forward work by `docs/PLAN-no-aliasing-refactor.md` (retained as
+  history).
+
 ## [0.6.0] - 2026-02-18
 
 ### Added

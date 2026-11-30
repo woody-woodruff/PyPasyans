@@ -15,3 +15,7 @@ sessions/pasyans_*.json
 out.txt
 .coverage
 .hypothesis/
+
+# local reference material (not part of the shipped repo)
+*.pages
+/RussianGypsy-*.jpg
