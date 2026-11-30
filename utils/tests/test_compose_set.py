@@ -163,9 +163,10 @@ class TestValidatePlanFailures(unittest.TestCase):
 		problems = cs.validate_plan([[5, -5, 3, -4]], strict=False)
 		self.assertTrue(any("both halves" in p for p in problems))
 
-	def test_out_of_range_only_checked_when_strict(self):
-		plan = [[cs.ID_LIMIT + 1, -2, 3, -4]]
-		self.assertTrue(any(f"ids outside 1..{cs.ID_LIMIT}" in p for p in cs.validate_plan(plan, strict=True)))
+	def test_large_ids_allowed_after_dropping_limit(self):
+		# The 1..ID_LIMIT ceiling is gone; only ids below 1 remain invalid.
+		plan = [[9999, -2, 3, -4]]
+		self.assertEqual(cs.validate_plan(plan, strict=True), [])
 		self.assertEqual(cs.validate_plan(plan, strict=False), [])
 
 

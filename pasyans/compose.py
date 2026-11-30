@@ -38,7 +38,7 @@ from .deck import DECK_SIZE
 # ----------------------------------------------------------------- tunables
 CARD_PX = 440  # rendered card size in px
 SS = 2  # supersample factor; CARD_PX*SS == 1024 == native art
-ID_LIMIT = 50
+ID_LIMIT = 50  # legacy/informational; sampling & validation no longer cap against it
 # CCW slot order: plan id k lands at counter-clockwise slot k (T=0, L=1, B=2,
 # R=3) — the engine's native convention, matching the scan sheet's [T,L,B,R].
 SLOTS = ("top", "left", "bottom", "right")
@@ -77,7 +77,7 @@ def load_pool(src_dir: pathlib.Path) -> dict[int, Source]:
 
 	Accepted filename conventions (first run of digits wins):
 	    '07-SomeName.png'   '07_SomeName.png'   'src-07.png'   '7.png'
-	Anything with no digits, or a number outside 1..ID_LIMIT, is skipped with a
+	Anything with no digits, or a number below 1, is skipped with a
 	warning on stderr.  Duplicate numbers keep the first (filename sort order)
 	and warn -- e.g. '15-A', '15-B', '15-C' are variants, not three sources.
 	"""
@@ -92,9 +92,9 @@ def load_pool(src_dir: pathlib.Path) -> dict[int, Source]:
 			print(f"  ! {p.name}: no number in filename, skipped", file=sys.stderr)
 			continue
 		n = int(m.group(1))
-		if not 1 <= n <= ID_LIMIT:
+		if n < 1:
 			print(
-				f"  ! {p.name}: number {n} outside 1..{ID_LIMIT}, skipped",
+				f"  ! {p.name}: number {n} below 1, skipped",
 				file=sys.stderr,
 			)
 			continue
@@ -326,9 +326,9 @@ def validate_plan(plan: list[list[int]], strict: bool = True) -> list[str]:
 	if strict:
 		# NB collect the offending ID, not the card index -- collecting `i` here
 		# makes the message point at a card instead of at the bad id.
-		bad = sorted({abs(n) for ids in plan for n in ids if not 1 <= abs(n) <= ID_LIMIT})
+		bad = sorted({abs(n) for ids in plan for n in ids if abs(n) < 1})
 		if bad:
-			problems.append(f"ids outside 1..{ID_LIMIT}: {bad}")
+			problems.append(f"ids below 1: {bad}")
 
 	return problems
 

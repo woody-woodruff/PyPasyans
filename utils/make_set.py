@@ -215,8 +215,8 @@ def load_source_pool(source_dir: pathlib.Path) -> dict[int, Image.Image]:
 			print(f"  ! skipping {path.name}: no number in filename")
 			continue
 		n = int(m.group(1))
-		if not 1 <= n <= ID_LIMIT:
-			print(f"  ! skipping {path.name}: number {n} outside 1..{ID_LIMIT}")
+		if n < 1:
+			print(f"  ! skipping {path.name}: number {n} below 1)")
 			continue
 		if n in pool:
 			print(f"  ! duplicate source number {n}: keeping {pool[n].path.name}, ignoring {path.name}")
