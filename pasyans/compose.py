@@ -33,10 +33,11 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from .deck import DECK_SIZE
+
 # ----------------------------------------------------------------- tunables
 CARD_PX = 440  # rendered card size in px
 SS = 2  # supersample factor; CARD_PX*SS == 1024 == native art
-DECK_SIZE = 25
 ID_LIMIT = 50
 # CCW slot order: plan id k lands at counter-clockwise slot k (T=0, L=1, B=2,
 # R=3) — the engine's native convention, matching the scan sheet's [T,L,B,R].

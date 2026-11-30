@@ -15,6 +15,11 @@ both Tk apps pass launch-liveness smoke. Local commits only until you say push.
 - [x] Rewired `pasyans4.save_session` / `load_session` to call it (behaviour identical; arrows/write/status glue untouched)
 - [x] Full gate green: lint.sh exit 0 · mypy clean (17 files) · **pytest 200 passed / 1 skipped** (session_store 100%) · pasyans4 --self-test 7/7
 
+## Phase 1b — 6×6 readiness fix ✅ DONE
+- [x] Unified `DECK_SIZE`: removed hard-coded `25` in `compose.py`; now imported from `deck` (single knob). No behaviour change today (both = 25).
+- [x] Gate green: lint.sh exit0 · mypy clean(17) · pytest 200 passed / 1 skipped
+- [ ] **Discovered real 6×6 blocker** (logged in plan §11): `gui_data.load_or_generate_card_list` fixes `deck_size=DECK_SIZE`; must derive from `rows*cols`. Deferred as its own gated phase. Also: `utils/make_set.py` still hard-codes 25; image pool needs ~72 sources.
+
 ## Phase 2 — Event bus core (`pasyans/events.py`, pure)
 - [ ] Typed events + thread-safe `EventBus` + subscriber registry
 - [ ] Unit tests (headless)

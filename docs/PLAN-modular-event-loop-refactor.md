@@ -292,7 +292,27 @@ Line numbers are current anchors, not gospel.
 → `AppController` + single pump → `imaging` → `cards` → `render` → shrink `pasyans4.py`
 to a shim. Each step gated by `bash lint.sh` · `pytest` · `--self-test` · GUI liveness smoke.
 
-## 11. Acceptance criteria
+## 11. 6×6 / 36-card readiness (upcoming goal)
+
+Status of each layer against a planned 6×6 grid (36 cards, ~72 images). Defaults stay
+5×5/25; nothing here changes current behaviour.
+
+| Layer | Status | Notes |
+|-------|--------|-------|
+| Board dimensions | ✅ Ready | `pasyans4` sets `GRID_ROWS=args.rows`, `GRID_COLS=args.cols`; model + view follow. |
+| Session format | ✅ Ready | `session_store` validates `grid_rows/grid_cols/deck_size` and refuses cross-size loads. |
+| `compose.DECK_SIZE` default | ✅ Fixed (this cycle) | Was a second hard-coded `25`; now imported from `deck` — single knob. |
+| **Card-list generation size** | ❌ **Blocker** | `gui_data.load_or_generate_card_list` hard-codes `deck_size=DECK_SIZE` (`GRID_SIZE²`). Must derive from `rows*cols` and thread it through `CardDataGenerator`. Until then a 6×6 board gets only 25 cards. |
+| `DECK_SIZE` semantics | ⚠️ Square-only | Defined as `GRID_SIZE*GRID_SIZE`; general/non-square layouts need a runtime `area = rows*cols` instead of a constant. |
+| Image pool / wedges | ⚠️ TODO | Need enough source art for 36 cards incl. rotations (~72 images). `utils/make_set.py` still hard-codes `DECK_SIZE = 25`. |
+| Rules / matching engine | 🟡 Likely fine | Operates on an arbitrary spread; verify uniqueness/`match_once` behaviour at 36. |
+
+**To enable 6×6 (future phase):** introduce one `area = rows*cols` value sourced from
+args and feed it into `CardDataGenerator`, the model, and any imaging prefetch; retire
+the square-only `DECK_SIZE` constant (keep `GRID_SIZE` purely as the default edge). Add a
+6×6 deal-generation test. Estimated as its own gated phase — touches generation sizing.
+
+## 12. Acceptance criteria
 - `pasyans4.py` reduced to argument parsing + `app.main()` delegation (< ~150 lines).
 - Exactly one event pump; no `global` statements left in `pasyans4.py`.
 - Card generation callable independently of rendering; eager and lazy paths both tested.
