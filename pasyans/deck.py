@@ -170,16 +170,16 @@ class WedgeCompositor:
 	convention — see the scan sheet's [T,L,B,R] wedge order).
 
 	Deck discipline, enforced at construction and fatal if violated:
-	  * every wedge is used exactly once across the 25 faces;
+	  * every wedge is used exactly once across the deck;
 	  * no face carries both halves of the same source image.
-	With 50 numbered sources that is exactly 100 wedges for 100 wedge slots, so
+	Deck size derives from the pool (default floor(images/2) cards, override via n_cards/--cards), so
 	a full deck consumes the pool precisely.
 
 	Geometry lives in compose_set.py (single source of truth) -- this class only
 	adapts it to the engine's ``generate_face`` / ``generate_back`` interface.
 	"""
 
-	def __init__(self, source_dir, card_size: int, seed=None, bg_colour=(15, 10, 30)) -> None:
+	def __init__(self, source_dir, card_size: int, seed=None, bg_colour=(15, 10, 30), n_cards: int | None = None) -> None:
 		from . import compose as _cs
 
 		self._cs = _cs
@@ -187,6 +187,7 @@ class WedgeCompositor:
 		self.bg_colour = bg_colour
 		self.pool = {}
 		self.plan = None
+		self.n_cards = n_cards
 		self._back: Image.Image | None = None
 
 		#: absolute paths of the accepted source images (populated from the pool)
@@ -207,7 +208,8 @@ class WedgeCompositor:
 
 		rng = random.Random(seed)
 		try:
-			self.plan = _cs.sample_set(rng, sorted(self.pool), DECK_SIZE)
+			n_cards = self.n_cards if self.n_cards is not None else len(self.pool) // 2
+			self.plan = _cs.sample_set(rng, sorted(self.pool), n_cards)
 		except _cs.DeckError as exc:
 			_log.error("cannot build a wedge deck: %s", exc)
 			raise SystemExit(1) from exc

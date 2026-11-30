@@ -1175,6 +1175,7 @@ def main() -> None:
 		card_size=card_size,
 		seed=args.seed,
 		bg_colour=(15, 10, 30),
+		n_cards=args.cards,
 	)
 
 	# -----------------------------------------------------------------------
