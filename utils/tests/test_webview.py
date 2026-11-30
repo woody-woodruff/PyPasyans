@@ -117,3 +117,33 @@ def test_each_card_has_its_own_slot():
 	provider(1, 0)
 	assert a.save_calls == 0
 	assert b.save_calls == 1
+
+
+def test_send_favicon_serves_icon():
+	"""Any favicon request returns the bundled icon (200, image/x-icon, bytes)."""
+	import types
+
+	from pasyans import webserver
+
+	handler_cls = webserver._make_handler(None)
+
+	class _W:
+		def __init__(self):
+			self.buf = bytearray()
+
+		def write(self, b):
+			self.buf.extend(b)
+
+	w = _W()
+	status = {}
+	headers = {}
+	fake = types.SimpleNamespace(
+		wfile=w,
+		send_response=lambda c: status.__setitem__("code", c),
+		send_header=lambda k, v: headers.__setitem__(k.lower(), v),
+		end_headers=lambda: None,
+	)
+	handler_cls._send_favicon(fake)
+	assert status.get("code") == 200
+	assert headers.get("content-type") == "image/x-icon"
+	assert len(w.buf) > 0

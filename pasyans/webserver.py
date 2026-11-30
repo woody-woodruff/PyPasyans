@@ -603,6 +603,22 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 			self.end_headers()
 			self.wfile.write(data)
 
+		def _send_favicon(self):
+			"""Return ``pasyans/web/favicon.ico`` for any favicon request."""
+			fav = os.path.join(_WEB_DIR, "favicon.ico")
+			if not os.path.exists(fav):
+				self.send_response(404)
+				self.end_headers()
+				return
+			with open(fav, "rb") as fh:
+				data = fh.read()
+			self.send_response(200)
+			self.send_header("content-type", "image/x-icon")
+			self.send_header("content-length", str(len(data)))
+			self.send_header("cache-control", "public, max-age=86400")
+			self.end_headers()
+			self.wfile.write(data)
+
 		def _handle_op(self, model, data: dict) -> None:
 			"""Apply the single web mutation (D13): ``rotate_ccw`` on a cell.
 
@@ -659,6 +675,11 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 				return
 			if path == "/":
 				self._send_html(200, _load_board_html())
+				return
+			# Any favicon request gets the bundled icon, unconditionally and
+			# unauthenticated: browsers ask for it before pairing/session opens.
+			if path.endswith("/favicon.ico"):
+				self._send_favicon()
 				return
 			if path == "/operator/pending":
 				# Localhost-only operator surface (D6).
