@@ -320,3 +320,81 @@ here changes current behaviour.
 - Card generation callable independently of rendering; eager and lazy paths both tested.
 - Web server contains no model mutation and no polling loop — only publish/subscribe.
 - Full suite green, both GUIs smoke-tested, CI passing, released as **v0.8.0**.
+
+
+---
+
+## 13. Unified card/image pipeline (compositor consolidation) — 🗓️ PLANNED heavy lift
+
+### 13.0 North-star (owner directive)
+1. **One place** owns the whole card ↔ image model — used identically for *live* rendering and for
+   writing **pre-generated faces to disk**. No second/duplicate compositor.
+2. A **matching inverse**: cards → the source-image wedges that compose them (and back). Symmetric, same module.
+3. **Set size is derived from what you supply** (number of images *or* cards) — never a hard-coded constant.
+4. **Artifacts must agree**: the JSON manifest, the CSV defs, and the PNG collection are generated together
+   from one plan, so they can never drift.
+5. Keep three concepts **distinct**: *Display Slot* → *Card #* → *Image #(s)*.
+
+### 13.1 The three-concept model (canonical definitions)
+| Concept | Meaning | Lives today in | Notes |
+|---------|---------|----------------|-------|
+| **Source Image #** `n` | One numbered diamond file (`RGCard-<n>.png`) | `compose_set.load_pool` | Yields two half-wedges: `-n` = LEFT half, `+n` = RIGHT half. |
+| **Wedge Id** `±n` | A single half-image placed at one edge of a face | `plan[i]` entries | Every wedge used **exactly once** across the deck; no face carries both halves of one image. |
+| **Card #** `i` | A deck position / face index; its identity is its ordered `[T,L,B,R]` wedge tuple | `card_list` row; arg to `generate_face(i)` | 4 wedges ⇒ **N cards need ≥ 2N source images** (sibling-free). |
+| **Display Slot** `(x,y)` | A board cell holding a Card # (or empty) | `model.spread` (`UNSET_CARD` = empty) | Independent of deck size by design. |
+
+Chain: **Display Slot → Card # → [4 Wedge Ids] → [4 Source Image #s]**.
+
+### 13.2 Current state — scattered owners (evidence)
+- ✅ `utils/compose_set.py` is *already* the intended single source of truth: `load_pool`, `sample_set(rng,pool,deck_size)`,
+  `validate_plan`, `label_card`, `compose_face/back`, `wedge_quad/wedge_rect`, `_stem_to_id/_id_to_stem`. Re-exported via `pasyans.compose`.
+- ❌ **Hard-coded sizing defeats input-driven sets:**
+  - `pasyans/deck.py:210` — `WedgeCompositor.__init__` calls `sample_set(..., DECK_SIZE)` → runtime deck capped at 25 regardless of pool.
+  - `pasyans4.py` `--dump-cards` — loops `for i in range(DECK_SIZE)` and `rows = DECK_SIZE // cols` → cannot export >25 even though it uses the real compositor + `plan`.
+  - `utils/make_set.py` `build_set` — samples `DECK_SIZE` slots.
+- ❌ **Duplicate compositor:** `make_set.py` re-implements Compositor/`compose_face`/sampling instead of importing `compose_set` → divergent "one image per card" model vs the engine's four-wedge model.
+- ❌ **No inverse op** (cards → source images) anywhere.
+- ❌ **Artifact drift:** `set.json` (make_set) vs `RGTCards.csv` (`gui_data.load_card_defs`) vs rendered PNGs come from different code paths with independent counts.
+- ⚠️ **`ID_LIMIT = 50`** caps distinct source numbers; `load_source_pool` silently skips files numbered >50 → blocks large sets.
+- 🧹 Legacy cruft: `make_set` references deleted `pasyans-3.py`; retired `RGTList.csv` mentions linger.
+
+### 13.3 Target design
+Make **`compose_set` the sole owner**, promoted to a clean public module (working name `pasyans.cardspec`, thin re-export shims left behind). Public surface:
+
+```
+# forward: images -> plan -> faces (+ artifacts)
+plan_set(images, *, seed, n_cards=None, siblings=False, duplicates=False, edge_range) -> Plan
+render_faces(plan, out_dir, *, label=True, sheet_cols=None) -> list[Path]      # live OR disk, SAME code
+emit_artifacts(plan, out_dir) -> {manifest_json, defs_csv}                     # co-generated, guaranteed consistent
+
+# reverse: cards -> source images
+decompose_card(card) -> tuple[WedgeId, ...]        # which halves compose a face
+source_images_for(plan) -> dict[int, list[int]]    # card# -> contributing image numbers
+```
+
+Strong value types replace bare ints where they clarify intent: `SourceImage`, `WedgeId(±n)`, `CardId`, `DisplaySlot(x,y)`. `Plan` bundles `{seed, options, cards:[{index, wedges[T,L,B,R], stems}]}` and is the **single object** from which faces, JSON and CSV all derive.
+
+**Sizing rule (replaces every `DECK_SIZE` call site):** default `n_cards = len(distinct source numbers supplied)` (uses each image once, sibling-free); overridable by an explicit count flag. Remove the constants at `deck.py:210`, `--dump-cards`, and `make_set`. Raise/derive `ID_LIMIT` from the supplied pool instead of fixing it at 50.
+
+### 13.4 Migration (incremental, each step green)
+1. Promote `compose_set` → `pasyans.cardspec` public API + shims; add value types. *(no behaviour change)*
+2. Make sizing input-driven: thread `n_cards` through `WedgeCompositor`, `--dump-cards`, `make_set`; delete their `DECK_SIZE` hard-codes. Add tests for N≠25.
+3. Route `make_set` through the shared compositor (delete its private copy); adopt the four-wedge model so authoring == runtime.
+4. Implement `decompose_*` inverse ops + round-trip property test (`plan → render → decompose == original`).
+5. Co-generate artifacts atomically from one `Plan`: PNGs + `set.json` + `RGTCards.csv` written together; add a consistency check (counts & ids agree across all three).
+6. Retire legacy refs (`pasyans-3.py`, `RGTList.csv`); reconcile `make_set` CLI with the new flags.
+7. Fold into the event-loop refactor: generation (this module) stays decoupled from rendering, feeding the imaging seam (Phases 4–5).
+
+### 13.5 Invariants
+- Faces produced live are byte-identical to faces dumped to disk for the same `Plan` (same seed/options).
+- For any emitted set: `len(PNG faces) == len(CSV rows) == manifest.card_count == n_cards`.
+- Sibling-free decks never reuse a wedge or pair both halves of one image on a face.
+
+### 13.6 Open decisions (need owner sign-off before coding)
+1. **Canonical artifact format** — keep both `set.json` *and* `RGTCards.csv`, or make JSON canonical and generate CSV only as a compatibility export? Exact filenames/columns?
+2. **`ID_LIMIT` policy** — derive purely from supplied images (drop the cap), or keep a configurable max? Any external contract assuming ids ≤ 50?
+3. **Naming** — `pasyans.cardspec` vs keeping `compose_set`; do we keep import shims long-term?
+4. **Back-of-card** handling in the unified exporter (currently `compose_back`).
+5. Does the **GUI consume pre-rendered PNGs, the live compositor, or both**? Determines how tightly this couples to the imaging seam (Phase 4).
+
+> Recommend cutting a **v0.8.0 baseline tag** (version/changelog/docs sync) *before* starting §13, so the heavy lift begins from a clean, tagged checkpoint.

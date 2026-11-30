@@ -46,6 +46,15 @@ both Tk apps pass launch-liveness smoke. Local commits only until you say push.
 ## Phase 5 — Cards generation (`pasyans/cards.py`)
 - [ ] Pure deal builder; eager/lazy switch; determinism tests
 
+## Phase 5U — Unified card/image pipeline 🗓️ PLANNED (heavy lift — see plan §13)
+- [ ] Promote `compose_set` → single public owner (`pasyans.cardspec`) + value types (SourceImage/WedgeId/CardId/DisplaySlot); shims
+- [ ] Input-driven sizing everywhere: remove hard-coded `DECK_SIZE` at `deck.py:210`, `--dump-cards`, `make_set`; derive from supplied images/cards (+ tests for N≠25)
+- [ ] Route `make_set` through the shared compositor; delete its private duplicate; adopt four-wedge model (authoring == runtime)
+- [ ] Inverse ops (`decompose_card`, `source_images_for`) + round-trip property test
+- [ ] Co-generate consistent artifacts: PNGs + `set.json` + `RGTCards.csv` from one `Plan`; consistency check
+- [ ] Retire legacy refs (`pasyans-3.py`, `RGTList.csv`); reconcile `ID_LIMIT` with pool size
+- ⏸ BLOCKED on owner sign-off: canonical artifact format/filenames, ID_LIMIT policy, module name, back-card handling, GUI source of faces (plan §13.6)
+
 ## Phase 6 — Render/matches extraction + shim
 - [ ] `pasyans/render.py` (canvas drawing, match highlight); shrink `pasyans4.py` toward `app.main()` shim
 
