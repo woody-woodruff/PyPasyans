@@ -20,9 +20,11 @@ both Tk apps pass launch-liveness smoke. Local commits only until you say push.
 - [x] Gate green: lint.sh exit0 · mypy clean(17) · pytest 200 passed / 1 skipped
 - [ ] **Discovered real 6×6 blocker** (logged in plan §11): `gui_data.load_or_generate_card_list` fixes `deck_size=DECK_SIZE`; must derive from `rows*cols`. Deferred as its own gated phase. Also: `utils/make_set.py` still hard-codes 25; image pool needs ~72 sources.
 
-## Phase 2 — Event bus core (`pasyans/events.py`, pure)
-- [ ] Typed events + thread-safe `EventBus` + subscriber registry
-- [ ] Unit tests (headless)
+## Phase 2 — Event bus core ✅ DONE (pure, not yet wired)
+- [x] `pasyans/events.py` — typed commands (`LocalClick`/`RemoteClick`/`OperatorReply`/`Reset`) + notification (`StateChanged`); thread-safe FIFO `publish`/`drain` + synchronous `subscribe`/`notify` with handler-failure isolation
+- [x] Unit tests `utils/tests/test_events.py` — **8 passed**, incl. concurrent-publish (no loss) and failing-subscriber isolation
+- [x] Gate green: lint exit0 · mypy clean(18) · pytest 208 passed / 1 skipped
+- [ ] Wiring into `pasyans4` happens in Phase 3 (single pump replaces `_drain_web_clicks` + `_poll_remote_changes`)
 
 ## Phase 3 — AppController + single pump
 - [ ] Encapsulate `pasyans4` globals into `AppController`
