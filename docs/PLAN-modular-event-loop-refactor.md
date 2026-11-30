@@ -424,3 +424,35 @@ guaranteed when the pool has slack; tight pools fall back to using both halves o
 **Still blocked on sign-off (§13.6):** changing `sample_set`/`WedgeCompositor` *default* size away from
 `DECK_SIZE` (tests `test_deck.py:70`, `test_compose_set.py:103` currently assert `DECK_SIZE`), artifact
 co-generation format, `ID_LIMIT` policy, module naming.
+
+
+## 13.8 Owner decisions received (2026-11-30) — unblocks Phase 5U
+1. **Deck size derives from #cards, tied to #images when present — everywhere.** Lifts the old block on changing observable deck length; the fixed-size tests below must be updated to expect derived counts.
+2. **Both artifacts are canonical** (`set.json` *and* `RGTCards.csv`) — different roles; co-generate both from one Plan, never let them drift.
+3. **Drop limits; derive counts.** Remove the `ID_LIMIT` ceiling enforcement; cards/slots come from parameters.
+4. **Naming OK** (`pasyans.cardspec` direction approved).
+5. **Faces from BOTH**: compose in memory, but pre-composed components may be supplied.
+Plus: server returns `pasyans/web/favicon.ico` for any favicon request — **DONE** (`d3a4bc6`).
+
+## 13.9 Execution checklist for sizing + limits (verified call sites; do as gated increments)
+Blast radius confirmed by grep. Two independent `ID_LIMIT` definitions exist.
+
+**T-A — drop the limit ceiling (low risk):**
+- `pasyans/compose.py:95` `load_pool`: accept any id ≥ 1 (drop `<= ID_LIMIT` filter).
+- `pasyans/compose.py:329-331` `validate_plan`: remove the `1..ID_LIMIT` range rejection (keep sibling/duplicate checks).
+- `utils/make_set.py:218` same upper-bound removal; decide fate of manifest `"id_limit"` field (:262).
+- Tests to update: `test_compose_set.py:167-168` (out-of-range rejection) removed/changed. Property-test fuzz bounds use `ID_LIMIT` (`test_compose_property.py`, `test_make_set_property.py`) — keep constant as informational OR switch ranges to arbitrary positive ints.
+- Open: delete `ID_LIMIT` symbol entirely vs keep as non-enforcing legacy value (see question).
+
+**T-B — input-derived default sizing (medium risk; changes observable counts):**
+- Rule: max cards from M source images = `M // 2` (each card needs 4 distinct wedges from the 2·M universe). `--cards`/`--slots` override.
+- `pasyans/deck.py:210` `WedgeCompositor`: pass derived count instead of `DECK_SIZE`.
+- `sample_set` default `n=DECK_SIZE` → derive when unspecified.
+- Tests that assert `== DECK_SIZE` MUST become derived-aware: `test_deck.py:70`, `test_compose_set.py:103`, `test_full_set.py:100,111`. NOTE `LoremIpsoCards` has **52** files named `NN-Name.png` (not L/R halves) ⇒ derived count likely 26≠25; verify how `load_pool` parses those names before finalising expectations.
+- Behaviour change: tiny pools now yield fewer cards instead of raising ⇒ `test_compose_set.py:113,124` ("too few wedges raises") no longer valid under derived sizing; rewrite accordingly.
+
+**T-C — unified authoring/runtime pipeline:** route `make_set` through shared compositor; emit JSON+CSV together from one Plan; adopt four-wedge model end-to-end.
+
+**T-D — naming/facade:** introduce `pasyans/cardspec.py` public home (deferred until schema settled).
+
+**Still open:** back-of-card handling (single shared back vs composed); exact CLI param names (`--cards` exists; `--slots`?).

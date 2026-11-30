@@ -67,3 +67,8 @@ both Tk apps pass launch-liveness smoke. Local commits only until you say push.
 _Notes / decisions log:_
 - Indentation: TABS everywhere (ruff `indent-style = tab`).
 - `save_session` currently does NOT persist `seed` though `load_session` reads it — preserved as-is during extraction; flagged for a deliberate decision (see plan §9.8).
+
+## Status update — favicon shipped; sizing/limits planned
+- ✅ **Favicon**: server returns `pasyans/web/favicon.ico` for any `/…favicon.ico` request, unauthenticated (`d3a4bc6`; headless test; gate green).
+- ✅ Owner decisions on all five open items recorded in PLAN §13.8.
+- 📋 Cross-cutting sizing/limit work broken into gated increments T-A→T-D with verified call sites in PLAN §13.9. Awaiting three confirmations before executing (ID_LIMIT delete-vs-neuter; derived-count rule incl. odd/non-numbered fixtures; back-of-card handling).
