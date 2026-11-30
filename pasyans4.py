@@ -842,7 +842,7 @@ def save_session() -> None:
 		model.rots,
 		grid_rows=GRID_ROWS,
 		grid_cols=GRID_COLS,
-		deck_size=DECK_SIZE,
+		deck_size=model.deck_size,
 		saved_at=datetime.now().isoformat(timespec="seconds"),
 		stamp=stamp,
 	)
@@ -875,7 +875,7 @@ def load_session() -> None:
 		return
 	try:
 		data = json.loads(pathlib.Path(path).read_text())
-		parsed = parse_session(data, grid_rows=GRID_ROWS, grid_cols=GRID_COLS, deck_size=DECK_SIZE)
+		parsed = parse_session(data, grid_rows=GRID_ROWS, grid_cols=GRID_COLS, deck_size=model.deck_size)
 	except (OSError, ValueError, KeyError) as exc:
 		_status_msg.set(f"Open failed: {exc}")
 		return
@@ -1054,6 +1054,7 @@ def main() -> None:
 	global GRID_ROWS, GRID_COLS
 	GRID_ROWS = args.rows
 	GRID_COLS = args.cols
+	deck_size = args.cards if getattr(args, "cards", None) is not None else DECK_SIZE
 
 	# Void cells: normalise --void [col, row] pairs into absolute (x, y)
 	# tuples.  Positive indices count from the top/left, negative from the
@@ -1159,7 +1160,7 @@ def main() -> None:
 	card_defs_csv = find_defs_csv(pathlib.Path(args.source_images)) if args.source_images is not None else None
 
 	#: Edge-value matrix.  Shape ``(DECK_SIZE, 4)``, dtype ``np.byte``.
-	card_list = load_or_generate_card_list(args.edge_range, not args.no_duplicates, args.match_once)
+	card_list = load_or_generate_card_list(args.edge_range, not args.no_duplicates, args.match_once, deck_size=deck_size)
 
 	#: Card-interpretation matrix, or ``None`` if definitions are unavailable.
 	card_defs = load_card_defs(card_defs_csv)
@@ -1221,8 +1222,8 @@ def main() -> None:
 		print(f"{args.source_images}: {len(pool)} sources accepted")
 		on_disk = len(list(args.source_images.glob("*.png")))
 		print(f"{on_disk} png files on disk, {len(pool)} accepted, {on_disk - len(pool)} skipped or duplicate-numbered")
-		if len(pool) < 2 * DECK_SIZE:
-			print(f"NOTE: a sibling-free deck of {DECK_SIZE} cards needs {2 * DECK_SIZE} distinct images; have {len(pool)}.")
+		if len(pool) < 2 * deck_size:
+			print(f"NOTE: a sibling-free deck of {deck_size} cards needs {2 * deck_size} distinct images; have {len(pool)}.")
 		raise SystemExit(0)
 
 	if args.dump_cards:

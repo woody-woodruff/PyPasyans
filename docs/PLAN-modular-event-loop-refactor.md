@@ -294,23 +294,25 @@ to a shim. Each step gated by `bash lint.sh` · `pytest` · `--self-test` · GUI
 
 ## 11. 6×6 / 36-card readiness (upcoming goal)
 
-Status of each layer against a planned 6×6 grid (36 cards, ~72 images). Defaults stay
-5×5/25; nothing here changes current behaviour.
+Status against a planned 6×6 grid (**36 cards = 144 wedges = 72 source images**, since each
+face is four half-image wedges and every wedge is used once). Defaults stay 5×5/25; nothing
+here changes current behaviour.
 
 | Layer | Status | Notes |
 |-------|--------|-------|
-| Board dimensions | ✅ Ready | `pasyans4` sets `GRID_ROWS=args.rows`, `GRID_COLS=args.cols`; model + view follow. |
-| Session format | ✅ Ready | `session_store` validates `grid_rows/grid_cols/deck_size` and refuses cross-size loads. |
-| `compose.DECK_SIZE` default | ✅ Fixed (this cycle) | Was a second hard-coded `25`; now imported from `deck` — single knob. |
-| **Card-list generation size** | ❌ **Blocker** | `gui_data.load_or_generate_card_list` hard-codes `deck_size=DECK_SIZE` (`GRID_SIZE²`). Must derive from `rows*cols` and thread it through `CardDataGenerator`. Until then a 6×6 board gets only 25 cards. |
-| `DECK_SIZE` semantics | ⚠️ Square-only | Defined as `GRID_SIZE*GRID_SIZE`; general/non-square layouts need a runtime `area = rows*cols` instead of a constant. |
-| Image pool / wedges | ⚠️ TODO | Need enough source art for 36 cards incl. rotations (~72 images). `utils/make_set.py` still hard-codes `DECK_SIZE = 25`. |
-| Rules / matching engine | 🟡 Likely fine | Operates on an arbitrary spread; verify uniqueness/`match_once` behaviour at 36. |
+| Board dimensions | ✅ Ready | `pasyans4` sets `GRID_ROWS=args.rows`, `GRID_COLS=args.cols`; model + view follow. Independent of deck size by design. |
+| Session format | ✅ Ready | `session_store` validates `grid_rows/grid_cols/deck_size`; refuses cross-size loads. Now stamps/validates **actual** `model.deck_size` (round-trips any size), not the constant. |
+| `compose.DECK_SIZE` default | ✅ Fixed | Was a second hard-coded `25`; now imported from `deck` — single knob. |
+| Card-list generation size | ✅ Resolved | New `--cards N` CLI flag → `load_or_generate_card_list(deck_size=N)` → `CardDataGenerator`. Default stays 25 (`DECK_SIZE`), so today is unchanged. `--rows 6 --cols 6 --cards 36` generates 36 faces. |
+| Image-pool sanity check | ✅ Fixed | The "sibling-free deck needs 2×N distinct images" warning now uses the real `deck_size` (warns at **72** for 36 cards, not 50). |
+| Art pool / wedges | ⚠️ Data-side | For **real-art** decks (`WedgeCompositor`) you need ≥ `2*deck_size` source images to keep every wedge unique & sibling-free: **72 sources → 36 cards**. The procedural generator scales freely but yields placeholder faces. Supplying the art is a data task, not code. |
+| Rules / matching engine | 🟡 Likely fine | Operates on an arbitrary spread; verify uniqueness/`match_once` at 36 when art is ready. |
 
-**To enable 6×6 (future phase):** introduce one `area = rows*cols` value sourced from
-args and feed it into `CardDataGenerator`, the model, and any imaging prefetch; retire
-the square-only `DECK_SIZE` constant (keep `GRID_SIZE` purely as the default edge). Add a
-6×6 deal-generation test. Estimated as its own gated phase — touches generation sizing.
+**Remaining boring bits (not yet done):**
+- `utils/make_set.py` still hard-codes `DECK_SIZE = 25` (standalone draft tool; fix in cleanup phase).
+- Self-test case `T4` assumes a square `GRID_SIZE` board and `(DECK_SIZE,4)` — already wrong for *any* non-square run today; make param-aware or scope it out during Phase 7.
+- RNG note: card generation draws entirely from stdlib `random`, which the app **reseeds on every interaction** (intentional non-reproducibility). Reproducible deals require controlling that seed.
+
 
 ## 12. Acceptance criteria
 - `pasyans4.py` reduced to argument parsing + `app.main()` delegation (< ~150 lines).

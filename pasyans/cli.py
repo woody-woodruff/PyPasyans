@@ -89,6 +89,14 @@ def build_parser() -> argparse.ArgumentParser:
 		type=int,
 	)
 	p.add_argument(
+		"--cards",
+		help="Number of cards to generate (the deck size). Defaults to 25, which "
+		"fills a 5x5 board; set to rows*cols (e.g. 36 for 6x6) to fill a larger "
+		"grid. Ignored when a bundled card set is loaded.",
+		default=None,
+		type=int,
+	)
+	p.add_argument(
 		"--void",
 		help="JSON list of [col, row] pairs that are out of play: cells that "
 		"never hold a card and show the plain background instead of a "

@@ -91,3 +91,32 @@ def test_load_or_generate_card_list_shape_and_dtype():
 	mat = load_or_generate_card_list(edge_range=12, allow_duplicates=False, match_once=False)
 	assert mat.shape == (DECK_SIZE, 4)
 	assert mat.dtype == np.byte
+
+
+# --- deck-size parameter (--cards / 6x6 readiness) --------------------------------
+
+
+def test_default_deck_size_unchanged():
+	"""Omitting deck_size keeps today's behaviour exactly (no regression)."""
+	cl = load_or_generate_card_list(12, False, True)
+	assert cl.shape == (DECK_SIZE, 4)
+
+
+def test_load_or_generate_scales_to_requested_deck_size():
+	"""A larger deck_size yields more cards -- the 6x6 fill path."""
+	cl = load_or_generate_card_list(12, False, True, deck_size=36)
+	assert cl.shape == (36, 4)
+
+
+def test_scaled_generation_is_deterministic_for_a_seed():
+	# Generation draws entirely from stdlib ``random`` (see CardDataGenerator):
+	# faces, edge values and signs all come from it. Pinning that stream makes
+	# output reproducible. The app deliberately reseeds ``random`` on every user
+	# interaction, so reproducibility holds only under a controlled seed.
+	import random
+
+	random.seed(9)
+	a = load_or_generate_card_list(12, False, True, deck_size=36)
+	random.seed(9)
+	b = load_or_generate_card_list(12, False, True, deck_size=36)
+	assert np.array_equal(a, b)

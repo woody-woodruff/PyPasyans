@@ -23,7 +23,12 @@ from pasyans.log import get_logger
 _log = get_logger("gui_data")
 
 
-def load_or_generate_card_list(edge_range: int, allow_duplicates: bool, match_once: bool) -> np.ndarray:
+def load_or_generate_card_list(
+	edge_range: int,
+	allow_duplicates: bool,
+	match_once: bool,
+	deck_size: int = DECK_SIZE,
+) -> np.ndarray:
 	"""Return the ``(DECK_SIZE, 4)`` edge-value matrix.
 
 	The deck is always generated in memory via :class:`CardDataGenerator`,
@@ -40,7 +45,7 @@ def load_or_generate_card_list(edge_range: int, allow_duplicates: bool, match_on
 	    numpy.ndarray: Shape ``(DECK_SIZE, 4)``, dtype ``np.byte``.
 	"""
 	gen = CardDataGenerator(
-		deck_size=DECK_SIZE,
+		deck_size=deck_size,
 		edge_range=edge_range,
 		allow_duplicates=allow_duplicates,
 		match_once=match_once,
