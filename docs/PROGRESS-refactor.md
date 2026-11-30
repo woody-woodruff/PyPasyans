@@ -72,3 +72,11 @@ _Notes / decisions log:_
 - ✅ **Favicon**: server returns `pasyans/web/favicon.ico` for any `/…favicon.ico` request, unauthenticated (`d3a4bc6`; headless test; gate green).
 - ✅ Owner decisions on all five open items recorded in PLAN §13.8.
 - 📋 Cross-cutting sizing/limit work broken into gated increments T-A→T-D with verified call sites in PLAN §13.9. Awaiting three confirmations before executing (ID_LIMIT delete-vs-neuter; derived-count rule incl. odd/non-numbered fixtures; back-of-card handling).
+
+## Status update — sizing/limits in progress (derived sizes)
+- ✅ **T-A** drop `ID_LIMIT` ceiling (`adf995d`): load_pool/make_set accept any id ≥ 1; validate_plan floor is now |id|≥1. ID_LIMIT kept as legacy value.
+- ✅ **T-B1** derived runtime sizing (`f5dd70b`): `WedgeCompositor(n_cards=None)` → plan length = ⌊pool/2⌋; `--cards` now actually drives the composed deck (was silently ignored when art existed). Capacity enforced via sample_set (n cards ⇒ ≥2n images), surfaced as SystemExit(1). Verified live on LoremIpsoCards: pool 50 → 25 default, --cards 20 → 20, --cards 36 → clean refusal. No test churn needed (fixture yields exactly 25).
+- ⏳ **T-B2** make `sample_set` default derive too (library callers), and make `export_set` rows/cols derive from actual plan length so >25 decks author correctly.
+- ⏳ **T-C** co-generate JSON+CSV from one Plan; route make_set through shared compositor; four-wedge model end-to-end.
+- 🆕 **Backs track**: owner wants pattern/image backs, possibly random multi-image per deck — a customization surface to design next (not yet started).
+- ℹ️ Observation: `LoremIpsoCards` has duplicate source numbers (e.g. several files numbered 15); `load_pool` keeps the first by filename sort and warns. Relevant to "JSON/CSV must match the image collection" (T-C).
