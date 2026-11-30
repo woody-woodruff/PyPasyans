@@ -169,5 +169,37 @@ class TestValidatePlanFailures(unittest.TestCase):
 		self.assertEqual(cs.validate_plan(plan, strict=False), [])
 
 
+class TestInverseOps(unittest.TestCase):
+	"""cards -> source images inverse must agree with the forward model."""
+
+	def _plan(self):
+		rng = random.Random(7)
+		return cs.sample_set(rng, list(range(1, cs.ID_LIMIT + 1)), n=10)
+
+	def test_round_trip_and_invariants(self):
+		plan = self._plan()
+		ibc = cs.images_by_card(plan)
+		self.assertEqual(len(ibc), len(plan))
+		total = 0
+		for i, card in enumerate(plan):
+			nums = cs.source_image_numbers(card)
+			self.assertEqual(nums, [abs(c) for c in card])  # abs == image number
+			self.assertEqual(len(nums), 4)  # four wedges per face
+			self.assertEqual(cs.card_source_images(card), [(abs(c), "L" if c < 0 else "R") for c in card])
+			self.assertEqual(ibc[i], nums)
+			total += len(set(nums))  # distinct halves on a face
+		usage = cs.cards_using_image(plan)
+		self.assertEqual(sum(len(v) for v in usage.values()), total)
+		# Engine rule (verified empirically): every SIGNED wedge is unique across
+		# the deck, so an image number appears at most twice (its two halves).
+		signed = [w for c in plan for w in c]
+		self.assertEqual(len(signed), len(set(signed)))
+		self.assertTrue(all(len(v) <= 2 for v in usage.values()))
+		for c in plan:
+			s = set(c)
+			self.assertFalse(any(-w in s for w in c))  # no face carries both halves
+		self.assertEqual(cs.validate_plan(plan), [])  # engine rule holds
+
+
 if __name__ == "__main__":
 	unittest.main()

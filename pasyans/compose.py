@@ -501,5 +501,38 @@ def main() -> None:
 	print(f"images used: {manifest['images_used']} of {len(pool)} (max {manifest['max_image_usage']} appearances each) across {manifest['slots_total']} wedge slots")
 
 
+# ------------------------------------------------------------------ inverse
+# cards -> source images. A card IS its four signed wedges in SLOTS order
+# (top,left,bottom,right); sign picks the half (- left / + right) and abs()
+# is the numbered source image. These recover the mapping in plain data.
+# ---------------------------------------------------------------------------
+def card_source_images(card: list[int]) -> list[tuple[int, str]]:
+	"""One face -> ``[(image_number, 'L'|'R'), ...]`` in CCW [T,L,B,R] order."""
+	return [(abs(cid), "L" if cid < 0 else "R") for cid in card]
+
+
+def source_image_numbers(card: list[int]) -> list[int]:
+	"""The four source-image numbers behind a face (CCW from top)."""
+	return [abs(cid) for cid in card]
+
+
+def images_by_card(plan: list[list[int]]) -> dict[int, list[int]]:
+	"""Forward map: card index -> its four source-image numbers."""
+	return {i: source_image_numbers(card) for i, card in enumerate(plan)}
+
+
+def cards_using_image(plan: list[list[int]]) -> dict[int, list[int]]:
+	"""Inverse index: image number -> sorted card indices that use it.
+
+	Sibling-free decks contribute each image's half at most once across the
+	deck, so every value is normally a single-element list.
+	"""
+	out: dict[int, list[int]] = {}
+	for idx, card in enumerate(plan):
+		for wedge in card:
+			out.setdefault(abs(wedge), []).append(idx)
+	return {n: sorted(set(v)) for n, v in sorted(out.items())}
+
+
 if __name__ == "__main__":
 	main()

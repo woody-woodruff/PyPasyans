@@ -380,7 +380,7 @@ def _update_status() -> None:
 	(``len(matches)``).  Safe to call at any point; reads only global state.
 	"""
 	revealed = int(np.sum(model.spread != UNSET_CARD))
-	_status_revealed.set(f"Revealed: {revealed} / {DECK_SIZE}")
+	_status_revealed.set(f"Revealed: {revealed} / {model.deck_size}")
 	_status_matches.set(f"Matches: {len(model.matches)}")
 
 
@@ -1242,13 +1242,13 @@ def main() -> None:
 		out.mkdir(parents=True, exist_ok=True)
 		t0 = _time.time()
 		faces = []
-		for i in range(DECK_SIZE):
+		for i in range(len(compositor.plan)):
 			face = compositor.generate_face(i).convert("RGB")  # the engine's own path
 			_cs.label_card(face, plan[i]).save(out / f"face-{i:02d}.png")
 			faces.append(face)
 		cols, gap = GRID_SIZE, 8
 		w, h = faces[0].size
-		rows = DECK_SIZE // cols
+		rows = len(faces) // cols
 		sheet = Image.new(
 			"RGB",
 			(cols * w + (cols + 1) * gap, rows * h + (rows + 1) * gap),
@@ -1478,7 +1478,7 @@ def main() -> None:
 
 	#: PIL Image objects for each card face.  Initialised to ``None``; generated
 	#: lazily on first reveal in :func:`click_card`.  Index = card number.
-	images = [None] * DECK_SIZE
+	images = [None] * model.deck_size
 
 	#: PhotoImage objects for each grid slot, one per button, row-major order.
 	#: Initialised to the card-back pattern; updated in-place by
