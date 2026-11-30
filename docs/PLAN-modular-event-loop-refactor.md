@@ -398,3 +398,29 @@ Strong value types replace bare ints where they clarify intent: `SourceImage`, `
 5. Does the **GUI consume pre-rendered PNGs, the live compositor, or both**? Determines how tightly this couples to the imaging seam (Phase 4).
 
 > Recommend cutting a **v0.8.0 baseline tag** (version/changelog/docs sync) *before* starting §13, so the heavy lift begins from a clean, tagged checkpoint.
+
+
+### 13.7 Verified ground truth (re-read from source — supersedes any conflicting detail above)
+Earlier draft notes cited some helper names that turned out not to exist (a lesson in not trusting
+truncated file reads). The **actual** `pasyans/compose.py` surface is:
+
+- Constants: `CARD_PX=440`, `SS=2`, `ID_LIMIT=50`, `SLOTS=("top","left","bottom","right")`.
+- `load_pool(src_dir) -> dict[int, Source]` (keyed by numbered source image).
+- Geometry: `half_triangle(card_id)` (sign ⇒ left/right half), `solve_rotation`, `place_mask(slot)`, `wedge_universe(available)`.
+- Generation: `sample_set(rng, available:list[int], n=DECK_SIZE, allow_siblings=False, tries=...) -> list[list[int]]`; `validate_plan(plan, strict=True) -> list[str]`.
+- Rendering: **`compose_card(ids, pool)`** (there is no `compose_face`/`compose_back`).
+- CLI `main()` already emits a manifest incl. `image_usage`/`wedge_usage` — i.e. an ad-hoc inverse already exists.
+
+**Corrected invariant (empirically verified):** every **signed wedge id is unique across the deck**;
+consequently a source-image *number* appears **at most twice** (its L and R halves, never on the same face).
+The earlier "one half per image across the whole deck" wording was wrong. Sibling-free sampling is only
+guaranteed when the pool has slack; tight pools fall back to using both halves on different faces.
+
+**Implemented this pass (additive, default-preserving, all gated):**
+- Inverse ops in `pasyans/compose.py`: `card_source_images`, `source_image_numbers`, `images_by_card`, `cards_using_image` (mirrored through the `utils/compose_set.py` shim).
+- Round-trip/invariant test `TestInverseOps` locking signed-wedge uniqueness, ≤2-per-image, no per-face sibling pair, `validate_plan` clean.
+- Runtime dynamic-deck fixes in `pasyans4.py`: face cache `[None]*model.deck_size`, status total `/ {model.deck_size}`, `--dump-cards` over `len(compositor.plan)` (all equal `DECK_SIZE` today ⇒ no behaviour change, unblocks >25).
+
+**Still blocked on sign-off (§13.6):** changing `sample_set`/`WedgeCompositor` *default* size away from
+`DECK_SIZE` (tests `test_deck.py:70`, `test_compose_set.py:103` currently assert `DECK_SIZE`), artifact
+co-generation format, `ID_LIMIT` policy, module naming.

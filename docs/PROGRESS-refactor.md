@@ -48,9 +48,11 @@ both Tk apps pass launch-liveness smoke. Local commits only until you say push.
 
 ## Phase 5U — Unified card/image pipeline 🗓️ PLANNED (heavy lift — see plan §13)
 - [ ] Promote `compose_set` → single public owner (`pasyans.cardspec`) + value types (SourceImage/WedgeId/CardId/DisplaySlot); shims
-- [ ] Input-driven sizing everywhere: remove hard-coded `DECK_SIZE` at `deck.py:210`, `--dump-cards`, `make_set`; derive from supplied images/cards (+ tests for N≠25)
+- [x] Inverse ops in `pasyans/compose.py`: `card_source_images`, `source_image_numbers`, `images_by_card`, `cards_using_image` (+ mirrored through shim) ✅
+- [x] Round-trip/invariant test `TestInverseOps` (signed-wedge uniqueness, ≤2/image, no per-face sibling, validate_plan clean) ✅
+- [x] Runtime dynamic-deck fixes (`pasyans4.py`): face cache & status total use `model.deck_size`; `--dump-cards` over `len(compositor.plan)` — default-preserving, unblocks >25 rendering ✅
+- [ ] Input-driven *default* sizing at `deck.py:210` / `sample_set` — BLOCKED: `test_deck.py:70` & `test_compose_set.py:103` assert `DECK_SIZE`; needs owner sign-off (§13.6) to change observable deck length
 - [ ] Route `make_set` through the shared compositor; delete its private duplicate; adopt four-wedge model (authoring == runtime)
-- [ ] Inverse ops (`decompose_card`, `source_images_for`) + round-trip property test
 - [ ] Co-generate consistent artifacts: PNGs + `set.json` + `RGTCards.csv` from one `Plan`; consistency check
 - [ ] Retire legacy refs (`pasyans-3.py`, `RGTList.csv`); reconcile `ID_LIMIT` with pool size
 - ⏸ BLOCKED on owner sign-off: canonical artifact format/filenames, ID_LIMIT policy, module name, back-card handling, GUI source of faces (plan §13.6)
