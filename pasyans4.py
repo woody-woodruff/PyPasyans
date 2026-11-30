@@ -169,6 +169,7 @@ from pasyans.gui_dialogs import open_pairing_dialog
 from pasyans.log import configure_logging, level_from_name
 from pasyans.model import BoardModel
 from pasyans.resources import bundled_sources_dir
+from pasyans.session_store import build_payload, parse_session
 from pasyans.webserver import PairingStore, start_server
 from pasyans.webview import make_card_png_provider
 
@@ -835,28 +836,16 @@ def save_session() -> None:
 	The file lands in ``<script dir>/sessions/pasyans_<UTC timestamp>.json``.
 	"""
 	stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-	board = []
-	for x in range(GRID_COLS):
-		for y in range(GRID_ROWS):
-			card = int(model.spread[x, y])
-			occupied = card != UNSET_CARD
-			board.append(
-				{
-					"x": x,
-					"y": y,
-					"card": card if occupied else None,
-					"rot": int(model.rots[x, y]) if occupied else None,
-				}
-			)
-	payload = {
-		"saved_at": datetime.now().isoformat(timespec="seconds"),
-		"stamp": stamp,
-		"grid_rows": int(GRID_ROWS),
-		"grid_cols": int(GRID_COLS),
-		"deck_size": int(DECK_SIZE),
-		"card_list": card_list.tolist(),
-		"board": board,
-	}
+	payload = build_payload(
+		card_list,
+		model.spread,
+		model.rots,
+		grid_rows=GRID_ROWS,
+		grid_cols=GRID_COLS,
+		deck_size=DECK_SIZE,
+		saved_at=datetime.now().isoformat(timespec="seconds"),
+		stamp=stamp,
+	)
 	sessions_dir = pathlib.Path(__file__).resolve().parent / "sessions"
 	sessions_dir.mkdir(exist_ok=True)
 	out_path = sessions_dir / f"pasyans_{stamp}.json"
@@ -886,27 +875,24 @@ def load_session() -> None:
 		return
 	try:
 		data = json.loads(pathlib.Path(path).read_text())
-		if int(data["grid_rows"]) != GRID_ROWS or int(data["grid_cols"]) != GRID_COLS or int(data["deck_size"]) != DECK_SIZE:
-			raise ValueError(f"session is {data['grid_rows']}x{data['grid_cols']} / {data['deck_size']} cards, this build is {GRID_ROWS}x{GRID_COLS} / {DECK_SIZE}")
-		board = data["board"]
-		new_list = np.array(data["card_list"], dtype=np.byte)
+		parsed = parse_session(data, grid_rows=GRID_ROWS, grid_cols=GRID_COLS, deck_size=DECK_SIZE)
 	except (OSError, ValueError, KeyError) as exc:
 		_status_msg.set(f"Open failed: {exc}")
 		return
-	card_list = new_list
+	card_list = parsed.card_list
 	model.card_list = card_list
 	model.spread.fill(UNSET_CARD)
 	model.rots.fill(UNSET_ROT)
 	model.org_rots.fill(UNSET_ROT)
-	for entry in board:
+	for entry in parsed.board:
 		if entry is None:
 			continue
 		x, y = int(entry["x"]), int(entry["y"])
 		model.spread[x, y] = int(entry["card"])
 		model.rots[x, y] = int(entry["rot"])
 		model.org_rots[x, y] = int(entry["rot"])
-	if "seed" in data:
-		mystic_seed = int(data["seed"])
+	if parsed.seed is not None:
+		mystic_seed = parsed.seed
 		_seed_var.set(f"seed: {mystic_seed:010d}")
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):

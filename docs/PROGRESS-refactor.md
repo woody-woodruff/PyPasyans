@@ -1,0 +1,43 @@
+# Refactor Execution Progress
+
+Live board for `PLAN-modular-event-loop-refactor.md`. Updated in real time as each
+increment lands green. Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified.
+
+Every `[x]` means: `bash lint.sh` clean · `pytest` green · `--self-test` passes ·
+both Tk apps pass launch-liveness smoke. Local commits only until you say push.
+
+## Phase 0 — Guardrails
+- [x] Characterization baseline captured (lint clean, 192 passed / 1 skipped, self-test 7/7, both GUIs alive)
+
+## Phase 1 — Session store extraction ✅ DONE
+- [x] `pasyans/session_store.py` — pure `build_payload` / `parse_session` (+ `ParsedSession`, `build_board`)
+- [x] Unit tests `utils/tests/test_session_store.py` — **8 passed**, incl. a **6×6 / 36-card** case proving the format is ready for the planned layout without code changes
+- [x] Rewired `pasyans4.save_session` / `load_session` to call it (behaviour identical; arrows/write/status glue untouched)
+- [x] Full gate green: lint.sh exit 0 · mypy clean (17 files) · **pytest 200 passed / 1 skipped** (session_store 100%) · pasyans4 --self-test 7/7
+
+## Phase 2 — Event bus core (`pasyans/events.py`, pure)
+- [ ] Typed events + thread-safe `EventBus` + subscriber registry
+- [ ] Unit tests (headless)
+
+## Phase 3 — AppController + single pump
+- [ ] Encapsulate `pasyans4` globals into `AppController`
+- [ ] Route local + web clicks through the bus; one pump replaces `_drain_web_clicks` + `_poll_remote_changes`
+- [ ] Feature-flagged; behaviour byte-identical vs Phase 0
+
+## Phase 4 — Imaging (`pasyans/imaging.FaceRenderer`)
+- [ ] Move compositor + `images`/`_images_lock`/`_img_src` behind façade; policy enum EAGER/LAZY/BACKGROUND
+- [ ] View + web PNG provider consume it; render/cache tests
+
+## Phase 5 — Cards generation (`pasyans/cards.py`)
+- [ ] Pure deal builder; eager/lazy switch; determinism tests
+
+## Phase 6 — Render/matches extraction + shim
+- [ ] `pasyans/render.py` (canvas drawing, match highlight); shrink `pasyans4.py` toward `app.main()` shim
+
+## Phase 7 — Cleanup & release
+- [ ] Remove safety-net poll; reconcile notification; extend mypy scope; version bump v0.8.0; docs/CHANGELOG
+
+---
+_Notes / decisions log:_
+- Indentation: TABS everywhere (ruff `indent-style = tab`).
+- `save_session` currently does NOT persist `seed` though `load_session` reads it — preserved as-is during extraction; flagged for a deliberate decision (see plan §9.8).
