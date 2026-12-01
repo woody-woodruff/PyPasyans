@@ -387,7 +387,7 @@ def _load_board_html() -> str:
 		return f.read()
 
 
-def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None, slot_images=None, card_size=None):
+def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None, slot_images=None, card_size=None, back_assigner=None):
 	"""Build a request-handler class bound to ``store`` (and the board model).
 
 	Kept as a factory so the handler closes over the store/model without
@@ -603,6 +603,33 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 			self.end_headers()
 			self.wfile.write(data)
 
+		def _send_back(self, back_assigner) -> None:
+			"""Serve a face-down slot's assigned GUI card-back (``/back/<x>/<y>``).
+
+			Static/procedural assets render to PNG; animated GIFs stream their original
+			bytes so the browser animates them natively. Chosen purely by (slot, seed).
+			"""
+			stem = self.path.split("?", 1)[0]
+			_parts = stem.split("/")
+			if len(_parts) < 4:
+				self._send_json(400, {"error": "bad back path"})
+				return
+			try:
+				x = int(_parts[2])
+				y = int(_parts[3].split(".", 1)[0])
+			except ValueError:
+				self._send_json(400, {"error": "bad back coords"})
+				return
+			asset = back_assigner.assign(x, y)
+			data = asset.raw if asset.raw is not None else asset.png_bytes()
+			ctype = asset.mime if asset.raw is not None else "image/png"
+			self.send_response(200)
+			self.send_header("content-type", ctype)
+			self.send_header("content-length", str(len(data)))
+			self.send_header("cache-control", "public, max-age=86400")
+			self.end_headers()
+			self.wfile.write(data)
+
 		def _send_favicon(self):
 			"""Return ``pasyans/web/favicon.ico`` for any favicon request."""
 			fav = os.path.join(_WEB_DIR, "favicon.ico")
@@ -783,6 +810,20 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 					return
 				self._send_slot_png(slot_images)
 				return
+			if path.startswith("/back/"):
+				# Face-down = unassigned slot: serve its randomly-assigned GUI card-back.
+				# Decoupled from cards/images; needs an open, approved session (like /slot).
+				if not store.is_open():
+					self._send_json(423, {"error": "session closed"})
+					return
+				if not store.is_approved(self._token()):
+					self._send_json(401, {"error": "not paired/approved"})
+					return
+				if back_assigner is None:
+					self._send_json(503, {"error": "no back provider attached"})
+					return
+				self._send_back(back_assigner)
+				return
 			self._send_json(404, {"error": "not found"})
 
 		def do_POST(self):
@@ -943,6 +984,7 @@ def start_server(
 	card_png=None,
 	slot_images=None,
 	card_size=None,
+	back_assigner=None,
 ):
 	"""Start a ``ThreadingHTTPServer`` on ``host:port`` and return it.
 
@@ -956,7 +998,7 @@ def start_server(
 	"""
 	httpd = ThreadingHTTPServer(
 		(host, port),
-		_make_handler(store, model, card_defs, card_png, slot_images, card_size=card_size),
+		_make_handler(store, model, card_defs, card_png, slot_images, card_size=card_size, back_assigner=back_assigner),
 	)
 	httpd._start_time = time.monotonic()  # type: ignore[attr-defined]
 	httpd.daemon_threads = True

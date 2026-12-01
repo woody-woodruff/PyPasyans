@@ -144,6 +144,12 @@ function render(payload) {
       img.src = '/slot/' + cell.x + '/' + cell.y + '.png?token=' + encodeURIComponent(token);
       img.alt = 'slot ' + cell.x + ',' + cell.y;
       box.appendChild(img);
+    } else {
+      // Face-down = unassigned slot with no custom image: show its GUI card-back.
+      const bimg = document.createElement('img');
+      bimg.src = '/back/' + cell.x + '/' + cell.y + '.png?token=' + encodeURIComponent(token);
+      bimg.alt = 'back';
+      box.appendChild(bimg);
     }
     // Empty slots are clickable too: clicking one *plays* a card into it
     // (draws from the deck).  The server decides play vs. edit by cell state.

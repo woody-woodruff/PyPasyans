@@ -199,3 +199,8 @@ class BackAssigner:
 		key = f"{self.seed}:{x}:{y}".encode()
 		idx = int.from_bytes(hashlib.sha256(key).digest()[:4], "big") % len(self.assets)
 		return self.assets[idx]
+
+
+def build_back_assigner(*, roots=(), extra_dirs=(), seed=0, sz=440, bg=(15, 10, 30)) -> BackAssigner:
+	"""Discover/load back assets and wrap them in a seeded, slot-keyed assigner."""
+	return BackAssigner(build_assets(roots=roots, extra_dirs=extra_dirs, sz=sz, bg=bg), seed=seed)
