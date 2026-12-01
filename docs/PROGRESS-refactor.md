@@ -87,3 +87,20 @@ _Notes / decisions log:_
   - NOTE: today export is internally consistent (everything is 25). The latent edge-vs-defs mismatch only appears if plan≠25, which can't occur while :218 pins DECK. So no live bug — purely a future-proofing decision gated on the engine.
 - ❓ QUESTION (engine): does the target engine accept variable deck size / rectangular grids (e.g. 6×6=36), or is 25-in-a-5×5 a hard constraint? Answer decides whether export_set should DERIVE (and I rebuild edges/adjacency/verify + co-generate JSON+CSV) or STAY FIXED at 25 (with maybe a guard rejecting other sizes).
 - 🆕 Backs seam intentionally left abstract pending design (owner has "plans").
+
+## Decisions locked (owner) — and T-B2b DONE
+- **Q1 (engine size):** the consumer is our own front-end with an N×M matrix → variable/rectangular decks are first-class. Unblocks export generalisation.
+- **Q2 (backs):** backs are **purely GUI-defined**, NOT tied to a deck or encoded in engine artifacts. So the backs seam lives only in the GUI/compose face-render path; canonical CSV/JSON never carry backs. No manifest churn for backs.
+- ✅ **T-B2b** (`c2cb2de`): `export_set` derives any rows×cols grid (adjacencies/build_edges/verify parameterised, defaults = legacy 5×5 so output byte-identical); main gains --rows/--cols, records geometry in set.json. Golden-sha test locks the 5×5 contract; rectangular E2E (4×6=24) verified OK. Gate green: pytest 220 passed, cov 80%.
+
+### Derived-sizing sweep — summary of where we are
+| Layer | Status |
+|---|---|
+| runtime/GUI deck size | derived ⌊images/2⌋, --cards override (f5dd70b) |
+| sample_set default | derived (dd5fd47) |
+| ID ceiling | dropped everywhere (adf995d) |
+| engine artifacts | derive N×M, golden-guarded (c2cb2de) |
+
+### Remaining on the plan
+- ⏳ **T-C**: route `make_set` through the shared compose sampler (it still has its own duplicate sampler) + four-wedge model end-to-end consistency. Engine-neutral refactor, safe anytime.
+- 🆕 **Backs (GUI-only)**: needs a small design pass before building — see open questions.
