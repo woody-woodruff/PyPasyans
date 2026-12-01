@@ -104,3 +104,14 @@ _Notes / decisions log:_
 ### Remaining on the plan
 - ⏳ **T-C**: route `make_set` through the shared compose sampler (it still has its own duplicate sampler) + four-wedge model end-to-end consistency. Engine-neutral refactor, safe anytime.
 - 🆕 **Backs (GUI-only)**: needs a small design pass before building — see open questions.
+
+## Backs — Phase 1 DONE, Phase 2 BLOCKED on a semantics decision
+- ✅ **Phase 1** (`60eb8a6`): `pasyans/backs.py` seam (procedural drawer extracted from `generate_back`, pixel-identical golden `30acec0c0f4238b5`; `BackAsset` static/animated w/ GIF raw-bytes; disk-agnostic `FileBackSource`; `discover_back_paths(<root>/backs/)`; `build_assets` procedural fallback; slot+seed-keyed `BackAssigner`). Tests green; gate: lint 0, pytest 234, cov 82.9%.
+- ⛔ **Phase 2 (Web)** HALTED. Discovery: the web has NO face-down concept. `_board_payload` (:893) sets `cell.img=True` whenever a card exists → browser always shows `/card/<n>.png`. Tk, by contrast, shows `_card_back_pil` for unrevealed slots (`pasyans4.py:1505`) — backs there are bound to the hidden/revealed state. To serve backs on web we must define WHEN a back appears, which needs a decision (see below). Adding a route alone is insufficient.
+- 🔎 **Phase 3 (Tk)** is unambiguous & safe later: replace the single `_card_back_pil` at :1505 with `BackAssigner.assign(x,y)` for per-slot variety (+ animation timer). No protocol change needed.
+
+### Decision needed before Phase 2 (web back trigger)
+- **(A) Mirror-the-game** *(recommended)*: add a per-cell `revealed` bool to `/board`; `board.html` draws `/back/<x>/<y>` for occupied-but-unrevealed cells. Matches Tk exactly; same seed ⇒ same back on both. Cost: viewer sees backs until revealed; adds one field to the payload.
+- **(B) Global toggle**: a "show backs" switch (query/SSE) flips ALL faces→backs. Simplest, no per-cell state; good for deal/privacy moments; less like actual gameplay.
+- **(C) Decorative empty-slots only**: backs fill unassigned slots (no new state) — but conflicts with "randomly applied over cards", likely NOT what's wanted.
+Confirming alongside: auto-discovery roots map to {web=`pasyans/web`, images=source-images dir, cards=`wdir/RGTCards`}; Tk↔Web share ONE session seed so backs match.
