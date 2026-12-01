@@ -44,20 +44,20 @@ N_DEF_COLS = 7  # cols 0..6; engine indexes up to 6
 
 
 # --------------------------------------------------------------- edge values
-def adjacencies() -> list[tuple]:
+def adjacencies(rows=GRID, cols=GRID) -> list[tuple]:
 	"""(a, side_a, b, side_b) for every touching pair in the 5x5 grid."""
 	out = []
-	for r in range(GRID):
-		for c in range(GRID):
-			i = r * GRID + c
-			if c + 1 < GRID:
+	for r in range(rows):
+		for c in range(cols):
+			i = r * cols + c
+			if c + 1 < cols:
 				out.append((i, "right", i + 1, "left"))
-			if r + 1 < GRID:
-				out.append((i, "bottom", i + GRID, "top"))
+			if r + 1 < rows:
+				out.append((i, "bottom", i + cols, "top"))
 	return out
 
 
-def build_edges(rng: random.Random, edge_range: int, n_pairs: int = 14) -> np.ndarray:
+def build_edges(rng: random.Random, edge_range: int, n_pairs: int = 14, *, deck=DECK, rows=GRID, cols=GRID) -> np.ndarray:
 	"""Edge matrix (25, 4), signed ints in [-edge_range,-1] U [1,edge_range].
 
 	A match is two touching edges that sum to zero, so a fully random matrix
@@ -67,10 +67,10 @@ def build_edges(rng: random.Random, edge_range: int, n_pairs: int = 14) -> np.nd
 	bottom, left (see compose_set.SLOTS).
 	"""
 	pool = [v for v in range(-edge_range, edge_range + 1) if v != 0]
-	edges = np.array([[rng.choice(pool) for _ in cs.SLOTS] for _ in range(DECK)], dtype=np.int8)
+	edges = np.array([[rng.choice(pool) for _ in cs.SLOTS] for _ in range(deck)], dtype=np.int8)
 
 	col = {name: k for k, name in enumerate(cs.SLOTS)}
-	adj = adjacencies()
+	adj = adjacencies(rows, cols)
 	for a, sa, b, sb in rng.sample(adj, min(n_pairs, len(adj))):
 		v = int(edges[a, col[sa]])
 		edges[b, col[sb]] = np.int8(-v)  # complementary -> guaranteed match
@@ -136,23 +136,23 @@ def write_csv(path: pathlib.Path, rows: list[list[str]]) -> None:
 			w.writerow(r)
 
 
-def verify(wdir: pathlib.Path) -> list[str]:
+def verify(wdir: pathlib.Path, deck=DECK, rows=GRID, cols=GRID) -> list[str]:
 	"""Re-read the emitted files using the ENGINE's exact loadtxt calls."""
 	errs: list[str] = []
 	d = wdir / "RGTCards"
 
 	try:
 		cl = np.loadtxt(d / "RGTList.csv", dtype=np.byte, delimiter=",")
-		if cl.shape != (DECK, 4):
-			errs.append(f"RGTList.csv shape {cl.shape}, engine expects ({DECK}, 4)")
+		if cl.shape != (deck, 4):
+			errs.append(f"RGTList.csv shape {cl.shape}, engine expects ({deck}, 4)")
 	except Exception as e:  # noqa: BLE001
 		errs.append(f"RGTList.csv failed engine load: {e}")
 		cl = None
 
 	try:
 		cd = np.loadtxt(d / "RGTCards.csv", dtype=str, comments=None, delimiter=",", quotechar='"')
-		if cd.ndim != 2 or cd.shape[0] != DECK:
-			errs.append(f"RGTCards.csv shape {cd.shape}, expects ({DECK}, N)")
+		if cd.ndim != 2 or cd.shape[0] != deck:
+			errs.append(f"RGTCards.csv shape {cd.shape}, expects ({deck}, N)")
 		elif cd.shape[1] < N_DEF_COLS:
 			# engine does card_defs[n-1, 6] -> IndexError, not a graceful miss
 			errs.append(f"RGTCards.csv has {cd.shape[1]} cols, engine needs >= {N_DEF_COLS}")
@@ -160,12 +160,12 @@ def verify(wdir: pathlib.Path) -> list[str]:
 		errs.append(f"RGTCards.csv failed engine load: {e}")
 		cd = None
 
-	missing = [i for i in range(DECK) if not (d / f"RGCard-{i}.tiff").exists()]
+	missing = [i for i in range(deck) if not (d / f"RGCard-{i}.tiff").exists()]
 	if missing:
 		errs.append(f"missing faces for board indices {missing}")
 
 	if cl is not None:
-		n_match = sum(1 for (a, sa, b, sb) in adjacencies() if int(cl[a, cs.SLOTS.index(sa)]) + int(cl[b, cs.SLOTS.index(sb)]) == 0)
+		n_match = sum(1 for (a, sa, b, sb) in adjacencies(rows, cols) if int(cl[a, cs.SLOTS.index(sa)]) + int(cl[b, cs.SLOTS.index(sb)]) == 0)
 		print(f"  playable check: {n_match} complementary adjacency pair(s)")
 		if n_match == 0:
 			errs.append("no matchable pairs in edge matrix -- board would be dead")
@@ -202,6 +202,8 @@ def main() -> None:
 		dest="face_size",
 		help="rendered face size in px; engine resizes to --size",
 	)
+	ap.add_argument("--rows", default=GRID, type=int, help="board rows")
+	ap.add_argument("--cols", default=GRID, type=int, help="board columns")
 	args = ap.parse_args()
 	args.wdir = args.wdir or args.sources  # assets live with the images
 
@@ -215,7 +217,11 @@ def main() -> None:
 	# art display names, e.g. '07-SomeName.png' -> 'SomeName'
 	art_names = {n: (re.sub(r"^\d+[-_ ]*", "", s.path.stem) or "") for n, s in pool.items()}
 
-	plan = cs.sample_set(rng, sorted(pool), DECK)
+	deck = args.rows * args.cols
+	try:
+		plan = cs.sample_set(rng, sorted(pool), deck)
+	except cs.DeckError as exc:
+		raise SystemExit(str(exc)) from exc
 	problems = cs.validate_plan(plan)
 	if problems:
 		for p in problems:
@@ -231,10 +237,10 @@ def main() -> None:
 	for i, ids in enumerate(plan):
 		face = cs.compose_card(ids, pool).convert("RGB")
 		face.save(card_dir / f"RGCard-{i}.tiff")
-	print(f"  wrote {DECK} faces -> {card_dir}/RGCard-0..{DECK - 1}.tiff")
+	print(f"  wrote {deck} faces -> {card_dir}/RGCard-0..{deck - 1}.tiff")
 
 	# ---- the two text files (this set's own copies; shipped ones untouched) --
-	edges = build_edges(rng, args.edge_range, args.match_pairs)
+	edges = build_edges(rng, args.edge_range, args.match_pairs, deck=deck, rows=args.rows, cols=args.cols)
 	np.savetxt(card_dir / "RGTList.csv", edges, fmt="%d", delimiter=",")
 
 	defs = build_defs(plan, art_names, rng)
@@ -244,6 +250,9 @@ def main() -> None:
 	# ---- manifest -----------------------------------------------------------
 	manifest = {
 		"seed": seed,
+		"rows": args.rows,
+		"cols": args.cols,
+		"deck": deck,
 		"sources_dir": str(args.sources),
 		"slot_order": list(cs.SLOTS),
 		"id_convention": "negative = LEFT half of source, positive = RIGHT half",
@@ -262,7 +271,7 @@ def main() -> None:
 	(card_dir / "set.json").write_text(json.dumps(manifest, indent=2))
 
 	print("verifying against the engine loaders:")
-	errs = verify(args.wdir)
+	errs = verify(args.wdir, deck=deck, rows=args.rows, cols=args.cols)
 	for e in errs:
 		print(f"  ! {e}")
 	if errs:
