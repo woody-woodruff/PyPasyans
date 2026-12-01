@@ -142,6 +142,8 @@ from tkinter import filedialog, ttk
 import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
+from pasyans import backs as _backs
+
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # Local toolchain import shim — compose_set is now in the package.
@@ -1628,6 +1630,15 @@ def main() -> None:
 		# Web-bridge PNG face provider (lives in pasyans.webview; reads the
 		# lazily-built ``images`` under ``_images_lock``, caches per card+rot).
 		card_png_provider = make_card_png_provider(images, _images_lock)
+		# GUI card-backs: auto-discover ./backs/ under the web + source-image dirs
+		# (plus any --back-dir), falling back to the procedural lattice. Seeded so the
+		# Tk view and web viewers agree on each face-down slot.
+		_back_roots = [str(pathlib.Path(__file__).resolve().parent / "pasyans" / "web")]
+		if args.source_images:
+			_back_roots.append(args.source_images)
+		_back_seed = args.back_seed if args.back_seed is not None else (args.seed if args.seed is not None else random.randrange(1 << 30))
+		_back_assigner = _backs.build_back_assigner(roots=_back_roots, extra_dirs=args.back_dir, seed=_back_seed, sz=card_size)
+		print(f"[web] {len(_back_assigner)} card-back asset(s); seed={_back_seed}", file=sys.stderr)
 		_web_server = start_server(
 			_pairing_store,
 			args.port,
@@ -1636,6 +1647,7 @@ def main() -> None:
 			card_png=card_png_provider,
 			slot_images=slot_images,
 			card_size=card_size,
+			back_assigner=_back_assigner,
 		)
 		_friends_btn.state(["!disabled"])  # web layer on: enable the approval dialog
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)

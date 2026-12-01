@@ -122,3 +122,11 @@ Confirming alongside: auto-discovery roots map to {web=`pasyans/web`, images=sou
 ### Still to do (to make backs LIVE in a normal run, not just tests)
 - ⏳ **Production wiring (Tk→server)**: in `pasyans4.py`, add `--back-dir` (repeatable) + `--back-seed`; auto-discover roots = {`pasyans/web`, source-images dir, `wdir/RGTCards`}; build `build_back_assigner(...)` and pass it into the `start_server(...)` call. Without this the route returns 503 in real runs.
 - ⏳ **Phase 3 (Tk native)**: replace single `_card_back_pil` at `pasyans4.py:1505` with `assigner.assign(x,y)` for per-slot variety (+ optional animation timer). Unambiguous, safe.
+
+## Backs — Production wiring DONE → Web is LIVE (`--back-*`)
+- `pasyans/cli.py`: added `--back-dir` (repeatable) and `--back-seed`.
+- `pasyans4.py`: at server start, builds `build_back_assigner(roots=[pasyans/web, --source-images], extra_dirs=--back-dir, seed=back_seed|seed|fresh, sz=card_size)` and passes `back_assigner=` into `start_server(...)`. Logs asset count + seed to stderr. With no `./backs/` present it falls back to the procedural lattice, so empty (face-down) cells render the classic gold-lattice back instead of 503.
+- Gate: lint 0 · pytest 239 · cov 83.1%.
+
+### Remaining (optional polish)
+- ⏳ **Phase 3 (Tk native)**: swap single `_card_back_pil` (`pasyans4.py:~1505`) for `assigner.assign(x,y)` so the desktop view shows the SAME random per-slot backs as the web (+ optional GIF animation timer). Purely additive; web already fully functional.

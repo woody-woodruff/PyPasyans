@@ -42,6 +42,20 @@ def build_parser() -> argparse.ArgumentParser:
 		type=int,
 	)
 	p.add_argument(
+		"--back-dir",
+		help="Extra directory of card-back images (repeatable). Also auto-discovers ./backs/ under the web and source-image directories.",
+		default=[],
+		action="append",
+		dest="back_dir",
+	)
+	p.add_argument(
+		"--back-seed",
+		help="Seed for random per-slot back assignment; defaults to --seed, else a fresh value each run.",
+		default=None,
+		type=int,
+		dest="back_seed",
+	)
+	p.add_argument(
 		"--dry-run",
 		help="Build the deck, print it, and exit before opening any window.",
 		action="store_true",
