@@ -6,6 +6,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-01
+
+### Added
+- **Card-backs (GUI-only)**: random per-slot back images, fully decoupled from
+  cards/images. New seam `pasyans/backs.py` (`BackAsset` static/animated,
+  disk-agnostic `FileBackSource`, `<root>/backs/` auto-discovery, procedural
+  gold-lattice fallback, slot+seed-keyed `BackAssigner`). Served on the web via
+  `/back/<x>/<y>` (gated like `/slot`; animated GIFs pass through their original
+  bytes for native browser animation) and painted in the Tk canvas for every
+  non-custom slot (void or unrevealed). A single shared provider keeps the
+  desktop view and web viewers agreeing slot-for-slot. New CLI flags
+  `--back-dir` (repeatable) and `--back-seed`.
+- **Favicon**: the web server returns the bundled `favicon.ico` for any favicon
+  request.
+
+### Changed
+- **Derived sizing everywhere**: `sample_set`/compositor derive counts from the
+  supplied images/cards (T-B2a); `export_set` derives rows/cols from the actual
+  plan length so any N×M grid authors correctly, while the canonical artifact
+  keeps its fixed 25-card layout (T-B2b). Legacy 5×5 output is byte-for-byte
+  unchanged (golden hash locked).
+- **Version is now a single source of truth**: `pyproject.toml` reads it
+  dynamically from `pasyans/_version.py`; the prior duplicated copies (the
+  `pyproject` hard-code and an unused `__version__` in `pasyans4.py`) were
+  removed.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pypasyans"
-version = "0.7.0"
+dynamic = ["version"]
 description = "Pasyans divination-deck engine: Tkinter GUI, in-memory card compositor, and card-set toolchain."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -90,6 +90,9 @@ ignore = [
 # Tests mutate module-level class attrs as fixtures; sys.path bootstrap precedes imports.
 "utils/tests/*.py" = ["RUF012", "E402"]
 "utils/*.py" = ["E402"]
+
+[tool.setuptools.dynamic]
+version = { attr = "pasyans._version.__version__" }
 
 [tool.setuptools]
 packages = ["pasyans"]

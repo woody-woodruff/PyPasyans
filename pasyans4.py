@@ -96,7 +96,7 @@ Usage
     python pasyans.py --sources ./sources --no-duplicates --split-axis v
 
 :author:  <your name>
-:version: 0.7.0
+:version: 0.8.0
 :license: <your licence>
 
 .. todo::
@@ -178,7 +178,6 @@ from pasyans.webview import make_card_png_provider
 # ---------------------------------------------------------------------------
 # Module metadata  (consumed by setuptools, Sphinx autodoc, and CI pipelines)
 # ---------------------------------------------------------------------------
-__version__ = "0.7.0"
 __all__: list[str] = []  # nothing is intended to be imported from this module
 
 #: Board geometry (rows x cols).  Defaults to a square GRID_SIZE grid and is
