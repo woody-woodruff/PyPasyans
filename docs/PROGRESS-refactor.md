@@ -51,11 +51,11 @@ both Tk apps pass launch-liveness smoke. Local commits only until you say push.
 - [x] Inverse ops in `pasyans/compose.py`: `card_source_images`, `source_image_numbers`, `images_by_card`, `cards_using_image` (+ mirrored through shim) ✅
 - [x] Round-trip/invariant test `TestInverseOps` (signed-wedge uniqueness, ≤2/image, no per-face sibling, validate_plan clean) ✅
 - [x] Runtime dynamic-deck fixes (`pasyans4.py`): face cache & status total use `model.deck_size`; `--dump-cards` over `len(compositor.plan)` — default-preserving, unblocks >25 rendering ✅
-- [ ] Input-driven *default* sizing at `deck.py:210` / `sample_set` — BLOCKED: `test_deck.py:70` & `test_compose_set.py:103` assert `DECK_SIZE`; needs owner sign-off (§13.6) to change observable deck length
+- [x] Input-driven *default* sizing — RESOLVED: `sample_set`/compositor derive (T-B2a `dd5fd47`); the canonical artifact keeps `plan`=25 while the grid derives (T-B2b `c2cb2de`). See "Decisions locked" below.
 - [ ] Route `make_set` through the shared compositor; delete its private duplicate; adopt four-wedge model (authoring == runtime)
 - [ ] Co-generate consistent artifacts: PNGs + `set.json` + `RGTCards.csv` from one `Plan`; consistency check
 - [ ] Retire legacy refs (`pasyans-3.py`, `RGTList.csv`); reconcile `ID_LIMIT` with pool size
-- ⏸ BLOCKED on owner sign-off: canonical artifact format/filenames, ID_LIMIT policy, module name, back-card handling, GUI source of faces (plan §13.6)
+- ✅ All five §13.6 questions answered by owner (PLAN §13.8 / "Decisions locked").
 
 ## Phase 6 — Render/matches extraction + shim
 - [ ] `pasyans/render.py` (canvas drawing, match highlight); shrink `pasyans4.py` toward `app.main()` shim
@@ -76,17 +76,17 @@ _Notes / decisions log:_
 ## Status update — sizing/limits in progress (derived sizes)
 - ✅ **T-A** drop `ID_LIMIT` ceiling (`adf995d`): load_pool/make_set accept any id ≥ 1; validate_plan floor is now |id|≥1. ID_LIMIT kept as legacy value.
 - ✅ **T-B1** derived runtime sizing (`f5dd70b`): `WedgeCompositor(n_cards=None)` → plan length = ⌊pool/2⌋; `--cards` now actually drives the composed deck (was silently ignored when art existed). Capacity enforced via sample_set (n cards ⇒ ≥2n images), surfaced as SystemExit(1). Verified live on LoremIpsoCards: pool 50 → 25 default, --cards 20 → 20, --cards 36 → clean refusal. No test churn needed (fixture yields exactly 25).
-- ⏳ **T-B2** make `sample_set` default derive too (library callers), and make `export_set` rows/cols derive from actual plan length so >25 decks author correctly.
+- ✅ **T-B2** complete: `sample_set` derives (T-B2a `dd5fd47`) and `export_set` rows/cols derive from plan length (T-B2b `c2cb2de`).
 - ⏳ **T-C** co-generate JSON+CSV from one Plan; route make_set through shared compositor; four-wedge model end-to-end.
-- 🆕 **Backs track**: owner wants pattern/image backs, possibly random multi-image per deck — a customization surface to design next (not yet started).
+- ✅ **Backs track**: COMPLETE — random per-slot backs live in Tk + web (see "Backs — COMPLETE" below).
 - ℹ️ Observation: `LoremIpsoCards` has duplicate source numbers (e.g. several files numbered 15); `load_pool` keeps the first by filename sort and warns. Relevant to "JSON/CSV must match the image collection" (T-C).
 
-## Status update — T-B2a done; T-B2b BLOCKED on an engine question
+## Status update — T-B2a done; T-B2b raised an engine question (later resolved)
 - ✅ **T-B2a** (`dd5fd47`): `sample_set(n=None)` derives ⌊images/2⌋; capacity guard kept via explicit n. All library/runtime callers now inherit input-driven sizing. Gate green (213 passed).
-- ⛔ **T-B2b** (derive export_set grid) — HALTED for owner input. Evidence: `utils/export_set.py` hard-codes its own `DECK=25`, `GRID=5`; `plan=sample_set(...,DECK)` forces 25 (:218); `build_edges`→constant (25,4); `adjacencies()`→5×5 matrix; `verify()` requires (25,4)+25 CSV rows+faces RGCard-0..24. Comments state "board index is the engine key". These are the SPYDER-ENGINE artifacts (consumed by pasyans-2/-3.py). Making them variable risks emitting sets the engine cannot load.
+- ✅ **T-B2b** (derive export_set grid) — RESOLVED & shipped (`c2cb2de`); the original concern is retained below as historical rationale. Evidence: `utils/export_set.py` hard-codes its own `DECK=25`, `GRID=5`; `plan=sample_set(...,DECK)` forces 25 (:218); `build_edges`→constant (25,4); `adjacencies()`→5×5 matrix; `verify()` requires (25,4)+25 CSV rows+faces RGCard-0..24. Comments state "board index is the engine key". These are the SPYDER-ENGINE artifacts (consumed by pasyans-2/-3.py). Making them variable risks emitting sets the engine cannot load.
   - NOTE: today export is internally consistent (everything is 25). The latent edge-vs-defs mismatch only appears if plan≠25, which can't occur while :218 pins DECK. So no live bug — purely a future-proofing decision gated on the engine.
 - ❓ QUESTION (engine): does the target engine accept variable deck size / rectangular grids (e.g. 6×6=36), or is 25-in-a-5×5 a hard constraint? Answer decides whether export_set should DERIVE (and I rebuild edges/adjacency/verify + co-generate JSON+CSV) or STAY FIXED at 25 (with maybe a guard rejecting other sizes).
-- 🆕 Backs seam intentionally left abstract pending design (owner has "plans").
+- ℹ️ Backs seam (then-pending) later built — see "Backs — COMPLETE".
 
 ## Decisions locked (owner) — and T-B2b DONE
 - **Q1 (engine size):** the consumer is our own front-end with an N×M matrix → variable/rectangular decks are first-class. Unblocks export generalisation.
