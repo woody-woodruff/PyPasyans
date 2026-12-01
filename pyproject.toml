@@ -61,10 +61,6 @@ python_version = "3.12"
 [[tool.mypy.overrides]]
 module = ["pasyans.compose"]
 ignore_missing_imports = true
-# TODO: Remove ignore_errors once compose.py is fully typed.
-# Pre-existing issues from when this lived in utils/ (outside mypy scope):
-# dynamic PIL attributes, missing return paths, unused imports.
-ignore_errors = true
 
 
 [tool.ruff.lint]

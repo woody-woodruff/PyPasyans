@@ -99,6 +99,9 @@ def load_pool(src_dir: pathlib.Path) -> dict[int, Source]:
 	return pool
 
 
+_SOURCE_IMG_CACHE: dict[str, Image.Image] = {}
+
+
 def source_img(src: Source) -> Image.Image:
 	"""Load at working resolution and stamp the source number at centre
 	bottom (cached by path).
@@ -110,13 +113,13 @@ def source_img(src: Source) -> Image.Image:
 	rotate into a match the number reassembles, making the match easy to
 	read.
 	"""
-	if not hasattr(source_img, "_cache"):
-		source_img._cache = {}
 	key = str(src.path)
-	if key not in source_img._cache:
-		img = Image.open(src.path).convert("RGBA").resize((S, S), Image.LANCZOS)
-		source_img._cache[key] = stamp_source_number(img, src.number)
-	return source_img._cache[key]
+	cached = _SOURCE_IMG_CACHE.get(key)
+	if cached is None:
+		img = Image.open(src.path).convert("RGBA").resize((S, S), Image.Resampling.LANCZOS)
+		cached = stamp_source_number(img, src.number)
+		_SOURCE_IMG_CACHE[key] = cached
+	return cached
 
 
 def stamp_source_number(img: Image.Image, n: int) -> Image.Image:
@@ -184,7 +187,7 @@ def solve_rotation(p_src, p_dst):
 
 	    * ``inverse_coeffs`` -- 6-tuple ``(a, b, c, d, tx, ty)`` of the
 	      inverse affine map, ready for
-	      ``Image.transform(size, Image.AFFINE, coeffs)``.
+	      ``Image.transform(size, Image.Transform.AFFINE, coeffs)``.
 	    * ``angle_deg`` -- rotation component of the forward map in
 	      ``[0, 360)``, from ``atan2(lin[1, 0], lin[0, 0])``.
 	    * ``is_pure_90`` -- True only when the map is a *pure* rotation by a
@@ -340,13 +343,13 @@ def compose_card(ids: list[int], pool: dict[int, Source]) -> Image.Image:
 				break
 		else:
 			raise RuntimeError(f"slot {slot} id {cid}: no pure 90-deg rotation maps half->wedge")
-		placed = src.transform((S, S), Image.AFFINE, coeffs, resample=Image.BICUBIC)
+		placed = src.transform((S, S), Image.Transform.AFFINE, coeffs, resample=Image.Resampling.BICUBIC)
 		canvas.paste(placed, (0, 0), place_mask(slot))
-	return canvas.resize((CARD_PX, CARD_PX), Image.LANCZOS)
+	return canvas.resize((CARD_PX, CARD_PX), Image.Resampling.LANCZOS)
 
 
 # ------------------------------------------------------------- numbering
-def _font(px: int) -> ImageFont.FreeTypeFont:
+def _font(px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 	for path in (
 		"/System/Library/Fonts/Menlo.ttc",
 		"/System/Library/Fonts/Supplemental/Arial.ttf",
@@ -465,7 +468,8 @@ def main() -> None:
 	sheet.save(args.out / "sheet.png")
 
 	# usage accounting -- this is where "each wedge once and only once" is proven
-	wedge_use, img_use = {}, {}
+	wedge_use: dict[int, int] = {}
+	img_use: dict[int, int] = {}
 	for ids in plan:
 		for cid in ids:
 			wedge_use[cid] = wedge_use.get(cid, 0) + 1
