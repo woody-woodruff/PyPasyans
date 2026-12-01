@@ -34,6 +34,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from .deck import DECK_SIZE
+from .errors import DeckError
 
 # ----------------------------------------------------------------- tunables
 CARD_PX = 440  # rendered card size in px
@@ -60,16 +61,6 @@ WEDGE = {
 class Source:
 	number: int
 	path: pathlib.Path
-
-
-class DeckError(ValueError):
-	"""Unbuildable deck: not enough sources, impossible constraints, or a plan
-	that breaks the wedge disciplines.
-
-	Library code raises this, NOT SystemExit -- a library must not terminate the
-	host process.  The CLI in main() turns it into an exit; pasyans4.py catches
-	it and reports it in the engine's own way.
-	"""
 
 
 def load_pool(src_dir: pathlib.Path) -> dict[int, Source]:
