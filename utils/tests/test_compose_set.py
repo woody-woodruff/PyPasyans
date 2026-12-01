@@ -110,7 +110,7 @@ class TestSampleSet(unittest.TestCase):
 		"""25 cards need 100 wedges; 4 sources only offer 8."""
 		rng = random.Random(1)
 		with self.assertRaises(cs.DeckError):
-			cs.sample_set(rng, list(range(1, 5)))
+			cs.sample_set(rng, list(range(1, 5)), n=25)
 
 	def test_tight_pool_raises_deckerror(self):
 		"""30 sources can't fill 100 wedge slots (60 wedges exist).
@@ -121,7 +121,7 @@ class TestSampleSet(unittest.TestCase):
 		"""
 		rng = random.Random(1)
 		with self.assertRaises(cs.DeckError) as ctx:
-			cs.sample_set(rng, list(range(1, 31)))
+			cs.sample_set(rng, list(range(1, 31)), n=25)
 		self.assertIn("wedge slots", str(ctx.exception))
 
 	def test_full_pool_is_sibling_free_by_construction(self):

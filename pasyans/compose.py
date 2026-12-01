@@ -246,7 +246,7 @@ def wedge_universe(available: list[int]) -> list[int]:
 def sample_set(
 	rng: random.Random,
 	available: list[int],
-	n: int = DECK_SIZE,
+	n: int | None = None,
 	allow_siblings: bool = False,
 	tries: int = 5000,
 ) -> list[list[int]]:
@@ -259,6 +259,8 @@ def sample_set(
 	collisions by random swaps.  A plain shuffle does not guarantee the
 	constraint, so the repair loop is what actually enforces it.
 	"""
+	if n is None:
+		n = len(available) // 2  # derive deck size from supplied images when unspecified
 	need = n * 4
 	universe = wedge_universe(available)
 	if need > len(universe):
