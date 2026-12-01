@@ -103,36 +103,20 @@ _Notes / decisions log:_
 
 ### Remaining on the plan
 - ⏳ **T-C**: route `make_set` through the shared compose sampler (it still has its own duplicate sampler) + four-wedge model end-to-end consistency. Engine-neutral refactor, safe anytime.
-- 🆕 **Backs (GUI-only)**: needs a small design pass before building — see open questions.
 
-## Backs — Phase 1 DONE, Phase 2 BLOCKED on a semantics decision
-- ✅ **Phase 1** (`60eb8a6`): `pasyans/backs.py` seam (procedural drawer extracted from `generate_back`, pixel-identical golden `30acec0c0f4238b5`; `BackAsset` static/animated w/ GIF raw-bytes; disk-agnostic `FileBackSource`; `discover_back_paths(<root>/backs/)`; `build_assets` procedural fallback; slot+seed-keyed `BackAssigner`). Tests green; gate: lint 0, pytest 234, cov 82.9%.
-- ⛔ **Phase 2 (Web)** HALTED. Discovery: the web has NO face-down concept. `_board_payload` (:893) sets `cell.img=True` whenever a card exists → browser always shows `/card/<n>.png`. Tk, by contrast, shows `_card_back_pil` for unrevealed slots (`pasyans4.py:1505`) — backs there are bound to the hidden/revealed state. To serve backs on web we must define WHEN a back appears, which needs a decision (see below). Adding a route alone is insufficient.
-- 🔎 **Phase 3 (Tk)** is unambiguous & safe later: replace the single `_card_back_pil` at :1505 with `BackAssigner.assign(x,y)` for per-slot variety (+ animation timer). No protocol change needed.
+## Backs — ✅ COMPLETE (live in both views)
+Random per-slot card-backs, GUI-only, fully decoupled from cards/images. One shared provider drives Tk and web so they agree slot-for-slot.
 
-### Decision needed before Phase 2 (web back trigger)
-- **(A) Mirror-the-game** *(recommended)*: add a per-cell `revealed` bool to `/board`; `board.html` draws `/back/<x>/<y>` for occupied-but-unrevealed cells. Matches Tk exactly; same seed ⇒ same back on both. Cost: viewer sees backs until revealed; adds one field to the payload.
-- **(B) Global toggle**: a "show backs" switch (query/SSE) flips ALL faces→backs. Simplest, no per-cell state; good for deal/privacy moments; less like actual gameplay.
-- **(C) Decorative empty-slots only**: backs fill unassigned slots (no new state) — but conflicts with "randomly applied over cards", likely NOT what's wanted.
-Confirming alongside: auto-discovery roots map to {web=`pasyans/web`, images=source-images dir, cards=`wdir/RGTCards`}; Tk↔Web share ONE session seed so backs match.
+- **Seam** `pasyans/backs.py` (`60eb8a6`): procedural drawer extracted from `generate_back` (pixel-identical golden `30acec0c0f4238b5`); `BackAsset` static/animated w/ GIF raw-bytes; disk-agnostic `FileBackSource`; auto-discovery `<root>/backs/`; procedural fallback; slot+seed-keyed `BackAssigner`.
+- **Web** (`e65b1a2`): `/back/<x>/<y>` route (gated like `/slot`) streams the assigned back — static/procedural→PNG, animated GIF→original bytes (native browser animation). `board.html` paints backs on empty/unassigned cells (= face-down). Integration tests boot the real server (PNG / 401 / 400 / 503 / GIF-passthrough).
+- **CLI** (`1a5e694`): `--back-dir` (repeatable) + `--back-seed`; roots auto-discovered from {web dir, `--source-images`} + any `--back-dir`; seed = `--back-seed | --seed | fresh`, sized to `card_size`.
+- **Tk** (`f798ecc`): one shared assigner built at startup (independent of `--port`), reused by `start_server`; every non-custom slot (**void OR unrevealed**) paints its assigned back's first frame. Unused `_void_pil` removed.
+- Gate throughout: lint 0 · pytest 239 · cov 83.1%. GUI smoke-tested by stakeholder.
 
-## Backs — Phase 2 DONE (`e65b1a2`)
-- Web `/back/<x>/<y>` route added (gated like `/slot`); `_send_back` mirrors `_send_slot_png`: static/procedural → PNG, animated GIF → original bytes (native browser animation). `back_assigner` threads through `start_server → _make_handler`. `board.html` paints `/back` on empty/unassigned cells (= face-down). `backs.build_back_assigner()` one-call constructor. Integration tests boot the real server (PNG / 401 / 400 / 503 / GIF-passthrough). Gate: lint 0 · pytest **239** · cov 83.1%.
+### Remaining polish (backs)
+- ⏳ **Tk GIF animation**: canvas shows the first frame only; web animates natively. Optional ticker reusing `BackAsset.frames/durations`.
 
-### Still to do (to make backs LIVE in a normal run, not just tests)
-- ⏳ **Production wiring (Tk→server)**: in `pasyans4.py`, add `--back-dir` (repeatable) + `--back-seed`; auto-discover roots = {`pasyans/web`, source-images dir, `wdir/RGTCards`}; build `build_back_assigner(...)` and pass it into the `start_server(...)` call. Without this the route returns 503 in real runs.
-- ⏳ **Phase 3 (Tk native)**: replace single `_card_back_pil` at `pasyans4.py:1505` with `assigner.assign(x,y)` for per-slot variety (+ optional animation timer). Unambiguous, safe.
+---
 
-## Backs — Production wiring DONE → Web is LIVE (`--back-*`)
-- `pasyans/cli.py`: added `--back-dir` (repeatable) and `--back-seed`.
-- `pasyans4.py`: at server start, builds `build_back_assigner(roots=[pasyans/web, --source-images], extra_dirs=--back-dir, seed=back_seed|seed|fresh, sz=card_size)` and passes `back_assigner=` into `start_server(...)`. Logs asset count + seed to stderr. With no `./backs/` present it falls back to the procedural lattice, so empty (face-down) cells render the classic gold-lattice back instead of 503.
-- Gate: lint 0 · pytest 239 · cov 83.1%.
-
-### Remaining (optional polish)
-- ⏳ **Phase 3 (Tk native)**: swap single `_card_back_pil` (`pasyans4.py:~1505`) for `assigner.assign(x,y)` so the desktop view shows the SAME random per-slot backs as the web (+ optional GIF animation timer). Purely additive; web already fully functional.
-
-## Backs — Phase 3 DONE → LIVE in BOTH views (`pasyans4.py`)
-- One **shared** `build_back_assigner(...)` is built once during startup (before the board is painted, independent of `--port`), so the desktop view and any web viewers agree slot-for-slot. The old duplicate build inside the `--port` block was removed; that block now just passes the shared instance into `start_server`.
-- Slot painting: every non-custom slot — **void OR unrevealed** — now renders `_back_assigner.assign(x,y).frames[0]` (per-slot random) instead of a single shared back / flat void fill. Removed the now-unused `_void_pil`.
-- Verified headless: procedural fallback (zero backs present) yields a valid RGB frame for every slot incl. out-of-range coords on large grids. Gate: lint 0 · pytest 239 · cov 83.1%.
-- Known limitation: animated GIF backs animate natively on the **web**; the Tk canvas currently paints the **first frame only** (no per-frame timer yet). Optional follow-up: a small Tk animation ticker reusing `BackAsset.frames/durations`.
+## Status & next steps
+Open refactor phases: **T-C** (route `make_set` through the shared compose sampler; four-wedge model consistency) and **T-D** (deferred: SSE→event hop, headless test seam). For broader hardening toward "top tier" (mypy/type-check gate, packaging/PyPI, config layer, structured logging, CI matrix, coverage push), see the canonical lists — `docs/TODO-Backlog.md` and the gap table in `docs/archive/ENTERPRISE_PROJECT.md`. This board tracks refactor/feature progress only; defer to those docs to avoid diverging sources of truth.
