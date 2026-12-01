@@ -80,3 +80,10 @@ _Notes / decisions log:_
 - ⏳ **T-C** co-generate JSON+CSV from one Plan; route make_set through shared compositor; four-wedge model end-to-end.
 - 🆕 **Backs track**: owner wants pattern/image backs, possibly random multi-image per deck — a customization surface to design next (not yet started).
 - ℹ️ Observation: `LoremIpsoCards` has duplicate source numbers (e.g. several files numbered 15); `load_pool` keeps the first by filename sort and warns. Relevant to "JSON/CSV must match the image collection" (T-C).
+
+## Status update — T-B2a done; T-B2b BLOCKED on an engine question
+- ✅ **T-B2a** (`dd5fd47`): `sample_set(n=None)` derives ⌊images/2⌋; capacity guard kept via explicit n. All library/runtime callers now inherit input-driven sizing. Gate green (213 passed).
+- ⛔ **T-B2b** (derive export_set grid) — HALTED for owner input. Evidence: `utils/export_set.py` hard-codes its own `DECK=25`, `GRID=5`; `plan=sample_set(...,DECK)` forces 25 (:218); `build_edges`→constant (25,4); `adjacencies()`→5×5 matrix; `verify()` requires (25,4)+25 CSV rows+faces RGCard-0..24. Comments state "board index is the engine key". These are the SPYDER-ENGINE artifacts (consumed by pasyans-2/-3.py). Making them variable risks emitting sets the engine cannot load.
+  - NOTE: today export is internally consistent (everything is 25). The latent edge-vs-defs mismatch only appears if plan≠25, which can't occur while :218 pins DECK. So no live bug — purely a future-proofing decision gated on the engine.
+- ❓ QUESTION (engine): does the target engine accept variable deck size / rectangular grids (e.g. 6×6=36), or is 25-in-a-5×5 a hard constraint? Answer decides whether export_set should DERIVE (and I rebuild edges/adjacency/verify + co-generate JSON+CSV) or STAY FIXED at 25 (with maybe a guard rejecting other sizes).
+- 🆕 Backs seam intentionally left abstract pending design (owner has "plans").
