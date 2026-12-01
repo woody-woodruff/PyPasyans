@@ -130,3 +130,9 @@ Confirming alongside: auto-discovery roots map to {web=`pasyans/web`, images=sou
 
 ### Remaining (optional polish)
 - ⏳ **Phase 3 (Tk native)**: swap single `_card_back_pil` (`pasyans4.py:~1505`) for `assigner.assign(x,y)` so the desktop view shows the SAME random per-slot backs as the web (+ optional GIF animation timer). Purely additive; web already fully functional.
+
+## Backs — Phase 3 DONE → LIVE in BOTH views (`pasyans4.py`)
+- One **shared** `build_back_assigner(...)` is built once during startup (before the board is painted, independent of `--port`), so the desktop view and any web viewers agree slot-for-slot. The old duplicate build inside the `--port` block was removed; that block now just passes the shared instance into `start_server`.
+- Slot painting: every non-custom slot — **void OR unrevealed** — now renders `_back_assigner.assign(x,y).frames[0]` (per-slot random) instead of a single shared back / flat void fill. Removed the now-unused `_void_pil`.
+- Verified headless: procedural fallback (zero backs present) yields a valid RGB frame for every slot incl. out-of-range coords on large grids. Gate: lint 0 · pytest 239 · cov 83.1%.
+- Known limitation: animated GIF backs animate natively on the **web**; the Tk canvas currently paints the **first frame only** (no per-frame timer yet). Optional follow-up: a small Tk animation ticker reusing `BackAsset.frames/durations`.

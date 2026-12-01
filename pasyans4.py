@@ -1490,6 +1490,15 @@ def main() -> None:
 
 	#: Shared card-back image (PIL).  Generated once at startup.
 	_card_back_pil = compositor.generate_back()
+	# Shared GUI card-back provider: auto-discovers ./backs/ under the web dir and
+	# --source-images (plus any --back-dir), falling back to the procedural lattice.
+	# Built once here so the Tk view and any web viewers agree per face-down slot.
+	_back_roots = [str(pathlib.Path(__file__).resolve().parent / "pasyans" / "web")]
+	if args.source_images:
+		_back_roots.append(args.source_images)
+	_back_seed = args.back_seed if args.back_seed is not None else (args.seed if args.seed is not None else random.randrange(1 << 30))
+	_back_assigner = _backs.build_back_assigner(roots=_back_roots, extra_dirs=args.back_dir, seed=_back_seed, sz=card_size)
+	print(f"[gui] {len(_back_assigner)} card-back asset(s); seed={_back_seed}", file=sys.stderr)
 
 	############################################################################################################################
 	# Image initialisation — card backs for all slots
@@ -1497,14 +1506,13 @@ def main() -> None:
 
 	# All slots start showing the card-back pattern.  The actual face is pasted in
 	# lazily when the player first reveals that slot.
-	_void_pil = Image.new("RGB", (card_size, card_size), CLR_BG)
 	for _y in range(GRID_ROWS):
 		for _x in range(GRID_COLS):
 			if (_x, _y) in slot_images:
 				# Custom slot background, scaled to fit (deck/grid independent).
 				_base = Image.open(slot_images[(_x, _y)]).convert("RGB").resize((card_size, card_size))
 			else:
-				_base = _void_pil if (_x, _y) in void_cells else _card_back_pil
+				_base = _back_assigner.assign(_x, _y).frames[0].convert("RGB").resize((card_size, card_size))
 			pimages.append(ImageTk.PhotoImage(_base.copy()))
 
 	############################################################################################################################
@@ -1630,15 +1638,6 @@ def main() -> None:
 		# Web-bridge PNG face provider (lives in pasyans.webview; reads the
 		# lazily-built ``images`` under ``_images_lock``, caches per card+rot).
 		card_png_provider = make_card_png_provider(images, _images_lock)
-		# GUI card-backs: auto-discover ./backs/ under the web + source-image dirs
-		# (plus any --back-dir), falling back to the procedural lattice. Seeded so the
-		# Tk view and web viewers agree on each face-down slot.
-		_back_roots = [str(pathlib.Path(__file__).resolve().parent / "pasyans" / "web")]
-		if args.source_images:
-			_back_roots.append(args.source_images)
-		_back_seed = args.back_seed if args.back_seed is not None else (args.seed if args.seed is not None else random.randrange(1 << 30))
-		_back_assigner = _backs.build_back_assigner(roots=_back_roots, extra_dirs=args.back_dir, seed=_back_seed, sz=card_size)
-		print(f"[web] {len(_back_assigner)} card-back asset(s); seed={_back_seed}", file=sys.stderr)
 		_web_server = start_server(
 			_pairing_store,
 			args.port,
