@@ -115,3 +115,10 @@ _Notes / decisions log:_
 - **(B) Global toggle**: a "show backs" switch (query/SSE) flips ALL faces→backs. Simplest, no per-cell state; good for deal/privacy moments; less like actual gameplay.
 - **(C) Decorative empty-slots only**: backs fill unassigned slots (no new state) — but conflicts with "randomly applied over cards", likely NOT what's wanted.
 Confirming alongside: auto-discovery roots map to {web=`pasyans/web`, images=source-images dir, cards=`wdir/RGTCards`}; Tk↔Web share ONE session seed so backs match.
+
+## Backs — Phase 2 DONE (`e65b1a2`)
+- Web `/back/<x>/<y>` route added (gated like `/slot`); `_send_back` mirrors `_send_slot_png`: static/procedural → PNG, animated GIF → original bytes (native browser animation). `back_assigner` threads through `start_server → _make_handler`. `board.html` paints `/back` on empty/unassigned cells (= face-down). `backs.build_back_assigner()` one-call constructor. Integration tests boot the real server (PNG / 401 / 400 / 503 / GIF-passthrough). Gate: lint 0 · pytest **239** · cov 83.1%.
+
+### Still to do (to make backs LIVE in a normal run, not just tests)
+- ⏳ **Production wiring (Tk→server)**: in `pasyans4.py`, add `--back-dir` (repeatable) + `--back-seed`; auto-discover roots = {`pasyans/web`, source-images dir, `wdir/RGTCards`}; build `build_back_assigner(...)` and pass it into the `start_server(...)` call. Without this the route returns 503 in real runs.
+- ⏳ **Phase 3 (Tk native)**: replace single `_card_back_pil` at `pasyans4.py:1505` with `assigner.assign(x,y)` for per-slot variety (+ optional animation timer). Unambiguous, safe.
