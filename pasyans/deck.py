@@ -6,12 +6,11 @@ Contains the deck constants plus the two composition classes
 (CardDataGenerator, WedgeCompositor).
 """
 
-import math
 import pathlib
 import random
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image
 
 from .errors import DeckError
 from .log import get_logger
@@ -245,78 +244,12 @@ class WedgeCompositor:
 		return face
 
 	def generate_back(self) -> Image.Image:
-		"""Generate a decorative card-back image (face-down state).
+		"""Decorative card back; delegates to pasyans.backs so Tk and Web share one look."""
+		if self._back is None:
+			from . import backs
 
-		The pattern is a gold-on-indigo diamond lattice with a subtle radial
-		vignette, giving the deck a mystical / tarot-like appearance.  Built
-		once and cached in :attr:`_back`.
-
-		Returns:
-		    PIL.Image.Image: ``card_size × card_size`` RGB image.
-		"""
-		if self._back is not None:
-			return self._back
-
-		sz = self.card_size
-		img = Image.new("RGB", (sz, sz), self.bg_colour)
-		drw = ImageDraw.Draw(img)
-
-		# --- diamond lattice -------------------------------------------
-		step = max(sz // 8, 12)
-		colour = (180, 145, 60)  # antique gold
-
-		for gx in range(-step, sz + step, step):
-			for gy in range(-step, sz + step, step):
-				# alternate rows offset by half a step
-				ox = step // 2 if ((gy // step) % 2) else 0
-				cx, cy = gx + ox, gy
-				hs = step // 3
-				diamond = [
-					(cx, cy - hs),
-					(cx + hs, cy),
-					(cx, cy + hs),
-					(cx - hs, cy),
-				]
-				drw.polygon(diamond, outline=colour)
-
-		# --- border frame -----------------------------------------------
-		pad = max(sz // 20, 6)
-		drw.rectangle([pad, pad, sz - pad - 1, sz - pad - 1], outline=colour, width=2)
-		inner = pad * 2
-		drw.rectangle(
-			[inner, inner, sz - inner - 1, sz - inner - 1],
-			outline=(120, 95, 35),
-			width=1,
-		)
-
-		# --- radial vignette (darkens corners) -------------------------
-		vignette = Image.new("L", (sz, sz), 0)
-		vdrw = ImageDraw.Draw(vignette)
-		cx_f, cy_f = sz / 2, sz / 2
-		r_max = math.sqrt(cx_f**2 + cy_f**2)
-		for rx in range(sz):
-			for ry in range(sz):
-				dist = math.sqrt((rx - cx_f) ** 2 + (ry - cy_f) ** 2)
-				# brightness falls off quadratically from centre to corners
-				bright = max(0, int(220 * (1 - (dist / r_max) ** 1.8)))
-				vdrw.point((rx, ry), fill=bright)
-		vignette = vignette.filter(ImageFilter.GaussianBlur(radius=sz // 8))
-
-		# Blend the lattice darkened by the vignette mask
-		darkened = Image.new("RGB", (sz, sz), (0, 0, 0))
-		img = Image.composite(img, darkened, vignette)
-
-		# Re-draw the border frame on top so the vignette doesn't dim it
-		drw2 = ImageDraw.Draw(img)
-		drw2.rectangle([pad, pad, sz - pad - 1, sz - pad - 1], outline=colour, width=2)
-		drw2.rectangle(
-			[inner, inner, sz - inner - 1, sz - inner - 1],
-			outline=(120, 95, 35),
-			width=1,
-		)
-
-		self._back = img
-		return img
+			self._back = backs.draw_procedural_back(self.card_size, self.bg_colour)
+		return self._back
 
 
 ############################################################################################################################

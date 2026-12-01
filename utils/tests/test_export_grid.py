@@ -5,6 +5,7 @@ Two promises:
     contract (golden hash below), so reshaping never broke the consumer; and
   * rectangular grids derive correct geometry (adjacency counts, edge shapes).
 """
+
 import hashlib
 import sys
 from pathlib import Path
@@ -12,9 +13,8 @@ from random import Random
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # utils/
 
-import numpy as np  # noqa: E402
-
-import export_set as ex  # noqa: E402
+import export_set as ex
+import numpy as np
 
 # Captured from the original fixed-25 implementation; must never change.
 GOLDEN_5X5_SHA = "a3e70d94f4c04558"
@@ -67,12 +67,10 @@ class TestBuildEdgesRectangular:
 
 	def test_forced_matches_present(self):
 		import compose_set as cs
+
 		rows, cols, deck = 4, 7, 28
 		e = ex.build_edges(Random(11), 6, 14, deck=deck, rows=rows, cols=cols)
 		idx = cs.SLOTS.index
 		# Edges are signed complements: touching sides must sum to zero (as verify checks).
-		matches = sum(
-			1 for a, sa, b, sb in ex.adjacencies(rows, cols)
-			if int(e[a][idx(sa)]) + int(e[b][idx(sb)]) == 0
-		)
+		matches = sum(1 for a, sa, b, sb in ex.adjacencies(rows, cols) if int(e[a][idx(sa)]) + int(e[b][idx(sb)]) == 0)
 		assert matches >= 14  # every forced pair yields a complementary match
