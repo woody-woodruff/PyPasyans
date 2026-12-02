@@ -36,7 +36,7 @@ both Tk apps pass launch-liveness smoke. Local commits only until you say push.
 
 ## Phase 3 — AppController + single pump 🔶 IN PROGRESS
 - [x] **Step a — single pump.** Unified `_event_pump` (Tk thread, click cadence) replaces the two loops. Each loop body was extracted *verbatim* into a non-scheduling `*_step` helper; thin self-rescheduling legacy wrappers remain; `main()` selects via env `PASYANS_LEGACY_LOOPS=1` (default = new pump). Gate green: lint exit0 · mypy clean(47) · pytest 239 passed / 1 skipped · `pasyans4 --self-test` 7/7. **GUI liveness pending owner smoke test.**
-- [ ] **Step b — wire the bus.** Publish `LocalClick`/`RemoteClick` onto `pasyans.events`; a subscriber dispatches to `click_card`; retire the direct drain→`click_card` path under the same flag.
+- [x] **Step b — wire the bus.** The unified pump moves queued browser clicks onto `pasyans.events` as `RemoteCommand`s (`_publish_queued_remote_clicks`) and applies them through one `_apply_command` dispatcher (click/reset) via `_dispatch_commands`. Single mutation funnel on the Tk thread. Desktop button clicks stay synchronous by design (already Tk-thread, must feel instant); only async web input is queued. Legacy loop path untouched. Gate green; GUI liveness pending owner smoke test.
 - [ ] **Step c — `AppController`.** Encapsulate `pasyans4` module globals (model/compositor/images/session/store/pump) into an `AppController` object; `pasyans4` becomes a thin Tk shell delegating events.
 - [ ] End-to-end feature-flagged; behaviour byte-identical vs Phase 0 baseline.
 
