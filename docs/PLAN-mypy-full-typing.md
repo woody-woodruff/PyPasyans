@@ -2,7 +2,7 @@
 
 **Version:** 0.8.0
 **Last updated:** 2026-12-01
-**Status:** In progress — Phase 0 complete (green baseline); hardening phases remain
+**Status:** In progress — Phases 0 & 1 complete (all four global strictness flags on); Phases 2–5 remain
 **Scope:** Put *all* Python under both linters, then progressively raise strictness so
 we never have to revisit it ("do it properly once").
 
@@ -46,10 +46,14 @@ cheaper than debugging it later, and a resume-grade project should not ship blin
   `make_sources.py`/`make_set.py` moved to their real typeshed locations.
 - Normalised one outlier qualified import (`test_properties.py`) to the repo's own
   bare-sibling convention, which also resolved a mypy double-name collision.
+- **Test files are TOP-LEVEL modules.** mypy sets `base_dir = utils/tests`, so each is named
+  `test_deck`, `test_events`, … — *not* `tests.*` or `utils.tests.*`. Per-module overrides
+  must enumerate those bare names (the override generator reads them from disk). New test
+  files must be added there until Phase 3 removes the relaxation.
 - Added narrow, **documented** relaxations for the two dynamic areas (see below).
 - Gate: `lint.sh` exit 0 · mypy clean across 47 files · pytest 239 passed, 1 skipped.
 
-### [ ] Phase 1 — Raise global strictness incrementally
+### [x] Phase 1 — Raise global strictness incrementally (done 2026-12-01)
 
 Add flags one at a time, fixing fallout in **production first**, keeping the gate green:
 	- `check_untyped_defs = true`
@@ -57,6 +61,15 @@ Add flags one at a time, fixing fallout in **production first**, keeping the gat
 	- `no_implicit_optional = true`
 	- `strict_equality = true`
 Exit: each flag lands in its own green commit.
+
+**Landed (each a green commit):**
+	- `no_implicit_optional` + `strict_equality` — zero fallout.
+	- `warn_return_any` — fixed production: typed `BackAssigner.__init__` assets as
+	  `Sequence[BackAsset]`; cast `ImageFont.truetype()` (returns `Any` in this PIL stub).
+	- `check_untyped_defs` — fixed production `webserver.do_POST`: gave each approve/deny/
+	  block branch its own local instead of rebinding one narrowed `client`. Required narrow
+	  documented relaxations for the dynamic GUI entry point (`pasyans-wizard`) and the test
+	  suite (see below).
 
 ### [ ] Phase 2 — Strict annotations on production modules
 
@@ -100,7 +113,8 @@ Exit: `pasyans4` (or its successor modules) clean with no disabled codes.
 | Module(s) | Relaxation | Rationale | Exit |
 |-----------|-----------|-----------|------|
 | `pasyans4` | disable `name-defined`,`attr-defined`,`union-attr`; ignore missing imports | Dynamic Tkinter globals; slated for the modular refactor | Phase 5 |
-| `tests`, `tests.*` | ignore missing imports | Dash-named modules loaded via `importlib` | Phase 3 |
+| `pasyans-wizard` | disable `arg-type`,`misc`; ignore missing imports | Dynamic Tkinter `**kwargs` widget construction whose stub types are unhelpful | Modular refactor |
+| test modules (`test_deck`, …) | ignore missing imports; disable `arg-type`,`union-attr`,`var-annotated`,`attr-defined` | Dynamic test helpers + `importlib` harness loading dash-named modules | Phase 3 |
 
 ## Gate definition
 
