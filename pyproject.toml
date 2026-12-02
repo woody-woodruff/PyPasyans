@@ -164,3 +164,10 @@ disallow_incomplete_defs = true
 module = ["pasyans.webserver"]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
+
+[[tool.mypy.overrides]]
+# Dev-tool scripts held to strict signatures (typing epic, Phase 4).
+module = ["check_js", "compose_set", "export_set", "make_cards", "make_lorem_defs", "make_set", "make_sources"]
+ignore_missing_imports = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true

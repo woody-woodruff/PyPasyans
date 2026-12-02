@@ -49,7 +49,7 @@ SLOTS = cs.SLOTS  # ('top', 'left', 'bottom', 'right')
 S = cs.S  # supersampled square size
 
 
-def forward_coeffs(cid: int, slot: str):
+def forward_coeffs(cid: int, slot: str) -> tuple[float, ...]:
 	"""Recompute the exact PIL AFFINE coeffs compose_card used for (cid, slot).
 
 	These map card-space -> source-space (PIL samples the source with them).
@@ -64,7 +64,7 @@ def forward_coeffs(cid: int, slot: str):
 	raise RuntimeError(f"slot {slot} id {cid}: no pure 90-deg rotation maps half->wedge")
 
 
-def invert_coeffs(coeffs):
+def invert_coeffs(coeffs: tuple[float, ...]) -> tuple[float, ...]:
 	"""Invert an affine (a,b,c,d,e,f) so it maps the opposite direction."""
 	a, b, c, d, e, f = coeffs
 	fwd = np.eye(3)

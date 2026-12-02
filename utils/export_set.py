@@ -44,7 +44,7 @@ N_DEF_COLS = 7  # cols 0..6; engine indexes up to 6
 
 
 # --------------------------------------------------------------- edge values
-def adjacencies(rows=GRID, cols=GRID) -> list[tuple]:
+def adjacencies(rows: int = GRID, cols: int = GRID) -> list[tuple]:
 	"""(a, side_a, b, side_b) for every touching pair in the 5x5 grid."""
 	out = []
 	for r in range(rows):
@@ -57,7 +57,7 @@ def adjacencies(rows=GRID, cols=GRID) -> list[tuple]:
 	return out
 
 
-def build_edges(rng: random.Random, edge_range: int, n_pairs: int = 14, *, deck=DECK, rows=GRID, cols=GRID) -> np.ndarray:
+def build_edges(rng: random.Random, edge_range: int, n_pairs: int = 14, *, deck: int = DECK, rows: int = GRID, cols: int = GRID) -> np.ndarray:
 	"""Edge matrix (25, 4), signed ints in [-edge_range,-1] U [1,edge_range].
 
 	A match is two touching edges that sum to zero, so a fully random matrix
@@ -136,7 +136,7 @@ def write_csv(path: pathlib.Path, rows: list[list[str]]) -> None:
 			w.writerow(r)
 
 
-def verify(wdir: pathlib.Path, deck=DECK, rows=GRID, cols=GRID) -> list[str]:
+def verify(wdir: pathlib.Path, deck: int = DECK, rows: int = GRID, cols: int = GRID) -> list[str]:
 	"""Re-read the emitted files using the ENGINE's exact loadtxt calls."""
 	errs: list[str] = []
 	d = wdir / "RGTCards"
