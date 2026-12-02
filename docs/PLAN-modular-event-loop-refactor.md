@@ -236,28 +236,28 @@ may touch these files).
 
 Verified against the current tree; each is independent and individually shippable.
 
-1. **Single-source version.** `pasyans/_version.py` is the truth, but
+1. **Single-source version.** ✅ *Done* — `_version.py` is the sole source via `{attr="pasyans._version.__version__"}`. `pasyans/_version.py` is the truth, but
    `pyproject.toml` hard-codes `version = "0.7.0"` — the exact drift we just cleaned
    (was `0.6.0`/`0.2.0`). Make it dynamic: `dynamic = ["version"]` +
    `[tool.setuptools.dynamic] version = { attr = "pasyans.__version__" }` so it can
    never disagree again. *low risk.*
-2. **Duplicate `DECK_SIZE`.** Defined in **both** `compose.py:39` (`= 25`) and
+2. **Duplicate `DECK_SIZE`.** ✅ *Resolved* — `compose` imports it from `deck`; no literal remains. Defined in **both** `compose.py:39` (`= 25`) and
    `deck.py:325` (`= GRID_SIZE * GRID_SIZE`). Collapse to one canonical constant
    (own it in `deck.py`) and import it everywhere — otherwise changing the grid size
    silently desyncs generation from rendering. *low risk.*
-3. **Grid constants trapped in the GUI.** `GRID_ROWS`/`GRID_COLS` exist only in
+3. **Grid constants trapped in the GUI.** ✅ *Done* — `DEFAULT_GRID_ROWS/COLS` added in `deck`, imported by `pasyans4`. `GRID_ROWS`/`GRID_COLS` exist only in
    `pasyans4.py`; the sentinels (`UNSET_CARD=-1`, `UNSET_ROT=-63`) live in `deck.py`.
    Move the grid dimensions into the package next to the sentinels so pure modules and
    headless tests can reason about layout without importing Tk. *low risk.*
-4. **Close the type-gate gaps.** `mypy` currently sets `ignore_errors` on `compose.py`
+4. **Close the type-gate gaps.** 🔶 *Tracked separately* — Full Typing Epic Phases 0–4 done; Phase 5 refactor-blocked. `mypy` currently sets `ignore_errors` on `compose.py`
    and excludes `pasyans4.py` and `utils/`. Every concern that leaves `pasyans4` into a
    typed module retires one exclusion; target whole-package strict typing. *tracks phases.*
-5. **Library logging.** ~10 `print()` calls remain inside `pasyans/`; route them through
+5. **Library logging.** ✅ *Done* — `compose` routed through `pasyans.log`. ~10 `print()` calls remain inside `pasyans/`; route them through
    the existing `log.py` logger (prints belong only in `__main__`/CLI user output).
    Level-filterable diagnostics, quieter library imports. *low risk.*
-6. **One test home.** A stray top-level `tests/` holds only stale `__pycache__`
+6. **One test home.** ✅ *Done* — stray top-level `tests/` removed. A stray top-level `tests/` holds only stale `__pycache__`
    (pytest `testpaths = ["utils/tests"]`). Delete it. *trivial.*
-7. **Coverage strategy.** `gui_dialogs.py` and `__main__.py` are coverage-omitted;
+7. **Coverage strategy.** ⬜ *Open* — floor 75%, actual 83%. `gui_dialogs.py` and `__main__.py` are coverage-omitted;
    `fail_under = 75` with a standing TODO to reach 85. After extraction, *cover* the new
    `session_store`/`imaging`/`render`/`events` modules instead of omitting GUI files.
 8. **Session format hygiene.** Saved sessions carry no `format_version`, and

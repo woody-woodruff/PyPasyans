@@ -86,3 +86,24 @@ BackAssigner(backset, rng)                                  # assign(slot)->asse
 - **Q-C Procedural variety count:** how many procedural variants by default (e.g. 4–8)? Or "one per distinct slot up to N"?
 - **Q-D Configuration:** prefer explicit `--back-*` flags (above), or auto-discover a conventional folder (e.g. `./backs/`) when present?
 - **Q-E Fallback:** with NO backs configured, keep the single current procedural back (recommended) or hide backs entirely?
+
+
+## Progress (as of 2026-12-02)
+
+| Phase | Status | Notes |
+|---|---|---|
+| 1 — `pasyans/backs.py` core | ✅ Done | discovery, `BackAsset`, `BackAssigner`, procedural fallback |
+| 2 — web `/back/r/c.png` + `gui_data` | ✅ Done | serves `asset.raw` with `asset.mime`; face-down = unassigned slot |
+| 3 — Tk face-down back via `BackAssigner` | ✅ Done | `pasyans4` uses `assign(x,y)` → `frames[0]`; CLI `--back-dir/--back-seed` wired |
+| 4 — per-slot variety + **animation timer** | 🔶 Partial | per-slot variety done; **animated-GIF playback in Tk NOT built** (desktop shows frame 0 only) |
+| 5 — CLI flags + docs/tests | 🔶 Partial | flags + tests present; see note below |
+
+**Animated GIF status:**
+- **Web:** fully working & tested — `_read_asset` keeps original bytes for `n_frames>1`
+  (`kind="animated"`), and both `/back` and slot-image routes stream raw bytes with
+  `image/gif`, so browsers animate natively. Covered by `test_animated_gif_keeps_frames_and_raw`
+  (unit) and `test_gif_passthrough_animates` (HTTP integration).
+- **Tk (TODO):** rendering an animated back requires a client-side frame-cycling timer
+  (`after(durations[i])`) over `BackAsset.frames`. Not implemented — this is the tracked
+  "animating background gifs" item. Out of scope for Tier A; pairs naturally with the GUI work
+  in the modular refactor.

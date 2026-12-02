@@ -6,6 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Canonical grid defaults**: added `DEFAULT_GRID_ROWS` / `DEFAULT_GRID_COLS` in
+  `pasyans/deck.py` (next to `GRID_SIZE`/`DECK_SIZE`) so a rectangular default is expressible at
+  the package level; `pasyans4` now imports them instead of splitting `GRID_SIZE` locally.
+- **Library logging**: `pasyans/compose.py` no longer prints directly — diagnostics route through
+  the shared `pasyans.log` (`get_logger("compose")`, warnings/errors at proper levels) and its CLI
+  entry point calls `configure_logging()`. Importers (web server, export tools) stay silent unless
+  they opt into logging.
+
+### Removed
+- Deleted the stray top-level `tests/` directory (only stale `__pycache__`/`.DS_Store`; the real
+  suite lives in `utils/tests/`).
+
+### Notes
+- Version single-sourcing (`_version.py` as the sole source via setuptools `{attr=...}`) and removal
+  of the duplicate `DECK_SIZE` literal were confirmed already complete. Animated-GIF backs are fully
+  working on the web (raw-bytes passthrough, tested); Tk-side animated playback remains a tracked TODO.
+
 ## [0.8.0] - 2026-12-01
 
 ### Added
