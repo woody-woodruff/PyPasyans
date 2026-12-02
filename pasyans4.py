@@ -127,6 +127,7 @@ if _sys.version_info < (3, 12):  # noqa: UP036 -- guard is intentional; catches 
 # ---------------------------------------------------------------------------
 
 import json
+import os
 import pathlib
 import random
 import sys
@@ -915,9 +916,13 @@ WEB_CLICK_DRAIN_MS = 100
 #: Safety-net period for :func:`_poll_remote_changes`; the normal push path
 #: is the store's change signal, this only catches missed notifies.
 REMOTE_POLL_MS = 2000
+#: Period for the unified :func:`_event_pump`. Clicks want the fast cadence;
+#: the remote-change check is version-guarded, so running it every tick costs
+#: nothing extra.
+EVENT_PUMP_MS = WEB_CLICK_DRAIN_MS
 
 
-def _drain_web_clicks() -> None:
+def _drain_web_clicks_step() -> None:
 	"""Play browser clicks queued by ``POST /op`` through the local handler.
 
 	The web server never mutates the model itself -- it only safe-keeps the
@@ -929,10 +934,9 @@ def _drain_web_clicks() -> None:
 	if _pairing_store is not None:
 		for x, y in _pairing_store.take_clicks():
 			click_card(x, y)
-	root.after(WEB_CLICK_DRAIN_MS, _drain_web_clicks)
 
 
-def _poll_remote_changes() -> None:
+def _poll_remote_changes_step() -> None:
 	"""Safety-net repaint of the Tk board on any version change Tk missed.
 
 	In the click-through-the-loop flow every mutation runs on this thread (see
@@ -974,7 +978,6 @@ def _poll_remote_changes() -> None:
 			# a safety net: click_card already generates faces before it
 			# notifies.)
 			_pairing_store.notify_changed()
-	root.after(REMOTE_POLL_MS, _poll_remote_changes)
 
 
 def main() -> None:
@@ -1653,11 +1656,15 @@ def main() -> None:
 		)
 		_friends_btn.state(["!disabled"])  # web layer on: enable the approval dialog
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
-		# Tk-thread loops: drain browser clicks through click_card (one flow
-		# for every click source) and repaint on any missed change signal.
-		# Scheduled here so they only run when the web bridge is on.
-		root.after(REMOTE_POLL_MS, _poll_remote_changes)
-		root.after(WEB_CLICK_DRAIN_MS, _drain_web_clicks)
+		# Single Tk-thread event pump (refactor Phase 3): plays queued browser
+		# clicks through click_card and reconciles any missed change signal on one
+		# loop. Set PASYANS_LEGACY_LOOPS=1 to restore the former two-loop scheme.
+		# Scheduled here so it only runs when the web bridge is on.
+		if os.environ.get("PASYANS_LEGACY_LOOPS") == "1":
+			root.after(REMOTE_POLL_MS, _poll_remote_changes)
+			root.after(WEB_CLICK_DRAIN_MS, _drain_web_clicks)
+		else:
+			root.after(EVENT_PUMP_MS, _event_pump)
 	# Graceful shutdown: handle SIGINT/SIGTERM so the web server thread
 	# is stopped cleanly and the process exits without a traceback.
 	import signal
@@ -1679,3 +1686,33 @@ def main() -> None:
 
 if __name__ == "__main__":
 	main()
+
+
+def _drain_web_clicks() -> None:
+	"""Legacy self-rescheduling browser-click loop (opt-out path).
+
+	Kept behind ``PASYANS_LEGACY_LOOPS=1`` for rollback during smoke testing;
+	the default is the single :func:`_event_pump`.
+	"""
+	_drain_web_clicks_step()
+	root.after(WEB_CLICK_DRAIN_MS, _drain_web_clicks)
+
+
+def _poll_remote_changes() -> None:
+	"""Legacy self-rescheduling remote-change safety-net loop (opt-out path)."""
+	_poll_remote_changes_step()
+	root.after(REMOTE_POLL_MS, _poll_remote_changes)
+
+
+def _event_pump() -> None:
+	"""Single Tk-thread event pump (refactor Phase 3).
+
+	Replaces the former separate ``_drain_web_clicks`` + ``_poll_remote_changes``
+	loops with one self-rescheduling pass: play any queued browser clicks, then
+	reconcile any out-of-band model change. The remote check is version-guarded,
+	so running it on the faster click cadence adds no measurable cost and only
+	lowers detection latency.
+	"""
+	_drain_web_clicks_step()
+	_poll_remote_changes_step()
+	root.after(EVENT_PUMP_MS, _event_pump)
