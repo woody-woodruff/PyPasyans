@@ -28,6 +28,7 @@ import pathlib
 import random
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -156,14 +157,14 @@ def stamp_source_number(img: Image.Image, n: int) -> Image.Image:
 
 
 # --------------------------------------------------------------- geometry
-def half_triangle(card_id: int):
+def half_triangle(card_id: int) -> list[tuple[float, float]]:
 	"""Source-space triangle for an id: [apex, cut_end_1, cut_end_2]."""
 	if card_id < 0:
 		return [DIAM["L"], DIAM["T"], DIAM["B"]]  # LEFT  half tri(T, L, B)
 	return [DIAM["R"], DIAM["T"], DIAM["B"]]  # RIGHT half tri(T, R, B)
 
 
-def solve_rotation(p_src, p_dst):
+def solve_rotation(p_src: Sequence[tuple[float, float]], p_dst: Sequence[tuple[float, float]]) -> tuple[tuple[float, ...], float, bool]:
 	"""Solve the affine map that carries triangle *p_src* onto triangle *p_dst*.
 
 	The compositor places each wedge by mapping a source triangle (one half of
@@ -272,7 +273,7 @@ def sample_set(
 	if allow_siblings:
 		return cards
 
-	def clash(c):
+	def clash(c: Sequence[int]) -> bool:
 		nums = [abs(w) for w in c]
 		return len(set(nums)) != len(nums)
 

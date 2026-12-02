@@ -178,7 +178,14 @@ class WedgeCompositor:
 	adapts it to the engine's ``generate_face`` / ``generate_back`` interface.
 	"""
 
-	def __init__(self, source_dir, card_size: int, seed=None, bg_colour=(15, 10, 30), n_cards: int | None = None) -> None:
+	def __init__(
+		self,
+		source_dir: str | pathlib.Path | None,
+		card_size: int,
+		seed: int | None = None,
+		bg_colour: tuple[int, int, int] = (15, 10, 30),
+		n_cards: int | None = None,
+	) -> None:
 		from . import compose as _cs
 
 		self._cs = _cs

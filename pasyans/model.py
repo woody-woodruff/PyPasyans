@@ -42,6 +42,7 @@ does, so a later rewire of the GUI onto this class is behaviour-identical.
 from __future__ import annotations
 
 import random
+from collections.abc import Iterable
 from typing import NamedTuple
 
 import numpy as np
@@ -92,7 +93,7 @@ class BoardModel:
 		card_list: np.ndarray,
 		grid_rows: int,
 		grid_cols: int,
-		void_cells=None,
+		void_cells: Iterable[tuple[int, int]] | None = None,
 	) -> None:
 		self.card_list = card_list
 		self.grid_rows = grid_rows

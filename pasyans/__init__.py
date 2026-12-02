@@ -24,7 +24,7 @@ Design decisions:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .cli import build_parser, parse_args
 from .config import apply_config_defaults, find_config, load_config
@@ -85,7 +85,7 @@ _LAZY: dict[str, tuple[str, str]] = {
 }
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> Any:
 	if name in _LAZY:
 		module_path, attr = _LAZY[name]
 		import importlib
