@@ -34,10 +34,11 @@ both Tk apps pass launch-liveness smoke. Local commits only until you say push.
 - [x] Gate green: lint exit0 · mypy clean(18) · pytest 208 passed / 1 skipped
 - [ ] Wiring into `pasyans4` happens in Phase 3 (single pump replaces `_drain_web_clicks` + `_poll_remote_changes`)
 
-## Phase 3 — AppController + single pump
-- [ ] Encapsulate `pasyans4` globals into `AppController`
-- [ ] Route local + web clicks through the bus; one pump replaces `_drain_web_clicks` + `_poll_remote_changes`
-- [ ] Feature-flagged; behaviour byte-identical vs Phase 0
+## Phase 3 — AppController + single pump 🔶 IN PROGRESS
+- [x] **Step a — single pump.** Unified `_event_pump` (Tk thread, click cadence) replaces the two loops. Each loop body was extracted *verbatim* into a non-scheduling `*_step` helper; thin self-rescheduling legacy wrappers remain; `main()` selects via env `PASYANS_LEGACY_LOOPS=1` (default = new pump). Gate green: lint exit0 · mypy clean(47) · pytest 239 passed / 1 skipped · `pasyans4 --self-test` 7/7. **GUI liveness pending owner smoke test.**
+- [ ] **Step b — wire the bus.** Publish `LocalClick`/`RemoteClick` onto `pasyans.events`; a subscriber dispatches to `click_card`; retire the direct drain→`click_card` path under the same flag.
+- [ ] **Step c — `AppController`.** Encapsulate `pasyans4` module globals (model/compositor/images/session/store/pump) into an `AppController` object; `pasyans4` becomes a thin Tk shell delegating events.
+- [ ] End-to-end feature-flagged; behaviour byte-identical vs Phase 0 baseline.
 
 ## Phase 4 — Imaging (`pasyans/imaging.FaceRenderer`)
 - [ ] Move compositor + `images`/`_images_lock`/`_img_src` behind façade; policy enum EAGER/LAZY/BACKGROUND
