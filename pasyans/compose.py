@@ -24,11 +24,9 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
-import logging
 import pathlib
 import random
 import re
-import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -38,8 +36,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .deck import DECK_SIZE
 from .errors import DeckError
+from .log import configure_logging, get_logger
 
-logger = logging.getLogger(__name__)
+_log = get_logger("compose")
 
 # ----------------------------------------------------------------- tunables
 CARD_PX = 440  # rendered card size in px
@@ -85,14 +84,14 @@ def load_pool(src_dir: pathlib.Path) -> dict[int, Source]:
 		if p.suffix.lower() in (".json", ".csv") or p.name in ("cards", "RGTCards"):
 			continue  # co-located toolchain output, not a source image
 		if not m:
-			logger.warning(f"{p.name}: no number in filename, skipped")
+			_log.warning(f"{p.name}: no number in filename, skipped")
 			continue
 		n = int(m.group(1))
 		if n < 1:
-			logger.warning(f"{p.name}: number {n} below 1, skipped")
+			_log.warning(f"{p.name}: number {n} below 1, skipped")
 			continue
 		if n in pool:
-			logger.warning(f"source {n}: keeping {pool[n].path.name}, ignoring {p.name}")
+			_log.warning(f"source {n}: keeping {pool[n].path.name}, ignoring {p.name}")
 			continue
 		pool[n] = Source(n, p)
 	return pool
@@ -404,7 +403,7 @@ def label_card(card: Image.Image, ids: list[int]) -> Image.Image:
 
 # ------------------------------------------------------------------- main
 def main() -> None:
-	logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+	configure_logging()
 	ap = argparse.ArgumentParser(description="render a random 25-card Pasyans set")
 	ap.add_argument(
 		"--sources",
@@ -428,7 +427,7 @@ def main() -> None:
 		raise SystemExit(f"[ERROR] {exc}") from exc
 	if len(pool) < 4:
 		raise SystemExit(f"need at least 4 numbered sources, found {len(pool)} in {args.sources}")
-	logger.info(f"pool: {len(pool)} numbered sources from {args.sources}")
+	_log.info(f"pool: {len(pool)} numbered sources from {args.sources}")
 
 	try:
 		plan = sample_set(rng, sorted(pool), args.cards)
@@ -441,9 +440,9 @@ def main() -> None:
 	problems = validate_plan(plan)
 	if problems:
 		for p in problems:
-			logger.error(p)
+			_log.error(p)
 		raise SystemExit(f"plan failed validation with {len(problems)} problem(s); nothing rendered")
-	logger.info("plan validated: every wedge used once, no card holds both halves of one image")
+	_log.info("plan validated: every wedge used once, no card holds both halves of one image")
 
 	args.out.mkdir(parents=True, exist_ok=True)
 	cards = []
@@ -451,7 +450,7 @@ def main() -> None:
 		card = label_card(compose_card(ids, pool), ids)
 		card.save(args.out / f"set-{i:02d}.png")
 		cards.append(card)
-		logger.info(f"card {i:02d}  T{ids[0]:+d} R{ids[1]:+d} B{ids[2]:+d} L{ids[3]:+d}")
+		_log.info(f"card {i:02d}  T{ids[0]:+d} R{ids[1]:+d} B{ids[2]:+d} L{ids[3]:+d}")
 
 	# contact sheet
 	cols = 5
@@ -476,7 +475,7 @@ def main() -> None:
 			img_use[abs(cid)] = img_use.get(abs(cid), 0) + 1
 	repeats = {k: v for k, v in wedge_use.items() if v > 1}
 	siblings = [i for i, ids in enumerate(plan) if len({abs(w) for w in ids}) != 4]
-	logger.info(f"verification: {len(wedge_use)} distinct wedges used, {len(repeats)} repeated, {len(siblings)} cards holding both halves of one image")
+	_log.info(f"verification: {len(wedge_use)} distinct wedges used, {len(repeats)} repeated, {len(siblings)} cards holding both halves of one image")
 	manifest = {
 		"seed": seed,
 		"sources_dir": str(args.sources),
@@ -494,8 +493,8 @@ def main() -> None:
 	}
 	(args.out / "set.json").write_text(json.dumps(manifest, indent=2))
 
-	logger.info(f"wrote {len(cards)} cards + sheet.png + set.json to {args.out}  (seed={seed})")
-	logger.info(f"images used: {manifest['images_used']} of {len(pool)} (max {manifest['max_image_usage']} appearances each) across {manifest['slots_total']} wedge slots")
+	_log.info(f"wrote {len(cards)} cards + sheet.png + set.json to {args.out}  (seed={seed})")
+	_log.info(f"images used: {manifest['images_used']} of {len(pool)} (max {manifest['max_image_usage']} appearances each) across {manifest['slots_total']} wedge slots")
 
 
 # ------------------------------------------------------------------ inverse
