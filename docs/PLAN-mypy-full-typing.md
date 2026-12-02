@@ -2,7 +2,7 @@
 
 **Version:** 0.8.0
 **Last updated:** 2026-12-01
-**Status:** In progress — Phases 0 & 1 complete (all four global strictness flags on); Phases 2–5 remain
+**Status:** In progress — Phases 0–2 complete (global strictness + library strict signatures); Phases 3–5 remain
 **Scope:** Put *all* Python under both linters, then progressively raise strictness so
 we never have to revisit it ("do it properly once").
 
@@ -71,10 +71,20 @@ Exit: each flag lands in its own green commit.
 	  documented relaxations for the dynamic GUI entry point (`pasyans-wizard`) and the test
 	  suite (see below).
 
-### [ ] Phase 2 — Strict annotations on production modules
+### [x] Phase 2 — Strict annotations on the `pasyans.*` library (done 2026-12-01)
 
-Enable `disallow_untyped_defs` / `disallow_incomplete_defs` for `pasyans.*` and the CLI
-entry points; annotate every public function. Exit: production passes with these on.
+Enabled `disallow_untyped_defs` / `disallow_incomplete_defs` for the package via an override.
+Annotated `__init__`, `deck`, `model`, `compose` (batch A), then `backs` and `gui_dialogs`.
+Injected GUI collaborators typed honestly (`store: PairingStore`, `events: Sequence[ClickEvent]`,
+duck-typed `web_server: Any`) under `TYPE_CHECKING` guards; `pasyans4`'s Friends button now narrows
+its optional store before calling `open_pairing_dialog`.
+
+**Deferred:** `pasyans.webserver` is exempt from these two flags. Its real shapes differ from naive
+signatures (`card_png` is a *callable* factory, not `bytes`; `card_defs` isn't `list[dict[str,str]]`),
+so hand-typing current glue is churn that `PLAN-modular-event-loop-refactor.md` rewrites anyway.
+Exit: the modular refactor types its successor.
+
+Exit: library passes with both flags on (webserver excepted). ✅
 
 ### [ ] Phase 3 — Harden the test harness typing
 
