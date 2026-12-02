@@ -169,6 +169,7 @@ from pasyans.deck import (
 	UNSET_ROT,
 	WedgeCompositor,
 )
+from pasyans.events import Command, EventBus, LocalClick, RemoteClick, Reset
 from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.gui_dialogs import open_pairing_dialog
 from pasyans.log import configure_logging, level_from_name
@@ -399,6 +400,8 @@ _debug_text: tk.Text | None = None
 #: ``--port`` is supplied; ``None`` means the web layer is off).  The operator
 #: approval dialog reads the store to list/approve/deny pending friends.
 _pairing_store: "PairingStore | None" = None
+#: The single event bus every input flows through (refactor Phase 3).
+_bus: "EventBus | None" = None
 _web_server = None
 #: Last ``model.version`` the Tk board itself accounted for.  The web poll
 #: repaints only when ``model.version`` moves past this (i.e. a browser made
@@ -988,6 +991,7 @@ def main() -> None:
 	"""
 	global \
 		_btn_row, \
+		_bus, \
 		_card_back_pil, \
 		_debug_text, \
 		_details_btn, \
@@ -1656,6 +1660,7 @@ def main() -> None:
 		)
 		_friends_btn.state(["!disabled"])  # web layer on: enable the approval dialog
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
+		_bus = EventBus()
 		# Single Tk-thread event pump (refactor Phase 3): plays queued browser
 		# clicks through click_card and reconciles any missed change signal on one
 		# loop. Set PASYANS_LEGACY_LOOPS=1 to restore the former two-loop scheme.
@@ -1713,6 +1718,37 @@ def _event_pump() -> None:
 	so running it on the faster click cadence adds no measurable cost and only
 	lowers detection latency.
 	"""
-	_drain_web_clicks_step()
+	_publish_queued_remote_clicks()
+	_dispatch_commands()
 	_poll_remote_changes_step()
 	root.after(EVENT_PUMP_MS, _event_pump)
+
+
+def _publish_queued_remote_clicks() -> None:
+	"""Move any queued browser clicks from the pairing store onto the bus.
+
+	Browser clicks are inherently asynchronous, so they become :class:`RemoteClick`
+	commands here (on the Tk thread, since the drain loop owns the queue); the pump
+	then applies them through the single dispatcher.
+	"""
+	if _pairing_store is None or _bus is None:
+		return
+	for x, y in _pairing_store.take_clicks():
+		_bus.publish(RemoteClick(token="", x=x, y=y))
+
+
+def _apply_command(cmd: Command) -> None:
+	"""The one place an inbound command mutates shared state (Tk thread only)."""
+	if isinstance(cmd, (LocalClick, RemoteClick)):
+		click_card(cmd.x, cmd.y)
+	elif isinstance(cmd, Reset):
+		reset_cards()
+	# OperatorReply has no producer yet; ignored until it is wired up.
+
+
+def _dispatch_commands() -> None:
+	"""Drain the bus and apply each command in FIFO order (Tk thread)."""
+	if _bus is None:
+		return
+	for cmd in _bus.drain():
+		_apply_command(cmd)
