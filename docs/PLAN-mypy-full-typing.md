@@ -2,7 +2,7 @@
 
 **Version:** 0.8.0
 **Last updated:** 2026-12-01
-**Status:** In progress — Phases 0–2 complete (global strictness + library strict signatures); Phases 3–5 remain
+**Status:** In progress — Phases 0–3 complete (global strictness + library signatures + test hardening); Phase 4 (`utils/*.py` tools) and Phase 5 (retire `pasyans4`/`wizard` relaxations via the modular refactor) remain
 **Scope:** Put *all* Python under both linters, then progressively raise strictness so
 we never have to revisit it ("do it properly once").
 
@@ -86,11 +86,15 @@ Exit: the modular refactor types its successor.
 
 Exit: library passes with both flags on (webserver excepted). ✅
 
-### [ ] Phase 3 — Harden the test harness typing
+### [x] Phase 3 — Harden the test harness typing (done 2026-12-01)
 
-Remove the `tests` override by giving the dash-named-module loader proper narrowing
-throughout (not just the one `assert` added in Phase 0). Exit: `utils/tests/*` clean with
-no override.
+Removed `disable_error_code` from the `utils.tests` override and fixed all ~22 underlying issues
+properly instead of suppressing them: command lists typed `list[Command]`; drained clicks narrowed via
+`isinstance(LocalClick)`; `_make_handler` given a real `PairingStore()`; `status`/`headers` dicts annotated;
+`TestWedgeCompositor.comp` declared and its optional `plan` validated once in `setUpClass` into a
+non-optional attribute; AST targets narrowed to `ast.Name`; the loose `*args/**kwargs` splat replaced
+with an explicit typed `build_payload` call. The tests override now retains only `ignore_missing_imports`
+(numpy has no stubs) — no behavioural error codes are suppressed. Exit met: `utils/tests/*` clean. ✅
 
 ### [ ] Phase 4 — Dev-tool polish
 
