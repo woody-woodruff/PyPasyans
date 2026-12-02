@@ -846,15 +846,15 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 					return
 				data = self._read_json()
 				token = str(data.get("id") or "")
-				client = store.approve(token, allow_edits=bool(data.get("allow_edits")), allow_play=bool(data.get("allow_play")))
-				if client is None:
+				appr = store.approve(token, allow_edits=bool(data.get("allow_edits")), allow_play=bool(data.get("allow_play")))
+				if appr is None:
 					self._send_json(404, {"error": "unknown token"})
 					return
-				self._send_json(200, {"id": client.token, "status": client.status, "allow_edits": client.allow_edits, "allow_play": client.allow_play})
+				self._send_json(200, {"id": appr.token, "status": appr.status, "allow_edits": appr.allow_edits, "allow_play": appr.allow_play})
 				return
 			if path == "/operator/reply":
 				# Operator's answer to a friend's click.  Localhost-only (D6); the
-				# text is queued on the store and pushed to that one client over
+				# text is queued on the store and pushed to that one appr over
 				# its existing SSE stream as ``event: msg`` — no new connection,
 				# and no reply ever reaches a different friend.
 				if not self._is_local():
@@ -874,11 +874,11 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 					return
 				data = self._read_json()
 				token = str(data.get("id") or "")
-				client = store.deny(token)
-				if client is None:
+				den = store.deny(token)
+				if den is None:
 					self._send_json(404, {"error": "unknown token"})
 					return
-				self._send_json(200, {"id": client.token, "status": client.status})
+				self._send_json(200, {"id": den.token, "status": den.status})
 				return
 			if path == "/operator/block":
 				if not self._is_local():
@@ -886,11 +886,11 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 					return
 				data = self._read_json()
 				token = str(data.get("id") or "")
-				client = store.block(token)
-				if client is None:
+				blk = store.block(token)
+				if blk is None:
 					self._send_json(404, {"error": "unknown token"})
 					return
-				self._send_json(200, {"id": client.token, "status": client.status, "blocked": True})
+				self._send_json(200, {"id": blk.token, "status": blk.status, "blocked": True})
 				return
 			if path == "/operator/open":
 				# Master door.  Localhost-only: the interactive user drives this.

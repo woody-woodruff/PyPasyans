@@ -76,6 +76,7 @@ python_version = "3.12"
 no_implicit_optional = true
 strict_equality = true
 warn_return_any = true
+check_untyped_defs = true
 
 [[tool.mypy.overrides]]
 module = ["pasyans.compose"]
@@ -140,5 +141,13 @@ disable_error_code = ["name-defined", "attr-defined", "union-attr"]
 [[tool.mypy.overrides]]
 # Test suite: analysed, but its dynamic module-loading harness (dash-named
 # modules via importlib) is tolerated for now.
-module = ["tests", "tests.*"]
+module = ["test_backs", "test_compose_set", "test_config", "test_deck", "test_entrypoint", "test_events", "test_export_grid", "test_gui_data", "test_gui_dialogs", "test_integration", "test_model", "test_model_scripted", "test_properties", "test_resources", "test_session_store", "test_web_backs", "test_webserver", "test_webview", "test_wizard"]
 ignore_missing_imports = true
+disable_error_code = ["arg-type", "union-attr", "var-annotated", "attr-defined"]
+
+[[tool.mypy.overrides]]
+# CLI/Tkinter wizard: heavy **kwargs widget construction whose stub types
+# are unhelpful. Analysed, but arg-type/misc noise deferred to the refactor.
+module = ["pasyans-wizard"]
+ignore_missing_imports = true
+disable_error_code = ["arg-type", "misc"]
