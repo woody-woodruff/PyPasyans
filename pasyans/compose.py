@@ -29,6 +29,7 @@ import random
 import re
 import sys
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -358,7 +359,7 @@ def _font(px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 		p = pathlib.Path(path)
 		if p.exists():
 			try:
-				return ImageFont.truetype(str(p), px)
+				return cast("ImageFont.FreeTypeFont", ImageFont.truetype(str(p), px))
 			except OSError:
 				continue
 	return ImageFont.load_default()

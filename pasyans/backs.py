@@ -13,6 +13,7 @@ import hashlib
 import math
 import mimetypes
 import pathlib
+from collections.abc import Sequence
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -186,7 +187,7 @@ class BackAssigner:
 	yet the choice is independent of which card sits there.
 	"""
 
-	def __init__(self, assets, seed=0):
+	def __init__(self, assets: Sequence[BackAsset], seed: int = 0):
 		self.assets = list(assets)
 		self.seed = int(seed)
 
