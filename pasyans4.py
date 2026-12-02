@@ -1592,7 +1592,9 @@ def main() -> None:
 
 	# "Friends" opens the web pairing/approval dialog.  Only meaningful when the
 	# web bridge is running (--port supplied); greyed out otherwise.
-	_friends_btn = ttk.Button(frm, text="☺  Friends", command=lambda: open_pairing_dialog(root, _pairing_store, _web_server), style="Gold.TButton")
+	_friends_btn = ttk.Button(
+		frm, text="☺  Friends", command=lambda: open_pairing_dialog(root, _pairing_store, _web_server) if _pairing_store is not None else None, style="Gold.TButton"
+	)
 	_friends_btn.grid(column=6, row=_btn_row, padx=4, pady=4, sticky="ew")
 	if _pairing_store is None:
 		_friends_btn.state(["disabled"])  # web layer off

@@ -16,13 +16,18 @@ from __future__ import annotations
 
 import socket
 import tkinter as tk
+from collections.abc import Sequence
 from datetime import datetime
 from tkinter import ttk
+from typing import TYPE_CHECKING, Any
 
 from pasyans.deck import CLR_SURFACE, CLR_TEXT
 
+if TYPE_CHECKING:
+	from pasyans.webserver import ClickEvent, Client, PairingStore
 
-def copy_share_link(win, web_server) -> None:
+
+def copy_share_link(win: tk.Toplevel, web_server: Any) -> None:
 	"""Copy the LAN share link (http://<host>.local:<port>) to the clipboard.
 
 	The port is read from the live server so it stays correct even when the
@@ -52,7 +57,7 @@ def format_time(ts: float) -> str:
 	return datetime.fromtimestamp(ts).strftime("%H:%M:%S")
 
 
-def format_click_line(event) -> str:
+def format_click_line(event: ClickEvent) -> str:
 	"""Render one browser card-turn as a single Recent-clicks feed line.
 
 	Uses the event's wall-clock ``ts`` (not the monotonic ``seq`` counter) for the
@@ -61,7 +66,7 @@ def format_click_line(event) -> str:
 	return f"{format_time(event.ts)}  {event.name}  turned ({event.x},{event.y})"
 
 
-def next_reply_target(events) -> tuple[str, str] | None:
+def next_reply_target(events: Sequence[ClickEvent]) -> tuple[str, str] | None:
 	"""Return ``(token, name)`` of whoever turned a card most recently.
 
 	The operator's reply is retargeted to the newest clicker on each poll; returns
@@ -74,7 +79,7 @@ def next_reply_target(events) -> tuple[str, str] | None:
 	return last.token, last.name
 
 
-def open_pairing_dialog(root, store, web_server) -> None:
+def open_pairing_dialog(root: tk.Tk, store: PairingStore, web_server: Any) -> None:
 	"""Operator approval window (D6): approve/deny pending web friends.
 
 	Only reachable when the web bridge is running (``store`` is set).
@@ -165,7 +170,7 @@ def open_pairing_dialog(root, store, web_server) -> None:
 				play_vars[client.token] = play
 			ttk.Checkbutton(row, text="Play Cards", variable=play).pack(side="left", padx=6)
 
-			def _approve(c=client, a=allow, p=play):
+			def _approve(c: Client = client, a: tk.BooleanVar = allow, p: tk.BooleanVar = play) -> None:
 				store.approve(c.token, allow_edits=a.get(), allow_play=p.get())
 				# Approving from the operator's window also opens the session gate.
 				# Without this, approved peers still get 423 ("Board is closed")
@@ -174,11 +179,11 @@ def open_pairing_dialog(root, store, web_server) -> None:
 				store.open_session()
 				_refresh()
 
-			def _deny(c=client):
+			def _deny(c: Client = client) -> None:
 				store.deny(c.token)
 				_refresh()
 
-			def _block(c=client):
+			def _block(c: Client = client) -> None:
 				store.block(c.token)
 				_refresh()
 
@@ -229,7 +234,7 @@ def open_pairing_dialog(root, store, web_server) -> None:
 		_cursor[0] = events[-1].seq
 
 	# Rebuild the list periodically while the window lives.
-	def _tick():
+	def _tick() -> None:
 		if not win.winfo_exists():
 			return
 		_refresh()

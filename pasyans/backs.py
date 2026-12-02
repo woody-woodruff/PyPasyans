@@ -13,7 +13,7 @@ import hashlib
 import math
 import mimetypes
 import pathlib
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw, ImageFilter
 # --------------------------------------------------------------------------- #
 # Procedural back (extracted verbatim from WedgeCompositor.generate_back)      #
 # --------------------------------------------------------------------------- #
-def draw_procedural_back(sz: int, bg=(15, 10, 30)) -> Image.Image:
+def draw_procedural_back(sz: int, bg: tuple[int, int, int] = (15, 10, 30)) -> Image.Image:
 	"""Gold-on-indigo diamond lattice with a radial vignette.
 
 	Deterministic: identical output for a given size/background, matching the
@@ -92,7 +92,15 @@ def _read_asset(path: pathlib.Path) -> "BackAsset":
 class BackAsset:
 	"""One selectable back: a still or an animation, carried uniformly."""
 
-	def __init__(self, *, kind, mime, raw, frames, durations):
+	def __init__(
+		self,
+		*,
+		kind: str,
+		mime: str,
+		raw: bytes,
+		frames: list[Image.Image],
+		durations: list[int],
+	) -> None:
 		self.kind = kind  # 'static' | 'animated'
 		self.mime = mime  # e.g. 'image/gif', 'image/png'
 		self.raw = raw  # original file bytes (passthrough), or None
@@ -100,11 +108,15 @@ class BackAsset:
 		self.durations = durations  # ms per frame
 
 	@classmethod
-	def from_file(cls, path) -> "BackAsset":
+	def from_file(cls, path: pathlib.Path) -> "BackAsset":
 		return _read_asset(pathlib.Path(path))
 
 	@classmethod
-	def procedural(cls, sz=440, bg=(15, 10, 30)) -> "BackAsset":
+	def procedural(
+		cls,
+		sz: int = 440,
+		bg: tuple[int, int, int] = (15, 10, 30),
+	) -> "BackAsset":
 		img = draw_procedural_back(sz, bg)
 		import io
 
@@ -128,7 +140,7 @@ class BackAsset:
 # --------------------------------------------------------------------------- #
 # Sources & discovery                                                          #
 # --------------------------------------------------------------------------- #
-def discover_back_paths(roots) -> list[pathlib.Path]:
+def discover_back_paths(roots: Iterable[str | pathlib.Path]) -> list[pathlib.Path]:
 	"""Auto-discover back files under ``<root>/backs/`` for every root.
 
 	Disk-agnostic: any file PIL can open qualifies regardless of extension.
@@ -155,7 +167,13 @@ def discover_back_paths(roots) -> list[pathlib.Path]:
 	return found
 
 
-def build_assets(*, roots=(), extra_dirs=(), sz=440, bg=(15, 10, 30)):
+def build_assets(
+	*,
+	roots: Iterable[str | pathlib.Path] = (),
+	extra_dirs: Iterable[str | pathlib.Path] = (),
+	sz: int = 440,
+	bg: tuple[int, int, int] = (15, 10, 30),
+) -> list[BackAsset]:
 	"""Collect file-backed assets (auto-discovered + explicit dirs), else procedural."""
 	paths = list(discover_back_paths(roots))
 	for d in extra_dirs:
@@ -191,10 +209,10 @@ class BackAssigner:
 		self.assets = list(assets)
 		self.seed = int(seed)
 
-	def __len__(self):
+	def __len__(self) -> int:
 		return len(self.assets)
 
-	def assign(self, x, y) -> BackAsset:
+	def assign(self, x: int, y: int) -> BackAsset:
 		if len(self.assets) == 1:
 			return self.assets[0]
 		key = f"{self.seed}:{x}:{y}".encode()
@@ -202,6 +220,13 @@ class BackAssigner:
 		return self.assets[idx]
 
 
-def build_back_assigner(*, roots=(), extra_dirs=(), seed=0, sz=440, bg=(15, 10, 30)) -> BackAssigner:
+def build_back_assigner(
+	*,
+	roots: Iterable[str | pathlib.Path] = (),
+	extra_dirs: Iterable[str | pathlib.Path] = (),
+	seed: int = 0,
+	sz: int = 440,
+	bg: tuple[int, int, int] = (15, 10, 30),
+) -> BackAssigner:
 	"""Discover/load back assets and wrap them in a seeded, slot-keyed assigner."""
 	return BackAssigner(build_assets(roots=roots, extra_dirs=extra_dirs, sz=sz, bg=bg), seed=seed)

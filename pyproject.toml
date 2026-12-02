@@ -151,3 +151,17 @@ disable_error_code = ["arg-type", "union-attr", "var-annotated", "attr-defined"]
 module = ["pasyans-wizard"]
 ignore_missing_imports = true
 disable_error_code = ["arg-type", "misc"]
+
+[[tool.mypy.overrides]]
+# Library package held to strict signatures (typing epic, Phase 2).
+module = ["pasyans", "pasyans.*"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
+[[tool.mypy.overrides]]
+# webserver.py is dynamic HTTP/SSE glue slated for the modular event-loop
+# refactor (PLAN-modular-event-loop-refactor.md): analysed under global rules,
+# but exempt from strict-signature enforcement until rebuilt.
+module = ["pasyans.webserver"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
