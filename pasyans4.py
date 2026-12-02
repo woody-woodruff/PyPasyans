@@ -160,6 +160,8 @@ from pasyans.deck import (
 	CLR_SURFACE,
 	CLR_TEXT,
 	DECK_SIZE,
+	DEFAULT_GRID_COLS,
+	DEFAULT_GRID_ROWS,
 	GRID_SIZE,
 	MATCH_COLORS,
 	UNSET_CARD,
@@ -183,8 +185,8 @@ __all__: list[str] = []  # nothing is intended to be imported from this module
 #: Board geometry (rows x cols).  Defaults to a square GRID_SIZE grid and is
 #: overwritten from --rows/--cols in main().  Independent of DECK_SIZE: cards
 #: run out (cells > cards) or go unused (cards > cells).
-GRID_ROWS: int = GRID_SIZE
-GRID_COLS: int = GRID_SIZE
+GRID_ROWS: int = DEFAULT_GRID_ROWS
+GRID_COLS: int = DEFAULT_GRID_COLS
 
 #: Purple inset ring drawn just inside the match-count border on a *natural*
 #: match (a pair dealt already in its matching rotation).  Thinner than the

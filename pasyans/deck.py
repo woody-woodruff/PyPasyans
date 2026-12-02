@@ -265,6 +265,10 @@ class WedgeCompositor:
 
 GRID_SIZE: int = 5
 DECK_SIZE: int = GRID_SIZE * GRID_SIZE
+#: Default board dimensions. Kept separate from the square GRID_SIZE so a
+#: rectangular layout (rows != cols) is expressible at the package level.
+DEFAULT_GRID_ROWS: int = GRID_SIZE
+DEFAULT_GRID_COLS: int = GRID_SIZE
 UNSET_CARD: int = -1
 UNSET_ROT: int = -63
 #: Highlight-border colour keyed by how many matches a card participates in.
