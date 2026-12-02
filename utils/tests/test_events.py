@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 
 from pasyans.events import (
+	Command,
 	EventBus,
 	LocalClick,
 	OperatorReply,
@@ -16,7 +17,7 @@ from pasyans.events import (
 
 def test_drain_preserves_fifo_order():
 	bus = EventBus()
-	cmds = [LocalClick(0, 0), RemoteClick("t", 1, 2), Reset(), OperatorReply("t", "hi")]
+	cmds: list[Command] = [LocalClick(0, 0), RemoteClick("t", 1, 2), Reset(), OperatorReply("t", "hi")]
 	for c in cmds:
 		bus.publish(c)
 	assert bus.drain() == cmds
@@ -62,7 +63,7 @@ def test_concurrent_publish_loses_nothing():
 	drained = bus.drain()
 	assert len(drained) == n_threads * per_thread
 	# every (tid, k) pair present exactly once regardless of interleaving
-	pairs = {(c.x, c.y) for c in drained}
+	pairs = {(c.x, c.y) for c in drained if isinstance(c, LocalClick)}
 	assert pairs == {(t, k) for t in range(n_threads) for k in range(per_thread)}
 
 

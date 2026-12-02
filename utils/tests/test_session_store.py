@@ -84,15 +84,28 @@ def test_rectangular_grid_is_handled():
 
 def test_payload_has_no_wall_clock_and_is_deterministic():
 	spread, rots = _grid(2, 2, {(1, 0): (9, 0)})
-	args = (np.arange(4, dtype=np.int8), spread, rots)
-	kwargs = dict(
+	src = np.arange(4, dtype=np.int8)
+	first = build_payload(
+		src,
+		spread,
+		rots,
 		grid_rows=2,
 		grid_cols=2,
 		deck_size=4,
 		saved_at="X",
 		stamp="Y",
 	)
-	assert build_payload(*args, **kwargs) == build_payload(*args, **kwargs)
+	second = build_payload(
+		src,
+		spread,
+		rots,
+		grid_rows=2,
+		grid_cols=2,
+		deck_size=4,
+		saved_at="X",
+		stamp="Y",
+	)
+	assert first == second
 
 
 def test_parse_rejects_dimension_mismatch_with_clear_message():

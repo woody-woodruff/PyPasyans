@@ -125,7 +125,7 @@ def test_send_favicon_serves_icon():
 
 	from pasyans import webserver
 
-	handler_cls = webserver._make_handler(None)
+	handler_cls = webserver._make_handler(webserver.PairingStore())
 
 	class _W:
 		def __init__(self):
@@ -135,8 +135,8 @@ def test_send_favicon_serves_icon():
 			self.buf.extend(b)
 
 	w = _W()
-	status = {}
-	headers = {}
+	status: dict[str, int] = {}
+	headers: dict[str, str] = {}
 	fake = types.SimpleNamespace(
 		wfile=w,
 		send_response=lambda c: status.__setitem__("code", c),

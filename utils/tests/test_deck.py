@@ -62,33 +62,39 @@ class TestCardDataGenerator(unittest.TestCase):
 
 @unittest.skipUnless(SOURCES.is_dir(), f"no art sources at {SOURCES}")
 class TestWedgeCompositor(unittest.TestCase):
+	comp: WedgeCompositor
+	plan: list[list[int]]
+
 	@classmethod
 	def setUpClass(cls):
 		cls.comp = WedgeCompositor(SOURCES, card_size=120, seed=7)
+		plan = cls.comp.plan
+		assert plan is not None
+		cls.plan = plan
 
 	def test_plan_shape(self):
-		self.assertEqual(len(self.comp.plan), DECK_SIZE)
-		self.assertTrue(all(len(card) == 4 for card in self.comp.plan))
+		self.assertEqual(len(self.plan), DECK_SIZE)
+		self.assertTrue(all(len(card) == 4 for card in self.plan))
 
 	def test_wedge_discipline(self):
-		ids = [i for card in self.comp.plan for i in card]
+		ids = [i for card in self.plan for i in card]
 		self.assertEqual(len(ids), 4 * DECK_SIZE)
 		self.assertEqual(len(set(ids)), len(ids), "every wedge used exactly once")
-		for card in self.comp.plan:
+		for card in self.plan:
 			srcs = [abs(i) for i in card]
 			self.assertEqual(len(set(srcs)), 4, f"card carries two halves of one source: {card}")
 
 	def test_validate_plan_clean(self):
-		self.assertEqual(cs.validate_plan(self.comp.plan), [])
+		self.assertEqual(cs.validate_plan(self.plan), [])
 
 	def test_generate_face(self):
 		img = self.comp.generate_face(0)
 		self.assertEqual(img.size, (120, 120))
-		self.assertEqual(self.comp.card_ids(0), list(self.comp.plan[0]))
+		self.assertEqual(self.comp.card_ids(0), list(self.plan[0]))
 
 	def test_determinism_same_seed(self):
 		other = WedgeCompositor(SOURCES, card_size=120, seed=7)
-		self.assertEqual(other.plan, self.comp.plan)
+		self.assertEqual(other.plan, self.plan)
 
 
 class TestMatchRotationTables(unittest.TestCase):
@@ -114,8 +120,8 @@ class TestMatchRotationTables(unittest.TestCase):
 		src = (ROOT / "pasyans" / "model.py").read_text()
 		tables = {}
 		for node in ast.walk(ast.parse(src)):
-			if isinstance(node, ast.Assign) and len(node.targets) == 1 and getattr(node.targets[0], "id", "") in self.FACING:
-				tables[node.targets[0].id] = ast.literal_eval(node.value)
+			if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(tgt := node.targets[0], ast.Name) and tgt.id in self.FACING:
+				tables[tgt.id] = ast.literal_eval(node.value)
 		self.assertEqual(set(tables), set(self.FACING), "all four tables found")
 		for name, table in tables.items():
 			facing = self.FACING[name]
@@ -149,8 +155,8 @@ class TestScanColumnOrder(unittest.TestCase):
 		src = (ROOT / "pasyans" / "model.py").read_text()
 		tables = {}
 		for node in ast.walk(ast.parse(src)):
-			if isinstance(node, ast.Assign) and len(node.targets) == 1 and getattr(node.targets[0], "id", "") in TestMatchRotationTables.FACING:
-				tables[node.targets[0].id] = ast.literal_eval(node.value)
+			if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(tgt := node.targets[0], ast.Name) and tgt.id in TestMatchRotationTables.FACING:
+				tables[tgt.id] = ast.literal_eval(node.value)
 		deal = json.loads(HAND_SESSION.read_text())
 		# Raw scan order — the engine's native CCW convention, no reordering.
 		cl = deal["card_list"]
