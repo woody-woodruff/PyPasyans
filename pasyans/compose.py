@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import logging
 import pathlib
 import random
 import re
@@ -37,6 +38,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .deck import DECK_SIZE
 from .errors import DeckError
+
+logger = logging.getLogger(__name__)
 
 # ----------------------------------------------------------------- tunables
 CARD_PX = 440  # rendered card size in px
@@ -82,20 +85,14 @@ def load_pool(src_dir: pathlib.Path) -> dict[int, Source]:
 		if p.suffix.lower() in (".json", ".csv") or p.name in ("cards", "RGTCards"):
 			continue  # co-located toolchain output, not a source image
 		if not m:
-			print(f"  ! {p.name}: no number in filename, skipped", file=sys.stderr)
+			logger.warning(f"{p.name}: no number in filename, skipped")
 			continue
 		n = int(m.group(1))
 		if n < 1:
-			print(
-				f"  ! {p.name}: number {n} below 1, skipped",
-				file=sys.stderr,
-			)
+			logger.warning(f"{p.name}: number {n} below 1, skipped")
 			continue
 		if n in pool:
-			print(
-				f"  ! source {n}: keeping {pool[n].path.name}, ignoring {p.name}",
-				file=sys.stderr,
-			)
+			logger.warning(f"source {n}: keeping {pool[n].path.name}, ignoring {p.name}")
 			continue
 		pool[n] = Source(n, p)
 	return pool
@@ -407,6 +404,7 @@ def label_card(card: Image.Image, ids: list[int]) -> Image.Image:
 
 # ------------------------------------------------------------------- main
 def main() -> None:
+	logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
 	ap = argparse.ArgumentParser(description="render a random 25-card Pasyans set")
 	ap.add_argument(
 		"--sources",
@@ -430,7 +428,7 @@ def main() -> None:
 		raise SystemExit(f"[ERROR] {exc}") from exc
 	if len(pool) < 4:
 		raise SystemExit(f"need at least 4 numbered sources, found {len(pool)} in {args.sources}")
-	print(f"pool: {len(pool)} numbered sources from {args.sources}")
+	logger.info(f"pool: {len(pool)} numbered sources from {args.sources}")
 
 	try:
 		plan = sample_set(rng, sorted(pool), args.cards)
@@ -443,9 +441,9 @@ def main() -> None:
 	problems = validate_plan(plan)
 	if problems:
 		for p in problems:
-			print(f"  ! {p}")
+			logger.error(p)
 		raise SystemExit(f"plan failed validation with {len(problems)} problem(s); nothing rendered")
-	print("plan validated: every wedge used once, no card holds both halves of one image")
+	logger.info("plan validated: every wedge used once, no card holds both halves of one image")
 
 	args.out.mkdir(parents=True, exist_ok=True)
 	cards = []
@@ -453,7 +451,7 @@ def main() -> None:
 		card = label_card(compose_card(ids, pool), ids)
 		card.save(args.out / f"set-{i:02d}.png")
 		cards.append(card)
-		print(f"  card {i:02d}  T{ids[0]:+d} R{ids[1]:+d} B{ids[2]:+d} L{ids[3]:+d}")
+		logger.info(f"card {i:02d}  T{ids[0]:+d} R{ids[1]:+d} B{ids[2]:+d} L{ids[3]:+d}")
 
 	# contact sheet
 	cols = 5
@@ -478,7 +476,7 @@ def main() -> None:
 			img_use[abs(cid)] = img_use.get(abs(cid), 0) + 1
 	repeats = {k: v for k, v in wedge_use.items() if v > 1}
 	siblings = [i for i, ids in enumerate(plan) if len({abs(w) for w in ids}) != 4]
-	print(f"\nverification: {len(wedge_use)} distinct wedges used, {len(repeats)} repeated, {len(siblings)} cards holding both halves of one image")
+	logger.info(f"verification: {len(wedge_use)} distinct wedges used, {len(repeats)} repeated, {len(siblings)} cards holding both halves of one image")
 	manifest = {
 		"seed": seed,
 		"sources_dir": str(args.sources),
@@ -496,8 +494,8 @@ def main() -> None:
 	}
 	(args.out / "set.json").write_text(json.dumps(manifest, indent=2))
 
-	print(f"\nwrote {len(cards)} cards + sheet.png + set.json to {args.out}  (seed={seed})")
-	print(f"images used: {manifest['images_used']} of {len(pool)} (max {manifest['max_image_usage']} appearances each) across {manifest['slots_total']} wedge slots")
+	logger.info(f"wrote {len(cards)} cards + sheet.png + set.json to {args.out}  (seed={seed})")
+	logger.info(f"images used: {manifest['images_used']} of {len(pool)} (max {manifest['max_image_usage']} appearances each) across {manifest['slots_total']} wedge slots")
 
 
 # ------------------------------------------------------------------ inverse
