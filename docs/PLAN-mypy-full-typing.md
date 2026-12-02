@@ -2,7 +2,7 @@
 
 **Version:** 0.8.0
 **Last updated:** 2026-12-01
-**Status:** In progress — Phases 0–3 complete (global strictness + library signatures + test hardening); Phase 4 (`utils/*.py` tools) and Phase 5 (retire `pasyans4`/`wizard` relaxations via the modular refactor) remain
+**Status:** In progress — Phases 0–4 complete (global strictness + library signatures + test hardening + dev-tool polish); only Phase 5 remains, which is blocked on the modular event-loop refactor (`pasyans4`/`wizard`/`webserver` relaxations retire as that work lands)
 **Scope:** Put *all* Python under both linters, then progressively raise strictness so
 we never have to revisit it ("do it properly once").
 
@@ -96,9 +96,17 @@ non-optional attribute; AST targets narrowed to `ast.Name`; the loose `*args/**k
 with an explicit typed `build_payload` call. The tests override now retains only `ignore_missing_imports`
 (numpy has no stubs) — no behavioural error codes are suppressed. Exit met: `utils/tests/*` clean. ✅
 
-### [ ] Phase 4 — Dev-tool polish
+### [x] Phase 4 — Dev-tool polish (done 2026-12-01)
 
-Fully annotate `utils/*.py` scripts; drop any residual leniency. Exit: tools clean, strict.
+Held the real `utils/*.py` tools to strict signatures via a new override (`check_js`, `compose_set`,
+`export_set`, `make_cards`, `make_lorem_defs`, `make_set`, `make_sources`). Most were already annotated;
+only five defs needed types: `export_set.adjacencies/build_edges/verify` got `deck/rows/cols -> int`
+(their existing `rng/edge_range/n_pairs/wdir` annotations left intact), and `make_sources.forward_coeffs`
+/`invert_coeffs` typed as `tuple[float, ...]`. Exit met: tools clean under strict flags. ✅
+
+**Caution logged:** an automated header rewriter briefly clobbered `build_edges`'s correct signature by
+misreading it; runtime tests caught it. Lesson for future passes: verify each rewrite against the real
+signature and run the behavioural suite before trusting a bulk edit.
 
 ### [ ] Phase 5 — Retire the `pasyans4` relaxation **via the modular refactor**
 
