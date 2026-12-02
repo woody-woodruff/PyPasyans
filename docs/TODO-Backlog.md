@@ -487,3 +487,21 @@ compliance. Also just good practice.
 | 2026-11-24 | W1 | Open | Click drain is a 100 ms `root.after` poll; could be event-signalled via `root.event_generate` + a condition wait for sub-frame latency |
 | 2026-11-24 | W2 | Open | Browser `/card.png` 404-retry path is now nearly dead code (frames promise faces only after compositing); keep as safety net, remove if it never fires in the field |
 | 2026-11-24 | W3 | Open | No wizard button to close the board — closing is localhost `POST /operator/close` only; add a Close Board toggle to the wizard |
+
+
+---
+
+### P3 — Animated back-of-card GIFs
+**Status:** Not started — deferred by design (backs are GUI-only & fully disconnected today)
+**What:** Allow a card back to be an *animated* GIF that actually plays in both the
+Tkinter GUI and the web view, with multiple back variants chosen randomly per deal.
+**Why:** Backs are the primary deck-customisation surface ("a place for serious
+expansion"); motion makes a deck feel alive and is a strong demo/resume flourish.
+**Effort:** Medium–large — frame playback on two front ends (web GIFs animate natively;
+Tkinter has no built-in GIF animation → decode frames via PIL and drive them with
+`widget.after()`), plus per-slot frame caching so we don't re-decode every tick.
+**Prereqs:** Static backs pipeline (`PLAN-backs.md`) is shipped. Decide whether animation
+is live-viewer-only or must survive into pre-composed disk exports.
+**Notes:** Keep back selection random and fully decoupled from the card↔image mapping, as
+already decided. Auto-discovery of `./backs/` (web/image/card dirs) already exists for
+static images; extend it to accept `.gif`.
