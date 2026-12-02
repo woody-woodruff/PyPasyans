@@ -39,9 +39,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 if str(ROOT) not in sys.path:
 	sys.path.insert(0, str(ROOT))
 
+from make_set import ID_LIMIT, card_id_to_stem, stem_to_card_id
+
 from pasyans.deck import UNSET_CARD, UNSET_ROT, CardDataGenerator
 from pasyans.model import BoardModel
-from utils.make_set import ID_LIMIT, card_id_to_stem, stem_to_card_id
 
 #: Square board side used by the board-model property tests.
 GRID = 3

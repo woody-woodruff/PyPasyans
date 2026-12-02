@@ -96,9 +96,9 @@ def reconstruct_source(n: int, loc: dict[int, tuple[int, str]], cards: dict[int,
 	canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 	for sign, (card_i, slot) in loc.items():
 		cid = sign * n
-		card = cards[card_i].resize((S, S), Image.LANCZOS)
+		card = cards[card_i].resize((S, S), Image.Resampling.LANCZOS)
 		coeffs = invert_coeffs(forward_coeffs(cid, slot))
-		warped = card.transform((S, S), Image.AFFINE, coeffs, resample=Image.BICUBIC)
+		warped = card.transform((S, S), Image.Transform.AFFINE, coeffs, resample=Image.Resampling.BICUBIC)
 		canvas.paste(warped, (0, 0), half_mask(cid))
 	return canvas
 

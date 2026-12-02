@@ -129,7 +129,7 @@ def half_of(img: Image.Image, side: str, axis: str = "vertical") -> Image.Image:
 
 
 def compose_face(
-	sources: dict[int, Image.Image],
+	sources: dict[int, Source],
 	card_id: int,
 	size: int,
 	bg: tuple = (15, 10, 30, 255),
@@ -142,7 +142,7 @@ def compose_face(
 	plumbing can be validated first.  Swap the body for a 4-wedge partition once
 	the slot rotation table in pasyans-card-spec.md §3.3 is confirmed.
 	"""
-	src = sources[abs(card_id)].img.convert("RGBA").resize((size, size), Image.LANCZOS)
+	src = sources[abs(card_id)].img.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
 	face = Image.new("RGBA", (size, size), bg)
 	face.alpha_composite(half_of(src, side_of(card_id)))
 	return face
@@ -171,7 +171,7 @@ class Slot:
 
 
 def build_set(
-	sources: dict[int, Image.Image],
+	sources: dict[int, Source],
 	rng: random.Random,
 	edge_range: int,
 	size: int,
@@ -195,7 +195,7 @@ def build_set(
 	return slots
 
 
-def load_source_pool(source_dir: pathlib.Path) -> dict[int, Image.Image]:
+def load_source_pool(source_dir: pathlib.Path) -> dict[int, Source]:
 	"""Map source NUMBER -> image.
 
 	Numbering contract: a source file is named by the diamond number it
@@ -206,7 +206,7 @@ def load_source_pool(source_dir: pathlib.Path) -> dict[int, Image.Image]:
 	"""
 	import re
 
-	pool: dict[int, Image.Image] = {}
+	pool: dict[int, Source] = {}
 	for path in sorted(source_dir.glob("*")):
 		if path.suffix.lower() not in (".png", ".tiff", ".tif", ".jpg", ".jpeg"):
 			continue

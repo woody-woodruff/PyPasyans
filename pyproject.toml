@@ -55,7 +55,23 @@ quote-style = "double"
 # tools are intentionally excluded for now -- see docs/PLAN-no-aliasing-refactor.md
 # Phase 6.  Run via `python3 -m mypy` (reads these settings) or `make check`.
 [tool.mypy]
-files = ["pasyans", "pasyans-wizard.py"]
+mypy_path = ["utils"]
+# Every Python file is analysed. Tool scripts are listed individually (not
+# as the "utils" dir) so mypy_path=["utils"] gives them one canonical
+# top-level name each -- matching how pytest's prepend mode imports them.
+files = [
+	"pasyans",
+	"pasyans4.py",
+	"pasyans-wizard.py",
+	"utils/compose_set.py",
+	"utils/export_set.py",
+	"utils/make_cards.py",
+	"utils/make_set.py",
+	"utils/make_sources.py",
+	"utils/make_lorem_defs.py",
+	"utils/check_js.py",
+	"utils/tests",
+]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
@@ -109,3 +125,17 @@ omit = ["pasyans/gui_dialogs.py", "pasyans/__main__.py"]
 # Current: 78%. Raise to 85% after integration tests (see TODO-Backlog P2).
 fail_under = 75
 show_missing = true
+
+[[tool.mypy.overrides]]
+# Legacy Tkinter controller: heavily-dynamic module-level globals assigned
+# only inside functions. Analysed, but the God-object state noise is left
+# for the planned modular refactor rather than pre-polished here.
+module = ["pasyans4"]
+ignore_missing_imports = true
+disable_error_code = ["name-defined", "attr-defined", "union-attr"]
+
+[[tool.mypy.overrides]]
+# Test suite: analysed, but its dynamic module-loading harness (dash-named
+# modules via importlib) is tolerated for now.
+module = ["tests", "tests.*"]
+ignore_missing_imports = true
