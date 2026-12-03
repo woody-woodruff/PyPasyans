@@ -136,7 +136,7 @@ def compose_face(
 ) -> Image.Image:
 	"""Composite one card face from the source named by abs(card_id).
 
-	TODO(unconfirmed geometry): the Pasyans design wants FOUR triangular wedges
+	TODO(Deferred Until Phase 4 -- unconfirmed geometry): the Pasyans design wants FOUR triangular wedges
 	(left/right/top/bottom halves of four different diamond canvases) partition-
 	ing the square.  This v0.1 reproduces the existing 2-layer half stack so the
 	plumbing can be validated first.  Swap the body for a 4-wedge partition once
