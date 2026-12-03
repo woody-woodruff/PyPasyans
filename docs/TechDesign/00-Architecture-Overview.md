@@ -84,6 +84,11 @@ pasyans4.py  (Tk view controller — the composition root)
     ├── pasyans/config.py       [CFG]       TOML config resolution
     ├── pasyans/deck.py         [DECK]      card generation + compositor
     ├── pasyans/model.py        [MODEL]     pure board state
+    ├── pasyans/compose.py      [COMP]      card-face composition engine
+    ├── pasyans/backs.py        [BACKS]     procedural + image card-back provider
+    ├── pasyans/events.py       [EVT]       thread-safe command/event bus (single funnel)
+    ├── pasyans/session_store.py[SESS]      build_payload / parse_session codec
+    ├── pasyans/resources.py    [RES]       bundled sample-source directory
     ├── pasyans/webserver.py    [WEB]       REST + SSE server
     ├── pasyans/webview.py      [VIEW]      card face provider protocol
     ├── pasyans/gui_dialogs.py  [DLG]       Tk dialog windows
@@ -197,15 +202,23 @@ PyPasyans/
 ├── SECURITY.md
 ├── pasyans/                 # Package (Tk-free, importable headlessly)
 │   ├── __init__.py
+│   ├── __main__.py
+│   ├── _version.py
 │   ├── cli.py
 │   ├── config.py
-│   ├── deck.py
+│   ├── errors.py
 │   ├── model.py
+│   ├── deck.py
+│   ├── compose.py
+│   ├── backs.py
+│   ├── events.py
+│   ├── session_store.py
+│   ├── resources.py
+│   ├── log.py
 │   ├── webserver.py
 │   ├── webview.py
 │   ├── gui_dialogs.py
-│   ├── gui_data.py
-│   └── log.py
+│   └── gui_data.py
 ├── utils/
 ### P6 — Async Web Server (Future)
 

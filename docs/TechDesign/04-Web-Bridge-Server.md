@@ -21,10 +21,14 @@ handled exactly like a click on the Tk canvas.
 Browser (board.html)                Tk app (pasyans4.py)
 ────────────────────                ──────────────────────
 POST /pair ──► pending queue ──►   operator approves (wizard / /operator/*)
-POST /op   ──► click queue    ──►  _drain_web_clicks (root.after, 100 ms)
-                                    └─ click_card(x, y)   # same path as a
-                                       face build, repaint,  local Tk click
-                                       store.notify_changed()
+POST /op   ──► click queue    ──►  _event_pump (single root.after loop):
+                                     ├─ _publish_queued_remote_clicks()
+                                     │     └─ RemoteClick ─► events bus
+                                     ├─ _dispatch_commands() ─► _apply_command
+                                     │     └─ click_card(x, y)  # same path as a
+                                     │        local Tk click: face build, repaint,
+                                     │        store.notify_changed()
+                                     └─ _poll_remote_changes_step()  # version-guarded repaint
 GET /events ◄── SSE watcher ◄────  change signal (threading.Event)
 ```
 

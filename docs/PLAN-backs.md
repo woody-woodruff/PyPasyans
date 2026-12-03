@@ -1,6 +1,8 @@
 # Plan — GUI Card Backs (Tk + Web), decoupled & animation-ready
 
-Status: PROPOSED (design pass). Owner decisions baked in:
+Status: Implemented — procedural + random image backs and web serving are shipped;
+animated-GIF playback landed on the web side. Remaining: Tk-side animated-GIF playback
+(see `docs/PROGRESS-refactor.md`). Original design pass 2026-12-01. Owner decisions baked in:
 - Backs are **GUI-only**, never encoded in deck/engine artifacts (CSV/JSON untouched).
 - Applied **randomly per slot**, fully disconnected from card identity / image ids.
 - Must support the **Python procedural** backing on the **Web** GUI too.
