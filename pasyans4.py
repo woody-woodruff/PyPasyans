@@ -1057,9 +1057,14 @@ def main() -> None:
 
 	# Route the package's diagnostics (deck build, defs loading, web bridge) to
 	# stdout/stderr.  Library modules log via pasyans.log; the app configures here.
-	# The level comes from --log / the config-file 'log' key (resolved in
-	# parse_args precedence); unknown values fall back to INFO.
-	configure_logging(level_from_name(args.log))
+	# Console level from --log-level / config 'log-level'; optional rotating log
+	# file from --log-file / config 'log'. Both resolved back in parse_args().
+	configure_logging(
+		level_from_name(args.log_level),
+		log_file=args.log_file,
+		max_bytes=args.log_max_bytes,
+		backup_count=args.log_backup_count,
+	)
 
 	global GRID_ROWS, GRID_COLS
 	GRID_ROWS = args.rows

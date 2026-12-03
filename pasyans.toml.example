@@ -43,8 +43,14 @@
 # Equivalent to --split-axis.
 # split_axis = "horizontal"
 
-# Write a structured JSONL log to this path.  Equivalent to --log.
-# log = "pasyans.jsonl"
+# Console verbosity: "debug", "info", "warning" or "error".  Equivalent to --log-level.
+# log-level = "info"
+
+# Write size-rotating diagnostics to this file, in addition to the console.
+# Equivalent to --log-file. Each file caps at log-max-bytes, keeping log-backup-count backups.
+# log = "pasyans.log"
+# log-max-bytes = 1048576
+# log-backup-count = 3
 
 # Debug level (integer).  Equivalent to --debug.
 # debug = 0

@@ -126,26 +126,63 @@ def test_scalar_types_line_up(tmp_path, key):
 	assert getattr(ns, dest) == 3
 
 
-# --- log level wiring (config 'log' key / --log flag -> configure_logging) ---
+# --- logging wiring (config 'log'=file path / 'log-level'; --log alias) -----
 
 
-def test_log_default_is_info():
+def test_log_defaults():
 	ns = parse_args(build_parser(), [])
-	assert ns.log == "info"
+	assert ns.log_level == "info"
+	assert ns.log_file is None
+
+
+def test_log_key_is_the_rotating_file_path(tmp_path):
+	# Repurposed: config 'log' names the log FILE (matches pasyans.toml.example).
+	cfg = tmp_path / "p.toml"
+	cfg.write_text('log = "/var/log/pasyans.log"\n', encoding="utf-8")
+	ns = parse_args(build_parser(), ["--config", str(cfg)])
+	assert ns.log_file == "/var/log/pasyans.log"
+
+
+def test_empty_log_key_leaves_file_off(tmp_path):
+	cfg = tmp_path / "p.toml"
+	cfg.write_text('log = ""\n', encoding="utf-8")
+	ns = parse_args(build_parser(), ["--config", str(cfg)])
+	assert ns.log_file is None
 
 
 def test_log_level_from_config(tmp_path):
 	cfg = tmp_path / "p.toml"
-	cfg.write_text('log = "debug"\n', encoding="utf-8")
+	cfg.write_text('log-level = "debug"\n', encoding="utf-8")
 	ns = parse_args(build_parser(), ["--config", str(cfg)])
-	assert ns.log == "debug"
+	assert ns.log_level == "debug"
 
 
-def test_log_cli_overrides_config(tmp_path):
+def test_legacy_log_alias_still_sets_level():
+	# '--log' is kept as a back-compat alias for '--log-level'.
+	ns = parse_args(build_parser(), ["--log", "warning"])
+	assert ns.log_level == "warning"
+
+
+def test_log_level_cli_beats_config(tmp_path):
 	cfg = tmp_path / "p.toml"
-	cfg.write_text('log = "debug"\n', encoding="utf-8")
-	ns = parse_args(build_parser(), ["--config", str(cfg), "--log", "error"])
-	assert ns.log == "error"
+	cfg.write_text('log-level = "debug"\n', encoding="utf-8")
+	ns = parse_args(build_parser(), ["--config", str(cfg), "--log-level", "error"])
+	assert ns.log_level == "error"
+
+
+def test_log_file_cli_beats_config(tmp_path):
+	cfg = tmp_path / "p.toml"
+	cfg.write_text('log = "from-config.log"\n', encoding="utf-8")
+	ns = parse_args(build_parser(), ["--config", str(cfg), "--log-file", "from-cli.log"])
+	assert ns.log_file == "from-cli.log"
+
+
+def test_log_caps_from_config(tmp_path):
+	cfg = tmp_path / "p.toml"
+	cfg.write_text("log-max-bytes = 4096\nlog-backup-count = 7\n", encoding="utf-8")
+	ns = parse_args(build_parser(), ["--config", str(cfg)])
+	assert ns.log_max_bytes == 4096
+	assert ns.log_backup_count == 7
 
 
 @pytest.mark.parametrize(

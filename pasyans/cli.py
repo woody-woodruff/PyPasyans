@@ -145,11 +145,30 @@ def build_parser() -> argparse.ArgumentParser:
 		dest="debug",
 	)
 	p.add_argument(
+		"--log-level",
 		"--log",
+		dest="log_level",
 		metavar="LEVEL",
 		choices=["debug", "info", "warning", "error"],
 		default="info",
-		help=("diagnostic log verbosity (default: info).  A config-file 'log' key sets the default; this flag overrides it."),
+		help=("console verbosity (default: info); '--log' is an alias. A config-file 'log-level' key sets the default; this flag overrides it."),
+	)
+	p.add_argument(
+		"--log-file",
+		default=None,
+		help=("write size-rotating diagnostics to this file, in addition to the console. A config-file 'log' key sets the default; this flag overrides it."),
+	)
+	p.add_argument(
+		"--log-max-bytes",
+		type=int,
+		default=1_048_576,
+		help="rotate the '--log-file' once it would exceed this many bytes.",
+	)
+	p.add_argument(
+		"--log-backup-count",
+		type=int,
+		default=3,
+		help="number of rotated '--log-file' backups to retain.",
 	)
 	p.add_argument(
 		"-c",

@@ -56,7 +56,7 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 	*Source: `TODO-Backlog.md` §P6.*
 - Enhancement ideas (each detailed in `TODO-Backlog.md`):
 	- [ ] E1 SBOM generation · [ ] E2 release automation (tag → build → PyPI/GitHub Release)
-	- [ ] E3 log rotation · [ ] E4 session expiry · [ ] E5 rate limiting
+	- [x] E3 log rotation (opt-in rotating file via `--log-file` / config `log`; level moved to `--log-level`, `--log` kept as alias) · [ ] E4 session expiry · [ ] E5 rate limiting
 	- [ ] E6 operator runbook · [ ] E7 Dockerfile · [ ] E8 Prometheus `/metrics`
 	- [ ] E9 ADR process · [ ] E10 accessibility (keyboard nav, reduced motion, contrast)
 

@@ -129,6 +129,13 @@ def apply_config_defaults(parser: argparse.ArgumentParser, config: dict[str, obj
 			if grid is not None:
 				applied["rows"], applied["cols"] = grid
 			continue
+		# Repurposed: config 'log' names the rotating log FILE (matching
+		# pasyans.toml.example); console verbosity lives under the separate
+		# 'log-level' key. An empty value leaves file logging off.
+		if dest == "log":
+			if not value:
+				continue
+			dest = "log_file"
 		if dest == "config" or dest not in known:
 			_log.warning("ignoring unknown config key: %s", raw_key)
 			continue
