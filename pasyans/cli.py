@@ -171,6 +171,12 @@ def build_parser() -> argparse.ArgumentParser:
 		help="number of rotated '--log-file' backups to retain.",
 	)
 	p.add_argument(
+		"--session-ttl",
+		type=int,
+		default=14400,
+		help=("seconds a paired web session stays valid before it must re-pair (default: 14400 = 4h). A config-file 'session-ttl' key sets the default."),
+	)
+	p.add_argument(
 		"-c",
 		"--config",
 		metavar="PATH",

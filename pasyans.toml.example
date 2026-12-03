@@ -52,5 +52,9 @@
 # log-max-bytes = 1048576
 # log-backup-count = 3
 
+# Seconds a paired web session stays valid before it must re-pair (E4). Default 14400 (4h).
+# Equivalent to --session-ttl.
+# session-ttl = 14400
+
 # Debug level (integer).  Equivalent to --debug.
 # debug = 0

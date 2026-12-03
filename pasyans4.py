@@ -1649,7 +1649,7 @@ def main() -> None:
 	# layer and the app behaves exactly as before).  Loopback-bound by default.
 	# ---------------------------------------------------------------------------
 	if args.port is not None:
-		_pairing_store = PairingStore()
+		_pairing_store = PairingStore(session_ttl=args.session_ttl)
 		# Web-bridge PNG face provider (lives in pasyans.webview; reads the
 		# lazily-built ``images`` under ``_images_lock``, caches per card+rot).
 		card_png_provider = make_card_png_provider(images, _images_lock)

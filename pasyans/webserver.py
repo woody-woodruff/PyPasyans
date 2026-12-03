@@ -62,6 +62,9 @@ _CLICK_LOG_MAX = 200
 #: of a notify that was missed, and doubles as the keep-alive comment
 #: interval (LAN, so a generous bound is fine).
 SSE_WAIT_SECONDS = 10.0
+# How long a paired web session stays valid before it must re-pair (E4). Overridable
+# via --session-ttl / config 'session-ttl'. Default: four hours.
+DEFAULT_SESSION_TTL = 14400.0
 
 
 @dataclass
@@ -100,6 +103,9 @@ class Client:
 	status: str = PENDING
 	allow_edits: bool = False
 	allow_play: bool = False
+	# Wall-clock time the operator approved this device (None until approved); used
+	# for session-expiry (E4). Re-approval refreshes it.
+	approved_at: float | None = None
 
 
 class PairingStore:
@@ -110,7 +116,8 @@ class PairingStore:
 	web client holds, so lookup is by token and is O(1).
 	"""
 
-	def __init__(self) -> None:
+	def __init__(self, session_ttl: float = DEFAULT_SESSION_TTL) -> None:
+		self._session_ttl = session_ttl
 		self._lock = threading.Lock()
 		self._by_token: dict[str, Client] = {}
 		#: Master door.  Closed until the operator opens it (see open_session).
@@ -166,6 +173,7 @@ class PairingStore:
 			client = self._by_token.get(token)
 			if client is not None:
 				client.status = APPROVED
+				client.approved_at = time.time()
 				client.allow_edits = bool(allow_edits)
 				client.allow_play = bool(allow_play)
 			return client
@@ -205,12 +213,33 @@ class PairingStore:
 			return self._by_token.get(token)
 
 	def is_approved(self, token: str | None) -> bool:
-		"""True iff ``token`` maps to an approved client."""
+		"""True iff ``token`` maps to an approved, non-expired client."""
 		if not token:
 			return False
 		with self._lock:
-			client = self._by_token.get(token)
-			return client is not None and client.status == APPROVED
+			return self._active_locked(self._by_token.get(token), time.time())
+
+	def _active_locked(self, client: Client | None, now: float) -> bool:
+		"""Approved *and* within the session TTL. Caller must hold the lock."""
+		if client is None or client.status != APPROVED:
+			return False
+		if client.approved_at is not None and (now - client.approved_at) > self._session_ttl:
+			return False
+		return True
+
+	def is_expired(self, token: str | None, now: float | None = None) -> bool:
+		"""True once an approved session has aged past ``session_ttl`` (E4).
+
+		A never-approved/unknown token reports not-expired (it simply isn't
+		authorized). The SSE stream polls this to emit ``session_expired`` and
+		close so the client re-pairs.
+		"""
+		stamp = time.time() if now is None else now
+		with self._lock:
+			client = self._by_token.get(token) if token else None
+			if client is None or client.status != APPROVED or client.approved_at is None:
+				return False
+			return (stamp - client.approved_at) > self._session_ttl
 
 	def can_edit(self, token: str | None) -> bool:
 		"""True iff ``token`` maps to an approved client granted edit rights.
@@ -222,7 +251,9 @@ class PairingStore:
 			return False
 		with self._lock:
 			client = self._by_token.get(token)
-			return client is not None and client.status == APPROVED and client.allow_edits
+			if client is None:
+				return False
+			return self._active_locked(client, time.time()) and client.allow_edits
 
 	def can_play(self, token: str | None) -> bool:
 		"""True iff ``token`` maps to an approved client granted play rights.
@@ -235,7 +266,9 @@ class PairingStore:
 			return False
 		with self._lock:
 			client = self._by_token.get(token)
-			return client is not None and client.status == APPROVED and client.allow_play
+			if client is None:
+				return False
+			return self._active_locked(client, time.time()) and client.allow_play
 
 	def pending(self) -> list[Client]:
 		"""Snapshot of pending clients (for the operator surface)."""
@@ -548,6 +581,12 @@ def _make_handler(
 			last_dseq = 0
 			try:
 				while True:
+					# E4: once this session ages past the TTL, notify and close so the
+					# client re-pairs instead of streaming forever.
+					if store.is_expired(token):
+						self.wfile.write(b"event: session_expired\ndata: {}\n\n")
+						self.wfile.flush()
+						return
 					version = model.version
 					if version != last:
 						last = version

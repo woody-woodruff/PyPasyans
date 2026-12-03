@@ -16,7 +16,15 @@ import urllib.request
 
 import pytest
 
-from pasyans.webserver import APPROVED, DENIED, PENDING, PairingStore, RateLimiter, start_server
+from pasyans.webserver import (
+	APPROVED,
+	DEFAULT_SESSION_TTL,
+	DENIED,
+	PENDING,
+	PairingStore,
+	RateLimiter,
+	start_server,
+)
 
 # --------------------------------------------------------------------------- #
 # PairingStore (pure logic)
@@ -878,3 +886,83 @@ def test_endpoint_rate_limits_a_flood():
 	finally:
 		httpd.shutdown()
 		httpd.server_close()
+
+
+# --- E4: session expiry ----------------------------------------------------
+
+
+def test_default_session_ttl_is_four_hours():
+	assert DEFAULT_SESSION_TTL == 14400.0
+	assert PairingStore()._session_ttl == 14400.0
+
+
+def test_approved_session_not_expired_within_ttl():
+	store = PairingStore(session_ttl=100)
+	tok = store.pair("Bob", "1.2.3.4").token
+	store.approve(tok, allow_edits=True, allow_play=True)
+	assert not store.is_expired(tok)
+	assert store.is_approved(tok) and store.can_edit(tok) and store.can_play(tok)
+
+
+def test_session_expires_after_ttl_and_gates_close():
+	store = PairingStore(session_ttl=100)
+	tok = store.pair("Bob", "1.2.3.4").token
+	store.approve(tok, allow_edits=True, allow_play=True)
+	c = store._by_token[tok]
+	c.approved_at = (c.approved_at or 0.0) - 101  # simulate elapsed time past the TTL
+	assert store.is_expired(tok)
+	assert not store.is_approved(tok)
+	assert not store.can_edit(tok)
+	assert not store.can_play(tok)
+
+
+def test_reapproval_refreshes_expiry():
+	store = PairingStore(session_ttl=100)
+	tok = store.pair("Bob", "1.2.3.4").token
+	store.approve(tok)
+	c = store._by_token[tok]
+	c.approved_at = (c.approved_at or 0.0) - 101
+	assert store.is_expired(tok)
+	store.approve(tok)  # operator re-approves -> approved_at resets
+	assert not store.is_expired(tok)
+	assert store.is_approved(tok)
+
+
+def test_is_expired_uses_injected_now():
+	store = PairingStore()  # default 4h ttl
+	tok = store.pair("X", "9.9.9.9").token
+	store.approve(tok)
+	base = store._by_token[tok].approved_at or 0.0
+	assert store.is_expired(tok, now=base + DEFAULT_SESSION_TTL - 1) is False
+	assert store.is_expired(tok, now=base + DEFAULT_SESSION_TTL + 1) is True
+
+
+def test_unpaired_token_never_reported_expired():
+	store = PairingStore(session_ttl=1)
+	tok = store.pair("Y", "8.8.8.8").token  # pending, never approved
+	assert store.is_expired(tok, now=store._by_token[tok].first_seen + 999999) is False
+	assert store.is_approved(tok) is False
+
+
+def test_events_stream_emits_session_expired_and_closes(board_server):
+	store, base, _model = board_server
+	token = _approve(store, base)
+	req = urllib.request.Request(f"{base}/events?token={token}")
+	resp = urllib.request.urlopen(req, timeout=8)
+	# Force the session already-expired, then wake the watcher so it notices
+	# without waiting out its poll interval.
+	c = store._by_token[token]
+	c.approved_at = (c.approved_at or 0.0) - (DEFAULT_SESSION_TTL + 1)
+	store.notify_changed()
+	saw_expired = False
+	try:
+		for _ in range(60):
+			line = resp.readline()
+			if not line:
+				break
+			if b"session_expired" in line:
+				saw_expired = True
+				break
+	finally:
+		resp.close()
+	assert saw_expired
