@@ -16,7 +16,7 @@ import urllib.request
 
 import pytest
 
-from pasyans.webserver import APPROVED, DENIED, PENDING, PairingStore, start_server
+from pasyans.webserver import APPROVED, DENIED, PENDING, PairingStore, RateLimiter, start_server
 
 # --------------------------------------------------------------------------- #
 # PairingStore (pure logic)
@@ -821,3 +821,60 @@ def test_friend_view_page_has_reply_and_details_panes(server):
 	assert code == 200
 	for element in ('id="pair"', 'id="boardView"', 'id="details"', 'id="opmsg"'):
 		assert element in body, f"friend-view page missing {element}"
+
+
+# --- E5: per-token/per-IP rate limiting ------------------------------------
+
+
+def test_rate_limiter_allows_up_to_limit():
+	rl = RateLimiter(3, 10.0)
+	assert [rl.allow("t", now=t) for t in (0.0, 1.0, 2.0)] == [True, True, True]
+	assert rl.allow("t", now=3.0) is False
+
+
+def test_rate_limiter_window_expiry():
+	rl = RateLimiter(2, 5.0)
+	assert rl.allow("t", now=0.0)
+	assert rl.allow("t", now=1.0)
+	assert rl.allow("t", now=2.0) is False
+	assert rl.allow("t", now=6.0) is True
+	assert rl.allow("t", now=6.5) is True
+	assert rl.allow("t", now=7.0) is False
+
+
+def test_rate_limiter_keys_are_independent():
+	rl = RateLimiter(1, 10.0)
+	assert rl.allow("a") is True
+	assert rl.allow("b") is True
+	assert rl.allow("a") is False
+
+
+def test_rate_limiter_reset():
+	rl = RateLimiter(1, 10.0)
+	assert rl.allow("a") is True
+	assert rl.allow("a") is False
+	rl.reset()
+	assert rl.allow("a") is True
+
+
+def test_endpoint_rate_limits_a_flood():
+	store = PairingStore()
+	httpd = start_server(store, 0, rate_limit_max=3, rate_limit_window=60.0)
+	base = f"http://127.0.0.1:{httpd.server_address[1]}"
+	try:
+		codes = []
+		for _ in range(6):
+			req = urllib.request.Request(base + "/")
+			try:
+				with urllib.request.urlopen(req, timeout=5) as resp:
+					codes.append(resp.status)
+			except urllib.error.HTTPError as exc:
+				codes.append(exc.code)
+		assert codes[:3] == [200, 200, 200]
+		assert all(code == 429 for code in codes[3:])
+		# /health stays exempt even while the limiter is tripped.
+		with urllib.request.urlopen(urllib.request.Request(base + "/health"), timeout=5) as resp:
+			assert resp.status == 200
+	finally:
+		httpd.shutdown()
+		httpd.server_close()

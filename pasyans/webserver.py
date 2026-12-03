@@ -387,7 +387,46 @@ def _load_board_html() -> str:
 		return f.read()
 
 
-def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None, slot_images=None, card_size=None, back_assigner=None):
+class RateLimiter:
+	"""Sliding-window request-rate limiter keyed by an arbitrary string (E5).
+
+	Thread-safe: a single shared instance guards every connection on a server. A
+	given key may take up to ``max_requests`` hits within any rolling
+	``window_seconds`` span; further hits are refused until older ones age out.
+	Used to blunt a prankster flooding requests/reconnects while leaving normal
+	interactive use untouched.
+	"""
+
+	def __init__(self, max_requests: int, window_seconds: float) -> None:
+		self.max_requests = max_requests
+		self.window_seconds = window_seconds
+		self._hits: dict[str, deque[float]] = {}
+		self._lock = threading.Lock()
+
+	def allow(self, key: str, now: float | None = None) -> bool:
+		"""Record a hit for ``key``; return ``True`` if it stays under the limit."""
+		if self.max_requests <= 0:
+			return False
+		stamp = time.monotonic() if now is None else now
+		with self._lock:
+			hits = self._hits.setdefault(key, deque())
+			cutoff = stamp - self.window_seconds
+			while hits and hits[0] <= cutoff:
+				hits.popleft()
+			if len(hits) >= self.max_requests:
+				return False
+			hits.append(stamp)
+			return True
+
+	def reset(self) -> None:
+		"""Forget all recorded hits (mainly for tests)."""
+		with self._lock:
+			self._hits.clear()
+
+
+def _make_handler(
+	store: PairingStore, model=None, card_defs=None, card_png=None, slot_images=None, card_size=None, back_assigner=None, rate_limit_max=60, rate_limit_window=5.0
+):
 	"""Build a request-handler class bound to ``store`` (and the board model).
 
 	Kept as a factory so the handler closes over the store/model without
@@ -396,6 +435,11 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 	``(DECK_SIZE, 7)`` definitions array (Title/Interp1-4/Short Title/Name)
 	served verbatim so explanatory text is never hard-coded in HTML (Q19).
 	"""
+
+	limiter = RateLimiter(rate_limit_max, rate_limit_window)
+
+	def _rate_exempt(path):
+		return path == "/health" or path.startswith("/operator/")
 
 	class Handler(BaseHTTPRequestHandler):
 		# Silence the default stderr access log; the Tk app owns the console.
@@ -693,6 +737,15 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 				self.close_connection = True
 				return
 			path = self.path.split("?", 1)[0]
+			# E5: per-token (per-IP when unauthenticated) sliding-window rate limit —
+			# a cheap guard against a prankster flooding requests/reconnects. Health
+			# checks and the localhost operator surface are exempt so monitoring and
+			# the Tk operator poll never trip it.
+			if not _rate_exempt(path):
+				key = self._token() or self.client_address[0]
+				if not limiter.allow(key):
+					self._send_json(429, {"error": "rate limit exceeded"})
+					return
 			if path == "/health":
 				uptime = time.monotonic() - self.server._start_time  # type: ignore[attr-defined]
 				self._send_json(
@@ -831,6 +884,12 @@ def _make_handler(store: PairingStore, model=None, card_defs=None, card_png=None
 				self.close_connection = True
 				return
 			path = self.path.split("?", 1)[0]
+			# E5: same per-token/per-IP rate limit as GET (see do_GET).
+			if not _rate_exempt(path):
+				key = self._token() or self.client_address[0]
+				if not limiter.allow(key):
+					self._send_json(429, {"error": "rate limit exceeded"})
+					return
 			if path == "/pair":
 				data = self._read_json()
 				name = str(data.get("name") or "").strip()
@@ -985,6 +1044,8 @@ def start_server(
 	slot_images=None,
 	card_size=None,
 	back_assigner=None,
+	rate_limit_max=60,
+	rate_limit_window=5.0,
 ):
 	"""Start a ``ThreadingHTTPServer`` on ``host:port`` and return it.
 
@@ -998,7 +1059,9 @@ def start_server(
 	"""
 	httpd = ThreadingHTTPServer(
 		(host, port),
-		_make_handler(store, model, card_defs, card_png, slot_images, card_size=card_size, back_assigner=back_assigner),
+		_make_handler(
+			store, model, card_defs, card_png, slot_images, card_size=card_size, back_assigner=back_assigner, rate_limit_max=rate_limit_max, rate_limit_window=rate_limit_window
+		),
 	)
 	httpd._start_time = time.monotonic()  # type: ignore[attr-defined]
 	httpd.daemon_threads = True
