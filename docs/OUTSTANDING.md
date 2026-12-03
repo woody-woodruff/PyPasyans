@@ -13,11 +13,10 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 
 ## 🔴 Correctness / must‑do
 
-- [ ] **B1 — Duplicate `DeckError` classes.** Two unrelated classes coexist:
-	`pasyans.errors.DeckError(PasyansError, ValueError)` (canonical, exported from
-	`__init__.py`, raised by `deck.py`) vs `pasyans.compose.DeckError(ValueError)`
-	(raised at `compose.py:78`). Unify under the `errors` hierarchy so callers catch one
-	type. *Source: `TODO-Backlog.md` §B1.*
+- [x] **B1 — Duplicate `DeckError` classes.** Resolved: one canonical
+	`pasyans.errors.DeckError(PasyansError, ValueError)` (exported from `__init__.py`, raised by
+	`deck.py`); `compose.py` now imports it (`from .errors import DeckError`) rather than defining
+	its own, so callers catch a single type. *Source: `TODO-Backlog.md` §B1.*
 - [ ] **Owner GUI re‑smoke of the unified pump (steps a/b).** The launch `NameError` was
 	fixed (`0c2202e`) and guarded by an AST test, but the end‑to‑end smoke has **not been
 	re‑run since**. Confirm before starting Phase 3c: browser click → repaint over SSE, and

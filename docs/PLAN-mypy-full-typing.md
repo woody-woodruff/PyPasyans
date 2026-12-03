@@ -1,7 +1,7 @@
 # PyPasyans — Full Typing Epic (every `.py` in scope for ruff + mypy)
 
-**Version:** 0.8.0
-**Last updated:** 2026-12-01
+**Version:** 0.9.0
+**Last updated:** 2026-12-03
 **Status:** In progress — Phases 0–4 complete (global strictness + library signatures + test hardening + dev-tool polish); only Phase 5 remains, which is blocked on the modular event-loop refactor (`pasyans4`/`wizard`/`webserver` relaxations retire as that work lands)
 **Scope:** Put *all* Python under both linters, then progressively raise strictness so
 we never have to revisit it ("do it properly once").
