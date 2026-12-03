@@ -16,7 +16,9 @@ above to stderr.
 from __future__ import annotations
 
 import logging
+import os
 import sys
+from logging.handlers import RotatingFileHandler
 
 _ROOT = "pasyans"
 
@@ -51,7 +53,13 @@ def get_logger(name: str | None = None) -> logging.Logger:
 	return logging.getLogger(f"{_ROOT}.{short}")
 
 
-def configure_logging(level: int = logging.INFO) -> logging.Logger:
+def configure_logging(
+	level: int = logging.INFO,
+	*,
+	log_file: str | os.PathLike[str] | None = None,
+	max_bytes: int = 1_048_576,
+	backup_count: int = 3,
+) -> logging.Logger:
 	"""Install stdout/stderr handlers on the package root (idempotent).
 
 	Call once from the application entry point before doing work that logs.
@@ -59,8 +67,15 @@ def configure_logging(level: int = logging.INFO) -> logging.Logger:
 	matching the historical ``print`` behaviour.  Safe to call more than once —
 	handlers are added only the first time; later calls just adjust the level.
 
+	When ``log_file`` is given, a size-rotating file handler is also attached so
+	full diagnostics (``DEBUG`` and up) go to disk without growing unbounded: the
+	active file caps at ``max_bytes`` bytes and ``backup_count`` backups are kept.
+
 	Args:
-	    level: Minimum level to emit (default ``INFO``).
+	    level: Minimum level to emit to the console (default ``INFO``).
+	    log_file: Optional path for a rotating log file; off when ``None``.
+	    max_bytes: Rotate once the active file would exceed this many bytes.
+	    backup_count: Number of rotated backup files to retain.
 
 	Returns:
 	    The package root logger.
@@ -83,8 +98,15 @@ def configure_logging(level: int = logging.INFO) -> logging.Logger:
 
 	root.addHandler(stdout_handler)
 	root.addHandler(stderr_handler)
+	if log_file is not None:
+		file_handler = RotatingFileHandler(log_file, maxBytes=max_bytes, backupCount=backup_count, encoding="utf-8")
+		file_handler.setLevel(logging.DEBUG)
+		file_handler.setFormatter(formatter)
+		root.addHandler(file_handler)
 	root.setLevel(level)
 	root.propagate = False
+	root._pasyans_configured = True  # type: ignore[attr-defined]
+	return root
 	root._pasyans_configured = True  # type: ignore[attr-defined]
 	return root
 
