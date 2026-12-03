@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
+### Added
+
+- Modular refactor (Phase 3): a thread-safe event bus (`pasyans/events.py`) is now
+  the single funnel for every input — local clicks, browser clicks, operator
+  commands — drained by one unified Tk-thread pump (`_event_pump`) that replaces
+  the former separate browser-click-drain and remote-change-poll loops. Browser
+  clicks route through the bus and a single command dispatcher; desktop button
+  clicks remain synchronous. Opt out of the new scheduler with
+  `PASYANS_LEGACY_LOOPS=1`. Guarded by an AST test that no top-level definition
+  follows the `__main__` entry-point guard.
+
 ### Changed
 - **Canonical grid defaults**: added `DEFAULT_GRID_ROWS` / `DEFAULT_GRID_COLS` in
   `pasyans/deck.py` (next to `GRID_SIZE`/`DECK_SIZE`) so a rectangular default is expressible at
