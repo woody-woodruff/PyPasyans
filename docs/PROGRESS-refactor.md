@@ -40,6 +40,8 @@ both Tk apps pass launch-liveness smoke. Local commits only until you say push.
 - [ ] **Step c — `AppController`.** Encapsulate `pasyans4` module globals (model/compositor/images/session/store/pump) into an `AppController` object; `pasyans4` becomes a thin Tk shell delegating events.
 - [ ] End-to-end feature-flagged; behaviour byte-identical vs Phase 0 baseline.
 
+**Verification note (steps a–b):** owner's GUI smoke test caught a launch `NameError` — the new helpers had been appended *after* the `if __name__ == "__main__"` guard, so `main()` ran before they were defined. Import-based tests can't see this (import binds every name regardless of position). Fixed by moving the guard to true EOF; added an AST-only regression test (`test_no_definitions_after_the_main_guard`) that fails on defs-after-guard. **Re-run GUI smoke to confirm web-click repaint + instant desktop clicks.**
+
 ## Phase 4 — Imaging (`pasyans/imaging.FaceRenderer`)
 - [ ] Move compositor + `images`/`_images_lock`/`_img_src` behind façade; policy enum EAGER/LAZY/BACKGROUND
 - [ ] View + web PNG provider consume it; render/cache tests
