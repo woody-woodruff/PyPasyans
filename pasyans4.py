@@ -144,6 +144,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
 from pasyans import backs as _backs
+from pasyans import pump
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -169,7 +170,7 @@ from pasyans.deck import (
 	UNSET_ROT,
 	WedgeCompositor,
 )
-from pasyans.events import Command, EventBus, LocalClick, RemoteClick, Reset
+from pasyans.events import Command, EventBus, RemoteClick
 from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.gui_dialogs import open_pairing_dialog
 from pasyans.log import configure_logging, level_from_name
@@ -1739,20 +1740,14 @@ def _publish_queued_remote_clicks() -> None:
 
 
 def _apply_command(cmd: Command) -> None:
-	"""The one place an inbound command mutates shared state (Tk thread only)."""
-	if isinstance(cmd, (LocalClick, RemoteClick)):
-		click_card(cmd.x, cmd.y)
-	elif isinstance(cmd, Reset):
-		reset_cards()
-	# OperatorReply has no producer yet; ignored until it is wired up.
+	"""Apply one command via the headless pump, wired to this app's canvas sinks."""
+	pump.apply_command(cmd, click=click_card, reset=reset_cards)
 
 
 def _dispatch_commands() -> None:
 	"""Drain the bus and apply each command in FIFO order (Tk thread)."""
-	if _bus is None:
-		return
-	for cmd in _bus.drain():
-		_apply_command(cmd)
+	if _bus is not None:
+		pump.dispatch(_bus, click=click_card, reset=reset_cards)
 
 
 if __name__ == "__main__":

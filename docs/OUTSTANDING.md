@@ -17,7 +17,7 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 	`pasyans.errors.DeckError(PasyansError, ValueError)` (exported from `__init__.py`, raised by
 	`deck.py`); `compose.py` now imports it (`from .errors import DeckError`) rather than defining
 	its own, so callers catch a single type. *Source: `TODO-Backlog.md` §B1.*
-- [ ] **Owner GUI re‑smoke of the unified pump (steps a/b).** The launch `NameError` was
+- [x] **Owner GUI re‑smoke of the unified pump (steps a/b).** The launch `NameError` was
 	fixed (`0c2202e`) and guarded by an AST test, but the end‑to‑end smoke has **not been
 	re‑run since**. Confirm before starting Phase 3c: browser click → repaint over SSE, and
 	desktop button clicks stay instant. *Source: `PROGRESS-refactor.md` verification note.*
@@ -26,7 +26,11 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 	`_dispatch_commands`, `_apply_command`) is **outside coverage** — currently guarded only
 	by the AST entry‑point test and `--self-test`. Add headless unit tests that import
 	`pasyans4` (safe without a display, per `test_entrypoint.py`) and drive dispatcher
-	ordering + command mapping with stubbed sinks. *Source: audit 2026‑12‑03.*
+	ordering + command mapping with stubbed sinks. *Source: audit 2026-12-03.*
+	- **Progress (extracted):** `_apply_command` / `_dispatch_commands` now live in
+	  `pasyans/pump.py` (typed, unit-tested with stubbed sinks -- dispatcher FIFO ordering +
+	  command->action mapping are covered). Remaining: the Tk-only `_event_pump` scheduler
+	  and its `*_step` helpers move out under Phase 3c.
 
 ## 🟠 Modular refactor (remaining)
 
