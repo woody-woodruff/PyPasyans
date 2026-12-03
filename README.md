@@ -55,6 +55,10 @@ toggles an internal path introduced during the modular refactor:
 the unified `_event_pump` — rollback safety while the single-pump path settles.
 Unset (default) uses the new pump. |
 
+> **For contributors & AI agents:** see [`AGENTS.md`](AGENTS.md) for conventions, the
+gate command, layering rules, and runtime invariants; current work is tracked in
+[`docs/OUTSTANDING.md`](docs/OUTSTANDING.md).
+
 ## Architecture at a glance
 
 The engine is built around a single source of truth. `pasyans/model.py` holds a
