@@ -17,3 +17,30 @@ def test_pasyans4_imports_headlessly_and_exposes_main():
 	import pasyans4
 
 	assert callable(pasyans4.main)
+
+
+def test_no_definitions_after_the_main_guard():
+	"""Every top-level def/class must precede the ``if __name__`` entry point.
+
+	Under ``__main__``, ``pasyans4`` calls ``main()`` straight from that guard, so
+	any function defined *below* it does not exist yet when ``main()`` runs -- a
+	latent ``NameError``. The import-based test above cannot see this (import skips
+	the guard but still binds every name), so we check the structure directly.
+	Regression guard for refactor Phase 3, where helpers were appended past the
+	guard and broke launch while staying green in the suite.
+	"""
+	import ast
+	from pathlib import Path
+
+	src = (Path(__file__).resolve().parents[2] / "pasyans4.py").read_text(encoding="utf-8")
+	tree = ast.parse(src)
+	guard = next(
+		(n.lineno for n in tree.body if isinstance(n, ast.If) and getattr(getattr(n.test, "left", None), "id", "") == "__name__"),
+		None,
+	)
+	assert guard is not None, "no __main__ entry-point guard found"
+	last_def = max(
+		(n.lineno for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))),
+		default=0,
+	)
+	assert last_def < guard, f"a top-level definition sits at line {last_def}, after the entry-point guard at {guard}; move it above the guard"

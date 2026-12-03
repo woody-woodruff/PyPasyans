@@ -1689,10 +1689,6 @@ def main() -> None:
 		_web_server = None
 
 
-if __name__ == "__main__":
-	main()
-
-
 def _drain_web_clicks() -> None:
 	"""Legacy self-rescheduling browser-click loop (opt-out path).
 
@@ -1752,3 +1748,7 @@ def _dispatch_commands() -> None:
 		return
 	for cmd in _bus.drain():
 		_apply_command(cmd)
+
+
+if __name__ == "__main__":
+	main()
