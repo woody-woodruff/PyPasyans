@@ -508,3 +508,51 @@ def build_body(
 		friends=friends,
 		control_row=btn_row,
 	)
+
+
+# ---------------------------------------------------------------------------
+# Status bar construction
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StatusBar:
+	"""The strip along the bottom of the window, built by :func:`build_status_bar`.
+
+	The variables come back instead of being read off the labels: every callback in
+	``pasyans4`` writes through them -- ``_update_status``, the deal messages, the match
+	counter -- so they are the interface and the labels are incidental.
+	"""
+
+	frame: Any
+	rule: Any
+	revealed: tk.StringVar
+	matches: tk.StringVar
+	message: tk.StringVar
+	progress: ttk.Progressbar
+
+
+def build_status_bar(root: tk.Tk) -> StatusBar:
+	"""Build the bottom strip: reveal counter, match counter, message line, progress bar.
+
+	Packed against *root* with ``side=BOTTOM``, after the scrolling board, which is what
+	holds it still while the card grid scrolls above it.  The opening texts are the ones
+	the front-end has always shown; the first repaint overwrites all three.
+	"""
+	frame = tk.Frame(root, bg=CLR_SURFACE, bd=0)
+	frame.pack(fill=tk.X, side=tk.BOTTOM)
+	# Sibling of the strip rather than its child, and packed BOTTOM afterwards, which puts
+	# it under the labels rather than between them and the board.  Preserved as found.
+	rule = tk.Frame(root, bg=CLR_BORDER, height=1)
+	rule.pack(fill=tk.X, side=tk.BOTTOM)
+
+	revealed = tk.StringVar(value="Revealed: 0 / 25")
+	matches = tk.StringVar(value="Matches: 0")
+	message = tk.StringVar(value="Click a card to begin your reading.")
+	tk.Label(frame, textvariable=revealed, bg=CLR_SURFACE, fg=CLR_MUTED, font=("Courier", 9)).pack(side=tk.LEFT, padx=8, pady=2)
+	tk.Label(frame, textvariable=matches, bg=CLR_SURFACE, fg=CLR_MUTED, font=("Courier", 9)).pack(side=tk.LEFT, padx=8)
+	tk.Label(frame, textvariable=message, bg=CLR_SURFACE, fg=CLR_MUTED, font=("Courier", 9), anchor="w").pack(side=tk.LEFT, padx=8, fill=tk.X, expand=1)
+
+	#: Indeterminate, shown only while a card image is being generated; never packed here.
+	progress = ttk.Progressbar(frame, mode="indeterminate", length=80, style="TProgressbar")
+	return StatusBar(frame=frame, rule=rule, revealed=revealed, matches=matches, message=message, progress=progress)

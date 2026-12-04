@@ -142,7 +142,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
 from pasyans import backs as _backs
-from pasyans.app import AppController, BodyCallbacks, Bridge, build_body, build_shell, start_bridge
+from pasyans.app import AppController, BodyCallbacks, Bridge, build_body, build_shell, build_status_bar, start_bridge
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -154,9 +154,6 @@ from pasyans.app import AppController, BodyCallbacks, Bridge, build_body, build_
 from pasyans.cli import build_parser, parse_args
 from pasyans.deck import (
 	CLR_BG,
-	CLR_BORDER,
-	CLR_MUTED,
-	CLR_SURFACE,
 	CLR_TEXT,
 	DECK_SIZE,
 	DEFAULT_GRID_COLS,
@@ -1291,41 +1288,12 @@ def main() -> None:
 	# ---------------------------------------------------------------------------
 	# Status bar  (sits below the canvas container, above the window bottom)
 	# ---------------------------------------------------------------------------
-	status_frm = tk.Frame(root, bg=CLR_SURFACE, bd=0)
-	status_frm.pack(fill=tk.X, side=tk.BOTTOM)
-
-	tk.Frame(root, bg=CLR_BORDER, height=1).pack(fill=tk.X, side=tk.BOTTOM)
-
-	_status_revealed = tk.StringVar(value="Revealed: 0 / 25")
-	_status_matches = tk.StringVar(value="Matches: 0")
-	_status_msg = tk.StringVar(value="Click a card to begin your reading.")
-
-	tk.Label(
-		status_frm,
-		textvariable=_status_revealed,
-		bg=CLR_SURFACE,
-		fg=CLR_MUTED,
-		font=("Courier", 9),
-	).pack(side=tk.LEFT, padx=8, pady=2)
-	tk.Label(
-		status_frm,
-		textvariable=_status_matches,
-		bg=CLR_SURFACE,
-		fg=CLR_MUTED,
-		font=("Courier", 9),
-	).pack(side=tk.LEFT, padx=8)
-	tk.Label(
-		status_frm,
-		textvariable=_status_msg,
-		bg=CLR_SURFACE,
-		fg=CLR_MUTED,
-		font=("Courier", 9),
-		anchor="w",
-	).pack(side=tk.LEFT, padx=8, fill=tk.X, expand=1)
-
-	#: Indeterminate progress bar — shown while a card image is being generated.
-	_progress = ttk.Progressbar(status_frm, mode="indeterminate", length=80, style="TProgressbar")
-	# Not packed by default; shown/hidden by _show_loading() / _hide_loading().
+	bar = build_status_bar(root)
+	status_frm = bar.frame
+	_status_revealed = bar.revealed
+	_status_matches = bar.matches
+	_status_msg = bar.message
+	_progress = bar.progress  # indeterminate; shown/hidden by _show_loading() / _hide_loading()
 
 	############################################################################################################################
 	# Game state

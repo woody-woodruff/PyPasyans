@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""utils/tests/test_gui_shell.py — tests for :func:`pasyans.app.build_shell`.
+"""utils/tests/test_gui_shell.py — tests for the window furniture in :mod:`pasyans.app`
+— :func:`~pasyans.app.build_shell`, :func:`~pasyans.app.build_body` and
+:func:`~pasyans.app.build_status_bar`.
 
 These need a real Tk interpreter, unlike the rest of the suite. When no window server is
 reachable the whole class skips rather than fails, so headless runs stay green; where a
@@ -11,7 +13,7 @@ import tkinter as tk
 import unittest
 from tkinter import ttk
 
-from pasyans.app import BodyCallbacks, BodyWidgets, CommandFn, UiShell, build_body, build_shell
+from pasyans.app import BodyCallbacks, BodyWidgets, CommandFn, UiShell, build_body, build_shell, build_status_bar
 
 
 def _tk_reachable() -> bool:
@@ -182,3 +184,45 @@ class BuildBodyTest(unittest.TestCase):
 		body.details.invoke()
 		body.friends.invoke()
 		self.assertEqual(opened, ["details", "friends"])
+
+
+@unittest.skipUnless(_tk_reachable(), "no Tk display available")
+class StatusBarTest(unittest.TestCase):
+	def setUp(self) -> None:
+		self.shell = build_shell()
+		self.shell.root.withdraw()
+		self.bar = build_status_bar(self.shell.root)
+
+	def tearDown(self) -> None:
+		self.shell.root.destroy()
+
+	def _shown(self, label: tk.Label) -> str:
+		"""What *label* displays, read through its own ``-textvariable``."""
+		return str(label.tk.globalgetvar(str(label.cget("textvariable"))))
+
+	def _labels(self) -> list[tk.Label]:
+		return [w for w in self.bar.frame.winfo_children() if w.winfo_class() == "Label"]
+
+	def test_opens_with_the_standing_texts(self) -> None:
+		self.assertEqual(self.bar.revealed.get(), "Revealed: 0 / 25")
+		self.assertEqual(self.bar.matches.get(), "Matches: 0")
+		self.assertEqual(self.bar.message.get(), "Click a card to begin your reading.")
+
+	def test_each_label_shows_its_own_variable(self) -> None:
+		self.bar.revealed.set("Revealed: 3 / 25")
+		self.bar.matches.set("Matches: 1")
+		self.bar.message.set("Card 7 revealed")
+		self.assertEqual([self._shown(w) for w in self._labels()], ["Revealed: 3 / 25", "Matches: 1", "Card 7 revealed"])
+
+	def test_strip_is_pinned_to_the_window_bottom(self) -> None:
+		self.assertEqual(self.bar.frame.pack_info()["side"], "bottom")
+
+	def test_rule_is_a_sibling_of_the_strip(self) -> None:
+		"""The hairline hangs off the root, not the strip -- quirk preserved from the original."""
+		self.assertIs(self.bar.rule.master, self.shell.root)
+		self.assertNotIn(self.bar.rule, self.bar.frame.winfo_children())
+
+	def test_progress_bar_exists_but_is_unmanaged(self) -> None:
+		"""Built here so _show_loading() can pack it later; packing it now would show it."""
+		self.assertIsInstance(self.bar.progress, ttk.Progressbar)
+		self.assertEqual(self.bar.progress.winfo_manager(), "")
