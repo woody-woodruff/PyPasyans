@@ -1586,9 +1586,6 @@ def main() -> None:
 	ttk.Button(frm, text="⬇  Save", command=save_session, style="Gold.TButton").grid(column=5, row=_btn_row, padx=4, pady=4, sticky="ew")
 	ttk.Button(frm, text="⬆  Open", command=load_session, style="Gold.TButton").grid(column=5, row=_btn_row + 1, padx=4, pady=4, sticky="ew")
 
-	ttk.Button(frm, text="⬇  Save", command=save_session, style="Gold.TButton").grid(column=5, row=_btn_row, padx=4, pady=4, sticky="ew")
-	ttk.Button(frm, text="⬆  Open", command=load_session, style="Gold.TButton").grid(column=5, row=_btn_row + 1, padx=4, pady=4, sticky="ew")
-
 	# "Friends" opens the web pairing/approval dialog.  Only meaningful when the
 	# web bridge is running (--port supplied); greyed out otherwise.
 	_friends_btn = ttk.Button(
