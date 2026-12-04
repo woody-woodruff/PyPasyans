@@ -31,7 +31,7 @@ python3 pasyans4.py --self-test   # extra local confidence (quick smoke)
 `make check` = `bash lint.sh && python3 -m pytest -q`. `lint.sh` runs **pyflakes**,
 **ruff check**, **ruff format --check**, **mypy**, and a Node JS syntax check on
 `web/board.html`. Baseline at v0.9.0: lint clean · mypy Success/47 · pytest 240 passed ·
-self‑test 7/7. **Current (2026-12-04):** mypy Success/50 files · pytest 270 passed +1 skipped · coverage ~85%. Other targets: `make lint`, `make format` (auto‑fix), `make test`, `make run`.
+self‑test 7/7. **Current (2026-12-04, post-pump-extraction):** mypy Success/52 files · pytest 287 passed +1 skipped · coverage ~86%. Other targets: `make lint`, `make format` (auto‑fix), `make test`, `make run`.
 
 Scope caveats to know:
 - **mypy** is scoped to the `pasyans/` package + `pasyans-wizard.py`; `pasyans4.py` and
@@ -58,13 +58,17 @@ Scope caveats to know:
 | **L2** | Infrastructure (`cli.py`, `config.py`, `log.py`) may read files but never imports Tk/PIL. |
 | **L3** | Presentation (`pasyans4.py`, `gui_dialogs.py`, `webserver.py`) may import anything below it. |
 | **L4** | No upward imports — a domain module must never import a presentation module. |
-| **L5** | `pasyans4.py` is the **only** module importing `tkinter` and `PIL` at top level. |
+| **L5** | `pasyans4.py` is the **only** module importing `tkinter` and `PIL` at top level. **Tension to settle deliberately at Phase 3c increment 3:** PLAN §2 puts `build_ui(controller)` in `pasyans/app.py`, which would break this rule — decide then whether to relax L5 or keep widget construction in `pasyans4` behind an injected factory. Don't let it drift. |
 
 ### Module map (`pasyans/`, Tk‑free unless noted)
 - `_version` · `errors` — version; exception hierarchy (canonical `DeckError` lives here).
 - `model` — pure board/card state. `deck` — card generation + sentinels (single source of truth).
 - `compose` — card‑face composition engine. `backs` — procedural + image card‑back provider.
 - `events` — thread‑safe command/event bus (the single input funnel). `session_store` — payload codec.
+- `pump` — headless dispatch seam (`apply_command` / `dispatch` / `drain_pairing_clicks`). `app` —
+	`AppController`: one pump step (publish queued browser clicks → drain FIFO through the injected
+	sinks → reconcile under the version guard); stays Tk‑free because all rendering arrives as
+	constructor callables (`click_sink`, `reset_sink`, `repaint_fn`).
 - `resources` — bundled sample sources. `config`/`cli`/`log` — infra. `webserver`/`webview` — HTTP+SSE bridge.
 - `gui_dialogs`/`gui_data` — Tk helpers (**import tkinter**). Top‑level: `pasyans4.py` (GUI coordinator),
 	`pasyans-wizard.py` (asset wizard). Console script: `pypasyans = pasyans4:main`.
@@ -72,12 +76,23 @@ Scope caveats to know:
 ## 5. Runtime invariants (break these and things silently rot)
 
 - **One Tk‑thread pump.** All input — desktop clicks, browser clicks, operator commands —
-	funnels through the `events` bus and is drained by a single `_event_pump` (`root.after`).
-	The old dual loops were removed; opt out only via env `PASYANS_LEGACY_LOOPS=1`.
+	funnels through the `events` bus and is drained by a single `_event_pump` (`root.after`),
+	which only runs one `pasyans/app.py::AppController.step()` pass and re‑arms. The old dual
+	loops are gone for good (the `PASYANS_LEGACY_LOOPS=1` escape hatch was retired with them);
+	do not reintroduce a second poller.
+- **Step order inside the pump is contractual:** publish queued browser clicks onto the bus,
+	then drain FIFO through the injected sinks, then reconcile under the version guard. Applying
+	before publishing would let a browser click overtake an operator reply already queued ahead
+	of it.
 - **The web server never mutates the model.** Browser requests land in a queue, are published
-	as `RemoteClick` onto the bus, and are applied on the Tk thread via `_dispatch_commands` →
-	`_apply_command` → `click_card(...)`, the same path as a local click (`_dispatch_commands` / `_apply_command` are now thin adapters over `pasyans/pump.py`). Model mutation stays
-	single‑threaded.
+	as `RemoteClick` onto the bus, and are applied on the Tk thread via `AppController.step()` →
+	`pasyans/pump.py::dispatch` → the `click_sink`/`reset_sink` (`click_card` / `reset_cards`),
+	the same path as a local click. Model mutation stays single‑threaded.
+- **Version guard, not repaint‑on‑tick.** `model.version` bumps on *every* mutation including
+	this thread's own, so `AppController.reconcile_remote()` compares against
+	`last_version` and skips redundant full‑grid repaints. Tk paint sites call
+	`pasyans4._stamp_version()` (a no-op when there is no web bridge) — a new mutator that
+	forgets to stamp costs one wasted repaint per move.
 - **Sentinels are canonical in `deck.py`**; consume them, don’t redefine counts. Grid/deck size
 	is **derived** from supplied cards/images (open‑ended), not hardcoded limits.
 - **Card backs are GUI‑only and randomly applied**, fully decoupled from the deck/composition
@@ -93,10 +108,12 @@ Tests live in **`utils/tests/`** (`conftest.py` present). Run with `make test` /
 `python3 -m pytest -q`. Notable guards:
 - An **AST test** asserts no top‑level definition appears *after* the `__main__` entry‑point
 	guard in `pasyans4.py` — adding code there breaks startup (this caused a real launch bug).
-- Importing `pasyans4` headlessly is safe (no display needed). The command seam is now
-  unit‑tested in `utils/tests/test_pump.py` (`apply_command`, `dispatch` FIFO ordering,
-  `drain_pairing_clicks`). Still uncovered: the Tk `_event_pump` scheduler and
-  `_poll_remote_changes_step` — they close only under Bucket B / Phase 3c (§2 caveat).
+- Importing `pasyans4` headlessly is safe (no display needed). The command seam is unit‑tested
+  in `utils/tests/test_pump.py` (`apply_command`, `dispatch` FIFO ordering, `drain_pairing_clicks`)
+  and the pump step itself in `utils/tests/test_app.py` (`AppController.step` ordering, the version
+  guard both ways, the no‑store path) — `pasyans/app.py` sits at 100%. Only the literal Tk `after`
+  re‑arm line in `pasyans4._event_pump` stays uncovered; drive `AppController.step()` directly
+  instead of trying to schedule it.
 
 ## 7. Where the docs live
 

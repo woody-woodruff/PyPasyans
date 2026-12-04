@@ -2,7 +2,7 @@
 
 **Version:** 0.9.0
 **Last updated:** 2026-12-03
-**Status:** In progress — Phases 0–2 done, Phase 3 underway (see `docs/PROGRESS-refactor.md`); supersedes the incremental extractions begun in v0.7.0. **Update 2026-12-04:** the command mutation/dispatch seam is now extracted into `pasyans/pump.py` (`apply_command` / `dispatch` / `drain_pairing_clicks`, unit-tested; coverage 78→85%). **Next = Bucket B / Phase 3c (`AppController`)** — READY TO START; execute via the §10 teardown map below, one function group per commit with the full gate + GUI smoke between steps.
+**Status:** In progress — Phases 0–2 done, Phase 3 underway (see `docs/PROGRESS-refactor.md`); supersedes the incremental extractions begun in v0.7.0. **Update 2026-12-04:** the command mutation/dispatch seam is now extracted into `pasyans/pump.py` (`apply_command` / `dispatch` / `drain_pairing_clicks`, unit-tested; coverage 78→85%). **Update 2026-12-04 (later):** Phase 3c increment 2 landed — `pasyans/app.py::AppController` now owns one ordered pump step (publish queued browser clicks, drain FIFO through the injected sinks, then reconcile under the version guard), `pasyans4._event_pump` only runs it and re-arms, and both legacy pollers plus their `PASYANS_LEGACY_LOOPS=1` escape hatch are deleted. **Next = move UI construction into `build_ui(controller)`, then make `run(args)` the entry point so `pasyans4.py` shrinks to a shim.**
 **Scope:** Decompose the `pasyans4.py` view-controller God-object; unify all input
 through one Tk-owned event loop; cleanly segregate card *generation* from card
 *image rendering* so either can run eagerly or lazily.
@@ -202,7 +202,7 @@ generation logic nor knows game rules. The `_images_lock`/`_img_src` bookkeeping
 |------|-------------|------|------|
 | **0** | Characterization tests pinning today's click→SSE round-trip and face-cache behaviour; freeze CLI. | low | 192 tests stay green + new ones |
 | **1** | `pasyans/events.py` (pure) + unit tests. Nothing wired yet. | low | new unit tests |
-| **2** | `AppController` wraps globals; route local+web clicks through the bus; single pump replaces `_drain_web_clicks` & `_poll_remote_changes`. Flag-gated. | med | Phase-0 tests byte-identical |
+| **2** | `AppController` wraps globals; route local+web clicks through the bus; single pump replaces `_drain_web_clicks` & `_poll_remote_changes`. ~~Flag-gated~~ — the flag shipped briefly and was removed once the unified pump proved out, so no opt-out path is left to drift. | med | Phase-0 tests byte-identical ✅ (270 existing tests passed unchanged) |
 | **3** | `pasyans/imaging.py` `FaceRenderer` (policy enum); view + web provider consume it. | med | render/cache tests |
 | **4** | `pasyans/cards.py` pure deal builder; eager/lazy switch; determinism tests. | med | property/determinism tests |
 | **5** | `pasyans/render.py` + matches extraction; `pasyans4.py` → thin `app.main()` shim. | med | full suite + GUI smoke |
@@ -279,7 +279,7 @@ Line numbers are current anchors, not gospel.
 | Group | Functions (≈lines) | Destination | Risk |
 |-------|--------------------|-------------|------|
 | Session persistence | `save_session` (822), `load_session` (867) | `pasyans/session_store.py` (pure payload/validate) + thin Tk glue | **low — recommended first cut** |
-| Event pumps | `_drain_web_clicks` (931), `_poll_remote_changes` (960) | replaced by `EventBus` single pump (§3) | med |
+| Event pumps | `_drain_web_clicks`, `_poll_remote_changes` | **DONE — deleted.** Browser clicks publish onto the bus inside `AppController.step()`; remote detection is `reconcile_remote()` under the version guard (§3). The old poller's card-face regeneration survives as `pasyans4.repaint_after_remote_change()`, injected as `repaint_fn`. | done |
 | Click orchestration | `click_card` (661) | `AppController` command handler → `model.click` + `FaceRenderer` + `StateChanged` | med |
 | Image-face cache | `images`/`_images_lock`/`_img_src`/`compositor` | `pasyans/imaging.FaceRenderer` (§4b) | med |
 | Match highlight | `set_bttn_clrs` (549), `find_matches` (650), `match_cards` (656) | `pasyans/render.py` (rules stay in `model`) | low-med |

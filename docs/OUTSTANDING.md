@@ -35,10 +35,12 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 
 ## 🟠 Modular refactor (remaining)
 
-- [ ] **Phase 3c — `AppController` encapsulation.** ▶ **READY TO START (fresh session).** Wrap the `pasyans4` module-level globals (board/model/click state) behind a controller object so every global dies. Authoritative spec = `docs/PLAN-modular-event-loop-refactor.md`: §2 *target architecture* (`AppController` lives in a new `pasyans/app.py`; `pasyans4.py` shrinks to a thin shim) and **§10 *monolith teardown map*** (every function group → destination file → risk → suggested order). The mutation seam is already extracted: `pasyans/pump.py` holds `apply_command` / `dispatch` / `drain_pairing_clicks`, so click handling no longer reaches into `pasyans4` globals.
-	- **Do NOT attempt blind.** There are no automated GUI tests — each structural step is verified only by a manual smoke test. Commit between steps and run the full cadence every time: `bash lint.sh` · `python -m pytest` · `python -m pasyans --self-test` · then launch the GUI and confirm board render, local click, web-pairing click, reset, undo, save/reload before continuing.
-	- **Suggested increments (lowest→highest risk, per §10), one group per commit:** (1) session-persistence glue → `session_store.py` (Low); (2) finish the event-pump loop — relocate `_event_pump` scheduling + `_poll_remote_changes_step` into the package with injected sinks, mirroring `pump.py` (Medium); (3) click orchestration onto model+bus (High); (4) widget/draw code → `ui/widgets.py` (High); (5) `main()`'s ~60-globals setup → `AppController.__init__` last (High).
-	- **Gotchas (learned this session):** `RemoteClick` field order is `(token, x, y)` — token FIRST, construct with keywords; `OperatorReply` is `(token, text)` (no coords); `PairingStore.take_clicks() -> list[tuple[int, int]]`. These docs use non-breaking hyphens (U+2011) — match or normalize consistently. Large shell reads truncate mid-file: verify any function body with a targeted `sed -n 'N,Mp'` before editing; never trust a truncated view.
+- [ ] **Finish the event‑loop refactor** (`docs/PLAN-modular-event-loop-refactor.md`). Done so far: Phases 0–2, Phase 3a (unified `_event_pump`), Phase 3b (`pasyans/pump.py` command seam) and **Phase 3c increment 2 — `AppController`, ✅ DONE 2026-12-04** (`9bae537`, `1e13f49`): the Tk pump now lives in `pasyans/app.py::AppController` as one ordered `step()` (publish queued browser clicks → drain FIFO through injected sinks → version‑guarded reconcile), constructed in `main()` beside `_bus`. `pasyans4._event_pump` only runs the step and re‑arms; the six scattered `_last_version["v"] = model.version` stamps route through one `_stamp_version()` helper; the legacy dual loops, their `PASYANS_LEGACY_LOOPS=1` escape hatch and `_apply_command` / `_dispatch_commands` are deleted (−55 lines in the front‑end). Authoritative spec stays `docs/PLAN-modular-event-loop-refactor.md`: §2 *target architecture*, **§10 monolith teardown map**.
+	- **The "Step 0" this entry used to point at does not exist in the spec** (`grep -n 'Step 0' docs/PLAN-modular-event-loop-refactor.md` comes back empty — it was written into an earlier handoff, and it did not match the code either). It asked to extract `click_card` + `reset_cards` decision logic into a headless `pasyans/clicks.py`; both were *already* thin adapters delegating every mutation to `model.click()` / `model.reset()`, whose logic is headless at 100% coverage. A new module would have been a pass-through with nothing pure left to test. Trust §2's increment list as the work queue; do not re-litigate `clicks.py` unless real branching moves out of `BoardModel`.
+	- **Remaining increments of the same bullet**, in order: **(3)** move UI construction into `build_ui(controller)`; **(4)** make `run(args)` the entry point so `pasyans4.py` shrinks to a shim. Still authoritative from §10: the globals die one at a time as each group moves, and `AppController` is where they land.
+	- **Gotchas that still bite:** Tk paint sites must call `pasyans4._stamp_version()` after painting (a new mutator that forgets it costs one wasted full-grid repaint per local move); keep `drain_pairing_clicks`'s `is not None` guard (the web server depends on it); publish-before-dispatch inside `step()` is contractual — swapping them lets a browser click overtake an operator reply already queued ahead of it.
+	- **Do NOT attempt the remaining increments blind.** There are no automated GUI tests — each structural step is verified by manual smoke test. Commit between steps and run the full cadence every time: `make check` · `python -m pasyans --self-test` · then launch the GUI and confirm board render, local click, web-pairing click, reset, undo, save/reload before continuing.
+	- **Gate baseline after this increment:** `make check` green — pyflakes · ruff check · ruff format · mypy Success/52 files · JS syntax OK · pytest **287 passed + 1 skipped**, coverage ~86% (`pasyans/app.py` 100%) · self‑test 7/7. Verified live too: app boots with `--port`, bridge serves `HTTP 200`, pump spins clean for 12 s.
 - [ ] **Phase 5U — retire typing/lint relaxations** (full strict typing, `PLAN-mypy…`).
 	Still active in `pyproject.toml`:
 	- `pasyans.webserver` → `disallow_untyped_defs = false`, `disallow_incomplete_defs = false`
@@ -83,10 +85,12 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 ---
 
 ## Recently completed (orientation)
-
-Events bus + unified Tk pump (refactor Phase 3a/b) · launch `NameError` fix + AST guard ·
+Events bus + unified Tk pump (refactor Phase 3a/b) · **`AppController` extracted to
+`pasyans/app.py` with the legacy dual loops deleted outright (Phase 3c, increment 2)** ·
+launch `NameError` fix + AST guard ·
 card backs (procedural + random image discovery + web serving) · animated‑GIF **web**
 playback · open‑ended grid sizing derived from supplied cards/images · documentation
 currency sweep (badge, feature bullets, runtime‑flag table, architecture tree/deps, plan
-statuses) · **v0.9.0** cut. Gate baseline: lint 0 · mypy Success/47 · pytest 240 passed ·
-self‑test 7/7.
+statuses) · **v0.9.0** cut. Gate baseline has moved on since that release — see Bucket B for
+the current numbers (mypy Success/52 · pytest 287 passed + 1 skipped · coverage ~86%);
+the v0.9.0 line above (lint 0 · mypy Success/47 · pytest 240 passed) is historical.
