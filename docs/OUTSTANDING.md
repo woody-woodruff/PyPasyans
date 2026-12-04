@@ -40,6 +40,7 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 - [ ] **Phase 5U — retire typing/lint relaxations** (full strict typing, `PLAN-mypy…`).
 	Still active in `pyproject.toml`:
 	- `pasyans.webserver` → `disallow_untyped_defs = false`, `disallow_incomplete_defs = false`
+	  - *Attempted & reverted (2026‑12‑03):* not a stale-config flip. Removing it surfaces ~13 untyped defs whose true types are non-obvious (`card_png`/`back_assigner` are **callables**, `slot_images` a **mapping**), and annotating them cascades arg-type errors into `pasyans4.py` + `test_webview.py`. Needs a dedicated typing pass (or the planned webserver rebuild), done against full-file review — not incremental guesses.
 	- `pasyans.wizard` → disable `name-defined`, `arg-type`, `misc`
 	- `pasyans4` → disable `name-defined`, `attr-defined`, `union-attr`; ruff `BLE001`, `TRY300`, `E402`
 	- `pasyans.compose` → `ignore_missing_imports = true` (Pillow — likely permanent)
