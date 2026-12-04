@@ -142,7 +142,16 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
 from pasyans import backs as _backs
-from pasyans.app import AppController, BodyCallbacks, Bridge, build_body, build_shell, build_status_bar, start_bridge
+from pasyans.app import (
+	AppController,
+	BodyCallbacks,
+	Bridge,
+	attach_content_to_canvas,
+	build_body,
+	build_shell,
+	build_status_bar,
+	start_bridge,
+)
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -989,7 +998,6 @@ def main() -> None:
 		args, \
 		bttn_spread, \
 		c, \
-		canvas, \
 		card_defs, \
 		card_list, \
 		card_list, \
@@ -1275,10 +1283,9 @@ def main() -> None:
 	# Tkinter window, theme, and layout
 	############################################################################################################################
 
-	shell = build_shell()
+	shell = build_shell(on_close=quit_clicked)
 	root = shell.root
 	container = shell.container
-	canvas = shell.canvas
 	frm = shell.content_frame
 	x_scrollbar = shell.x_scrollbar
 	y_scrollbar = shell.y_scrollbar
@@ -1425,9 +1432,9 @@ def main() -> None:
 		_debug_text = None
 
 	# ---------------------------------------------------------------------------
-	# Embed frm into the scrollable canvas (must be last)
+	# Embed the finished body in the scrollable canvas (must be last)
 	# ---------------------------------------------------------------------------
-	canvas.create_window((0, 0), window=frm, anchor="nw")
+	attach_content_to_canvas(shell)
 
 	# ---------------------------------------------------------------------------
 	# Web bridge (D12: starts only when --port is supplied; otherwise no web

@@ -171,12 +171,16 @@ class UiShell:
 	seed_var: tk.StringVar
 
 
-def build_shell() -> UiShell:
+def build_shell(on_close: CommandFn | None = None) -> UiShell:
 	"""Create the root window, theme, header and scrolling canvas.
 
 	Everything here is static furniture: no model, no deck, no callbacks. It is the part of
 	``main()`` that can move out without dragging front-end state along, which is why it goes
 	first. The card grid and control bar stay behind until their own increment.
+
+	*on_close*, when given, becomes the window manager close action. The entry point supplies
+	it rather than wiring the protocol itself so that closing always means the same thing as
+	the Quit button -- without it the WM simply tears Tk down and skips saving.
 	"""
 	root = tk.Tk()
 	root.title("PyPasyans — Pasyans Divination Deck")
@@ -312,6 +316,9 @@ def build_shell() -> UiShell:
 	frm = ttk.Frame(canvas, padding=6)
 
 	frm.grid()
+	if on_close is not None:
+		root.protocol("WM_DELETE_WINDOW", on_close)
+
 	return UiShell(
 		root=root,
 		container=container,
@@ -513,6 +520,17 @@ def build_body(
 # ---------------------------------------------------------------------------
 # Status bar construction
 # ---------------------------------------------------------------------------
+
+
+def attach_content_to_canvas(shell: UiShell) -> None:
+	"""Embed the body frame in the shell's canvas and tie the scroll region to its size.
+
+	Called once, after every panel has been gridded: Tk only learns the content's extent from
+	a ``<Configure>`` event, so the binding is what makes the scroll area follow later resizes
+	-- a different card layout, or the debug panel appearing beside the grid.
+	"""
+	shell.canvas.create_window((0, 0), window=shell.content_frame, anchor="nw")
+	shell.content_frame.bind("<Configure>", lambda event: shell.canvas.configure(scrollregion=shell.canvas.bbox("all")))
 
 
 @dataclass(frozen=True)

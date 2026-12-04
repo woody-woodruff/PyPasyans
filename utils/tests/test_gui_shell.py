@@ -13,7 +13,16 @@ import tkinter as tk
 import unittest
 from tkinter import ttk
 
-from pasyans.app import BodyCallbacks, BodyWidgets, CommandFn, UiShell, build_body, build_shell, build_status_bar
+from pasyans.app import (
+	BodyCallbacks,
+	BodyWidgets,
+	CommandFn,
+	UiShell,
+	attach_content_to_canvas,
+	build_body,
+	build_shell,
+	build_status_bar,
+)
 
 
 def _tk_reachable() -> bool:
@@ -33,6 +42,10 @@ class BuildShellTest(unittest.TestCase):
 
 	def tearDown(self) -> None:
 		self.shell.root.destroy()
+
+	def test_window_manager_close_only_destroys_by_default(self) -> None:
+		"""Tk's own default destroys the root outright, skipping any saving -- hence ``on_close``."""
+		self.assertTrue(self.shell.root.protocol("WM_DELETE_WINDOW").endswith("destroy"))
 
 	def test_returns_the_whole_shell(self) -> None:
 		self.assertIsInstance(self.shell, UiShell)
@@ -176,6 +189,14 @@ class BuildBodyTest(unittest.TestCase):
 			self.assertIn("disabled", widget.state(), "a feature-less button should be greyed out, not hidden")
 		self.assertNotIn("disabled", body.matches.state())
 
+	def test_content_is_outside_the_canvas_until_attached(self) -> None:
+		self.assertEqual(self.shell.canvas.find_all(), ())
+
+	def test_attaching_embeds_the_body_once_and_tracks_its_size(self) -> None:
+		attach_content_to_canvas(self.shell)
+		self.assertEqual(len(self.shell.canvas.find_all()), 1)
+		self.assertTrue(self.shell.content_frame.bind("<Configure>"))
+
 	def test_available_features_are_live(self) -> None:
 		opened: list[str] = []
 		body = self._build(details=lambda: opened.append("details"), friends=lambda: opened.append("friends"))
@@ -226,3 +247,26 @@ class StatusBarTest(unittest.TestCase):
 		"""Built here so _show_loading() can pack it later; packing it now would show it."""
 		self.assertIsInstance(self.bar.progress, ttk.Progressbar)
 		self.assertEqual(self.bar.progress.winfo_manager(), "")
+
+
+@unittest.skipUnless(_tk_reachable(), "no Tk display available")
+class CloseProtocolTest(unittest.TestCase):
+	"""``build_shell(on_close=...)`` must be what the window manager triggers."""
+
+	def setUp(self) -> None:
+		self.closes = 0
+		self.shell = build_shell(on_close=self._note_close)
+		self.shell.root.withdraw()
+
+	def tearDown(self) -> None:
+		self.shell.root.destroy()
+
+	def _note_close(self) -> None:
+		self.closes += 1
+
+	def test_the_hook_replaces_the_destroy_default(self) -> None:
+		self.assertFalse(self.shell.root.protocol("WM_DELETE_WINDOW").endswith("destroy"))
+
+	def test_closing_runs_the_hook(self) -> None:
+		self.shell.root.tk.eval(self.shell.root.protocol("WM_DELETE_WINDOW"))
+		self.assertEqual(self.closes, 1)
