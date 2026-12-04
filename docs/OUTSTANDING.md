@@ -1,8 +1,8 @@
 # Outstanding Work — PyPasyans
 
 **Version:** 0.9.0
-**Last updated:** 2026-12-03
-**Status:** Live tracker — compiled at the **v0.9.0** cut. Review and pick from here.
+**Last updated:** 2026-12-04
+**Status:** released as **v0.9.0** (2026‑12‑03, tag `v0.9.0`) — all four gates green. Bucket A (machine-verifiable refactor: `pasyans/pump.py` mutation/dispatch seam + tests; coverage 78→85%) is done. **▶ Next up = Bucket B (Phase 3c, `AppController`)** — see the READY-TO-START kickoff under *Modular refactor → Phase 3c* below.
 
 This is the consolidated “what’s left” list, gathered from `PROGRESS-refactor.md`,
 `PLAN-modular-event-loop-refactor.md`, `PLAN-mypy-full-typing.md`, `PLAN-backs.md`,
@@ -20,23 +20,25 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 - [x] **Owner GUI re‑smoke of the unified pump (steps a/b).** The launch `NameError` was
 	fixed (`0c2202e`) and guarded by an AST test, but the end‑to‑end smoke has **not been
 	re‑run since**. Confirm before starting Phase 3c: browser click → repaint over SSE, and
-	desktop button clicks stay instant. *Source: `PROGRESS-refactor.md` verification note.*
+	desktop button clicks stay instant. *Source: `PROGRESS-refactor.md` verification note.* **Confirmed passing by the owner 2026-12-04** (browser click → SSE repaint + desktop clicks instant) — so the Phase 3c prerequisite is met and Bucket B is unblocked.
 - [ ] **Close the `pasyans4` coverage blind spot.** The gate runs `--cov=pasyans`, so the
 	top‑level `pasyans4.py` (GUI + the new `_event_pump`, `_publish_queued_remote_clicks`,
 	`_dispatch_commands`, `_apply_command`) is **outside coverage** — currently guarded only
 	by the AST entry‑point test and `--self-test`. Add headless unit tests that import
 	`pasyans4` (safe without a display, per `test_entrypoint.py`) and drive dispatcher
 	ordering + command mapping with stubbed sinks. *Source: audit 2026-12-03.*
-	- **Progress (extracted):** `_apply_command` / `_dispatch_commands` now live in
-	  `pasyans/pump.py` (typed, unit-tested with stubbed sinks -- dispatcher FIFO ordering +
-	  command->action mapping are covered). Remaining: the Tk-only `_event_pump` scheduler
-	  and its `*_step` helpers move out under Phase 3c.
+	- **Progress (extracted):** `_apply_command`, `_dispatch_commands` and the browser-click
+	  drain (`drain_pairing_clicks`) now live in `pasyans/pump.py` (typed, unit-tested with
+	  stubbed sinks -- dispatcher FIFO ordering + command->action mapping are covered).
+	  Remaining: the Tk-only `_event_pump` scheduler and its `*_step` helpers (`_poll_remote_changes_step`)
+	  move out under **Bucket B / Phase 3c** (see below) -- they mutate GUI state, so they close only via the smoke-checked refactor.
 
 ## 🟠 Modular refactor (remaining)
 
-- [ ] **Phase 3c — `AppController` encapsulation.** Wrap the `pasyans4` module‑level
-	globals (board/model/click state) behind a controller object. Largest remaining refactor
-	step; do it **after** the re‑smoke above. *Source: `PLAN-modular…` Phase 3.*
+- [ ] **Phase 3c — `AppController` encapsulation.** ▶ **READY TO START (fresh session).** Wrap the `pasyans4` module-level globals (board/model/click state) behind a controller object so every global dies. Authoritative spec = `docs/PLAN-modular-event-loop-refactor.md`: §2 *target architecture* (`AppController` lives in a new `pasyans/app.py`; `pasyans4.py` shrinks to a thin shim) and **§10 *monolith teardown map*** (every function group → destination file → risk → suggested order). The mutation seam is already extracted: `pasyans/pump.py` holds `apply_command` / `dispatch` / `drain_pairing_clicks`, so click handling no longer reaches into `pasyans4` globals.
+	- **Do NOT attempt blind.** There are no automated GUI tests — each structural step is verified only by a manual smoke test. Commit between steps and run the full cadence every time: `bash lint.sh` · `python -m pytest` · `python -m pasyans --self-test` · then launch the GUI and confirm board render, local click, web-pairing click, reset, undo, save/reload before continuing.
+	- **Suggested increments (lowest→highest risk, per §10), one group per commit:** (1) session-persistence glue → `session_store.py` (Low); (2) finish the event-pump loop — relocate `_event_pump` scheduling + `_poll_remote_changes_step` into the package with injected sinks, mirroring `pump.py` (Medium); (3) click orchestration onto model+bus (High); (4) widget/draw code → `ui/widgets.py` (High); (5) `main()`'s ~60-globals setup → `AppController.__init__` last (High).
+	- **Gotchas (learned this session):** `RemoteClick` field order is `(token, x, y)` — token FIRST, construct with keywords; `OperatorReply` is `(token, text)` (no coords); `PairingStore.take_clicks() -> list[tuple[int, int]]`. These docs use non-breaking hyphens (U+2011) — match or normalize consistently. Large shell reads truncate mid-file: verify any function body with a targeted `sed -n 'N,Mp'` before editing; never trust a truncated view.
 - [ ] **Phase 5U — retire typing/lint relaxations** (full strict typing, `PLAN-mypy…`).
 	Still active in `pyproject.toml`:
 	- `pasyans.webserver` → `disallow_untyped_defs = false`, `disallow_incomplete_defs = false`

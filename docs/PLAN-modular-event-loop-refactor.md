@@ -2,7 +2,7 @@
 
 **Version:** 0.9.0
 **Last updated:** 2026-12-03
-**Status:** In progress — Phases 0–2 done, Phase 3 underway (see `docs/PROGRESS-refactor.md`); supersedes the incremental extractions begun in v0.7.0
+**Status:** In progress — Phases 0–2 done, Phase 3 underway (see `docs/PROGRESS-refactor.md`); supersedes the incremental extractions begun in v0.7.0. **Update 2026-12-04:** the command mutation/dispatch seam is now extracted into `pasyans/pump.py` (`apply_command` / `dispatch` / `drain_pairing_clicks`, unit-tested; coverage 78→85%). **Next = Bucket B / Phase 3c (`AppController`)** — READY TO START; execute via the §10 teardown map below, one function group per commit with the full gate + GUI smoke between steps.
 **Scope:** Decompose the `pasyans4.py` view-controller God-object; unify all input
 through one Tk-owned event loop; cleanly segregate card *generation* from card
 *image rendering* so either can run eagerly or lazily.

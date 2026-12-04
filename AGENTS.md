@@ -31,7 +31,7 @@ python3 pasyans4.py --self-test   # extra local confidence (quick smoke)
 `make check` = `bash lint.sh && python3 -m pytest -q`. `lint.sh` runs **pyflakes**,
 **ruff check**, **ruff format --check**, **mypy**, and a Node JS syntax check on
 `web/board.html`. Baseline at v0.9.0: lint clean · mypy Success/47 · pytest 240 passed ·
-self‑test 7/7. Other targets: `make lint`, `make format` (auto‑fix), `make test`, `make run`.
+self‑test 7/7. **Current (2026-12-04):** mypy Success/50 files · pytest 270 passed +1 skipped · coverage ~85%. Other targets: `make lint`, `make format` (auto‑fix), `make test`, `make run`.
 
 Scope caveats to know:
 - **mypy** is scoped to the `pasyans/` package + `pasyans-wizard.py`; `pasyans4.py` and
@@ -76,7 +76,7 @@ Scope caveats to know:
 	The old dual loops were removed; opt out only via env `PASYANS_LEGACY_LOOPS=1`.
 - **The web server never mutates the model.** Browser requests land in a queue, are published
 	as `RemoteClick` onto the bus, and are applied on the Tk thread via `_dispatch_commands` →
-	`_apply_command` → `click_card(...)`, the same path as a local click. Model mutation stays
+	`_apply_command` → `click_card(...)`, the same path as a local click (`_dispatch_commands` / `_apply_command` are now thin adapters over `pasyans/pump.py`). Model mutation stays
 	single‑threaded.
 - **Sentinels are canonical in `deck.py`**; consume them, don’t redefine counts. Grid/deck size
 	is **derived** from supplied cards/images (open‑ended), not hardcoded limits.
@@ -93,8 +93,10 @@ Tests live in **`utils/tests/`** (`conftest.py` present). Run with `make test` /
 `python3 -m pytest -q`. Notable guards:
 - An **AST test** asserts no top‑level definition appears *after* the `__main__` entry‑point
 	guard in `pasyans4.py` — adding code there breaks startup (this caused a real launch bug).
-- Importing `pasyans4` headlessly is safe (no display needed) — good target for unit tests of
-	the pump/dispatchers, which currently lack functional coverage (§2 caveat).
+- Importing `pasyans4` headlessly is safe (no display needed). The command seam is now
+  unit‑tested in `utils/tests/test_pump.py` (`apply_command`, `dispatch` FIFO ordering,
+  `drain_pairing_clicks`). Still uncovered: the Tk `_event_pump` scheduler and
+  `_poll_remote_changes_step` — they close only under Bucket B / Phase 3c (§2 caveat).
 
 ## 7. Where the docs live
 
@@ -116,4 +118,4 @@ Tests live in **`utils/tests/`** (`conftest.py` present). Run with `make test` /
 ## 9. Current state
 
 Released **v0.9.0** (annotated tag, currently **local‑only** — push deferred by choice). Gate
-baseline green. For active/pending work see `docs/OUTSTANDING.md`.
+baseline green. **Bucket A is done:** the command mutation/dispatch seam lives in `pasyans/pump.py` (`apply_command` / `dispatch` / `drain_pairing_clicks`, unit-tested; coverage 78→85%). **Next = Bucket B / Phase 3c (`AppController`) — READY TO START.** Full kickoff, execution order and gotchas: `docs/OUTSTANDING.md` → *Modular refactor → Phase 3c* (spec detail in `docs/PLAN-modular-event-loop-refactor.md` §10).
