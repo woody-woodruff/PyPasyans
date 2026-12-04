@@ -148,6 +148,7 @@ from pasyans.app import (
 	Bridge,
 	attach_content_to_canvas,
 	build_body,
+	build_debug_panel,
 	build_shell,
 	build_status_bar,
 	start_bridge,
@@ -162,8 +163,6 @@ from pasyans.app import (
 # ---------------------------------------------------------------------------
 from pasyans.cli import build_parser, parse_args
 from pasyans.deck import (
-	CLR_BG,
-	CLR_TEXT,
 	DECK_SIZE,
 	DEFAULT_GRID_COLS,
 	DEFAULT_GRID_ROWS,
@@ -1407,29 +1406,9 @@ def main() -> None:
 	# by _debug_dump() on every card click.  Disabled for typing; _debug_dump
 	# enables it only for the duration of each insert.
 	# ---------------------------------------------------------------------------
-	_debug_text = tk.Text(
-		frm,
-		height=10,
-		width=80,
-		font=("Courier", 12),
-		state="disabled",
-		bg=CLR_BG,
-		fg=CLR_TEXT,
-	)
-	# Normally hidden: the panel is only gridded when --debug is passed; it
-	# sits below everything else on the page.  When hidden the reference is
-	# dropped so _debug_dump() no-ops entirely.
-	if args.debug:
-		_debug_text.grid(
-			column=0,
-			row=body.control_row + 2,  # two rows under the control bar, wherever it landed
-			columnspan=GRID_COLS,
-			sticky="ew",
-			padx=4,
-			pady=(4, 2),
-		)
-	else:
-		_debug_text = None
+	# Read-only transcript that _debug_dump() appends to on every card click; None without
+	# --debug, which is what keeps the dumper silent.
+	_debug_text = build_debug_panel(frm, row=body.control_row + 2, columnspan=GRID_COLS, visible=args.debug)
 
 	# ---------------------------------------------------------------------------
 	# Embed the finished body in the scrollable canvas (must be last)

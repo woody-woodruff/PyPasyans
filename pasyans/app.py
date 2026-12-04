@@ -533,6 +533,29 @@ def attach_content_to_canvas(shell: UiShell) -> None:
 	shell.content_frame.bind("<Configure>", lambda event: shell.canvas.configure(scrollregion=shell.canvas.bbox("all")))
 
 
+def build_debug_panel(parent: tk.Misc, *, row: int, columnspan: int, visible: bool) -> tk.Text | None:
+	"""Build the debug transcript and grid it below everything else, if it was asked for.
+
+	The widget is a read-only ``Text`` that the front-end appends one line to per card click. When
+	*visible* is false nothing is built at all and ``None`` comes back -- that is what makes the dump
+	helper go quiet rather than write into a widget nobody can see, and it keeps an unplaced phantom
+	widget out of the tree.
+	"""
+	if not visible:
+		return None
+	text = tk.Text(
+		parent,
+		height=10,
+		width=80,
+		font=("Courier", 12),
+		state="disabled",
+		bg=CLR_BG,
+		fg=CLR_TEXT,
+	)
+	text.grid(column=0, row=row, columnspan=columnspan, sticky="ew", padx=4, pady=(4, 2))
+	return text
+
+
 @dataclass(frozen=True)
 class StatusBar:
 	"""The strip along the bottom of the window, built by :func:`build_status_bar`.

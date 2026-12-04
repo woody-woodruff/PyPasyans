@@ -20,6 +20,7 @@ from pasyans.app import (
 	UiShell,
 	attach_content_to_canvas,
 	build_body,
+	build_debug_panel,
 	build_shell,
 	build_status_bar,
 )
@@ -270,3 +271,31 @@ class CloseProtocolTest(unittest.TestCase):
 	def test_closing_runs_the_hook(self) -> None:
 		self.shell.root.tk.eval(self.shell.root.protocol("WM_DELETE_WINDOW"))
 		self.assertEqual(self.closes, 1)
+
+
+@unittest.skipUnless(_tk_reachable(), "no Tk display available")
+class DebugPanelTest(unittest.TestCase):
+	def setUp(self) -> None:
+		self.shell = build_shell()
+		self.shell.root.withdraw()
+		self.parent = self.shell.content_frame
+
+	def tearDown(self) -> None:
+		self.shell.root.destroy()
+
+	def test_nothing_is_built_when_it_was_not_asked_for(self) -> None:
+		"""Returning None is what keeps ``_debug_dump()`` quiet -- and leaves no phantom widget."""
+		self.assertIsNone(build_debug_panel(self.parent, row=9, columnspan=4, visible=False))
+		self.assertEqual(self.parent.winfo_children(), [])
+
+	def test_the_transcript_lands_where_it_is_told(self) -> None:
+		text = build_debug_panel(self.parent, row=9, columnspan=4, visible=True)
+		assert text is not None
+		info = text.grid_info()
+		self.assertEqual((int(info["row"]), int(info["column"]), int(info["columnspan"])), (9, 0, 4))
+		self.assertEqual(info["sticky"], "ew")
+
+	def test_it_opens_read_only(self) -> None:
+		text = build_debug_panel(self.parent, row=9, columnspan=4, visible=True)
+		assert text is not None
+		self.assertEqual(str(text.cget("state")), "disabled")
