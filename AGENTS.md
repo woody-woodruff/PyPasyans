@@ -58,7 +58,7 @@ Scope caveats to know:
 | **L2** | Infrastructure (`cli.py`, `config.py`, `log.py`) may read files but never imports Tk/PIL. |
 | **L3** | Presentation (`pasyans4.py`, `gui_dialogs.py`, `webserver.py`) may import anything below it. |
 | **L4** | No upward imports — a domain module must never import a presentation module. |
-| **L5** | `pasyans4.py` is the **only** module importing `tkinter` and `PIL` at top level. **Tension to settle deliberately at Phase 3c increment 3:** PLAN §2 puts `build_ui(controller)` in `pasyans/app.py`, which would break this rule — decide then whether to relax L5 or keep widget construction in `pasyans4` behind an injected factory. Don't let it drift. |
+| **L5** | Toolkit imports stay inside the presentation shell: `tkinter`/`PIL` may be imported by `pasyans4.py`, `gui_dialogs.py`, `backs.py`, `compose.py`, `deck.py` and `pasyans/app.py`; nothing else under `pasyans/` touches them, at any nesting depth. Relaxed 2026-12-04 — the previous wording ("the **only** module") had already stopped being true, and increment 3 needs Tk in `app.py` to host `build_ui(controller)`. Enforced by `utils/tests/test_layering.py`, which additionally keeps `AppController`'s own methods free of Tk handles: rendering must arrive through the injected sinks, or the pump step stops being unit-testable. |
 
 ### Module map (`pasyans/`, Tk‑free unless noted)
 - `_version` · `errors` — version; exception hierarchy (canonical `DeckError` lives here).
@@ -67,8 +67,8 @@ Scope caveats to know:
 - `events` — thread‑safe command/event bus (the single input funnel). `session_store` — payload codec.
 - `pump` — headless dispatch seam (`apply_command` / `dispatch` / `drain_pairing_clicks`). `app` —
 	`AppController`: one pump step (publish queued browser clicks → drain FIFO through the injected
-	sinks → reconcile under the version guard); stays Tk‑free because all rendering arrives as
-	constructor callables (`click_sink`, `reset_sink`, `repaint_fn`).
+	sinks → reconcile under the version guard). Its own methods stay Tk‑free — rendering arrives as
+		constructor callables (`click_sink`, `reset_sink`, `repaint_fn`) — even once `build_ui()` joins it (L5).
 - `resources` — bundled sample sources. `config`/`cli`/`log` — infra. `webserver`/`webview` — HTTP+SSE bridge.
 - `gui_dialogs`/`gui_data` — Tk helpers (**import tkinter**). Top‑level: `pasyans4.py` (GUI coordinator),
 	`pasyans-wizard.py` (asset wizard). Console script: `pypasyans = pasyans4:main`.
@@ -127,7 +127,7 @@ Tests live in **`utils/tests/`** (`conftest.py` present). Run with `make test` /
 
 - [ ] Tabs, not spaces; run `make format`, don’t hand‑align.
 - [ ] Don’t add top‑level defs after the entry‑point guard in `pasyans4.py`.
-- [ ] Respect L1–L5; never import Tk/PIL outside `pasyans4.py`/`gui_*`.
+- [ ] No new top‑level code in `pasyans4.py`; no upward layer imports; toolkit imports stay within the L5 shell (`test_layering.py` guards both).
 - [ ] Route new inputs through the `events` bus, not ad‑hoc loops.
 - [ ] Update `AGENTS.md`, `CHANGELOG.md`, and relevant `docs/` in the same change.
 - [ ] Bump version + tag only at a release cut.
