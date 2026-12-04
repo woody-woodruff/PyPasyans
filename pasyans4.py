@@ -133,7 +133,6 @@ import sys
 import threading
 import tkinter as tk
 from datetime import datetime
-from functools import partial
 from tkinter import filedialog, ttk
 
 # ---------------------------------------------------------------------------
@@ -143,7 +142,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
 from pasyans import backs as _backs
-from pasyans.app import AppController, Bridge, build_shell, start_bridge
+from pasyans.app import AppController, BodyCallbacks, Bridge, build_body, build_shell, start_bridge
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -974,7 +973,6 @@ def main() -> None:
 	global \
 		_app, \
 		_bridge, \
-		_btn_row, \
 		_card_back_pil, \
 		_debug_text, \
 		_details_btn, \
@@ -992,7 +990,6 @@ def main() -> None:
 		_status_revealed, \
 		_web_server, \
 		args, \
-		bttn, \
 		bttn_spread, \
 		c, \
 		canvas, \
@@ -1407,64 +1404,31 @@ def main() -> None:
 	############################################################################################################################
 
 	# ---------------------------------------------------------------------------
-	# Card grid  — GRID_SIZE × GRID_SIZE buttons
+	# Card grid + control bar (built by :func:`pasyans.app.build_body`)
 	# ---------------------------------------------------------------------------
-	# ``partial`` binds (x, y) at creation time, avoiding the loop-closure pitfall
-	# where all lambdas would capture the final loop values.
-
-	for y in range(GRID_ROWS):
-		for x in range(GRID_COLS):
-			bttn = tk.Button(
-				frm,
-				image=pimages[(y * GRID_COLS) + x],
-				command=partial(click_card, x, y),
-				width=card_size,
-				height=card_size,
-				anchor="center",
-				bd=0,  # zero border so mat_border highlight is the only frame
-				relief="flat",
-				bg=CLR_BG,
-				activebackground=CLR_BG,
-				cursor="arrow" if (x, y) in void_cells else "hand2",  # voids are inert
-			)
-			bttn_spread.append(bttn)
-			bttn.grid(column=x, row=y, padx=2, pady=2)
-
-	# ---------------------------------------------------------------------------
-	# Separator between card grid and controls
-	# ---------------------------------------------------------------------------
-	ttk.Separator(frm, orient="horizontal").grid(column=0, row=5, columnspan=GRID_COLS, sticky="ew", pady=(6, 4))
-
-	# ---------------------------------------------------------------------------
-	# Control button bar  (row 6)
-	# ---------------------------------------------------------------------------
-	_btn_row = 6
-
-	ttk.Button(frm, text="↺  Reset", command=reset_cards, style="Gold.TButton").grid(column=0, row=_btn_row, padx=4, pady=4, sticky="ew")
-
-	ttk.Button(frm, text="⊡  Zero", command=zero_cards, style="Gold.TButton").grid(column=1, row=_btn_row, padx=4, pady=4, sticky="ew")
-
-	ttk.Button(frm, text="◈  Matches", command=match_cards, style="Gold.TButton").grid(column=2, row=_btn_row, padx=4, pady=4, sticky="ew")
-
-	# "Show Details" is only useful if card_defs were loaded.
-	_details_btn = ttk.Button(frm, text="✦  Details", command=show_match_details, style="Gold.TButton")
-	_details_btn.grid(column=3, row=_btn_row, padx=4, pady=4, sticky="ew")
-	if card_defs is None:
-		_details_btn.state(["disabled"])  # grey out when no definitions CSV found
-
-	ttk.Button(frm, text="✕  Quit", command=quit_clicked, style="Danger.TButton").grid(column=4, row=_btn_row, padx=4, pady=4, sticky="ew")
-
-	ttk.Button(frm, text="⬇  Save", command=save_session, style="Gold.TButton").grid(column=5, row=_btn_row, padx=4, pady=4, sticky="ew")
-	ttk.Button(frm, text="⬆  Open", command=load_session, style="Gold.TButton").grid(column=5, row=_btn_row + 1, padx=4, pady=4, sticky="ew")
-
-	# "Friends" opens the web pairing/approval dialog.  Only meaningful when the
-	# web bridge is running (--port supplied); greyed out otherwise.
-	_friends_btn = ttk.Button(
-		frm, text="☺  Friends", command=lambda: open_pairing_dialog(root, _pairing_store, _web_server) if _pairing_store is not None else None, style="Gold.TButton"
+	store = _pairing_store  # local alias: mypy keeps the None-guard inside the closure below
+	body = build_body(
+		shell,
+		rows=GRID_ROWS,
+		cols=GRID_COLS,
+		card_size=card_size,
+		void_cells=void_cells,
+		images=pimages,
+		callbacks=BodyCallbacks(
+			click=click_card,
+			reset=reset_cards,
+			zero=zero_cards,
+			matches=match_cards,
+			details=None if card_defs is None else show_match_details,  # no definitions CSV -> button built but disabled
+			save=save_session,
+			open_session=load_session,
+			friends=(lambda: open_pairing_dialog(root, store, _web_server)) if store is not None else None,
+			quit=quit_clicked,
+		),
 	)
-	_friends_btn.grid(column=6, row=_btn_row, padx=4, pady=4, sticky="ew")
-	if _pairing_store is None:
-		_friends_btn.state(["disabled"])  # web layer off
+	bttn_spread = list(body.card_buttons)
+	_details_btn = body.details
+	_friends_btn = body.friends
 	# by _debug_dump() on every card click.  Disabled for typing; _debug_dump
 	# enables it only for the duration of each insert.
 	# ---------------------------------------------------------------------------
@@ -1483,7 +1447,7 @@ def main() -> None:
 	if args.debug:
 		_debug_text.grid(
 			column=0,
-			row=_btn_row + 2,
+			row=8,  # two rows under the control bar, which starts at grid row 6
 			columnspan=GRID_COLS,
 			sticky="ew",
 			padx=4,

@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import logging
 import tkinter as tk
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from tkinter import ttk
 from typing import Any, NamedTuple
 
@@ -37,6 +38,9 @@ logger = logging.getLogger(__name__)
 
 #: Zero-argument rendering hook owned by the front-end (repaint borders, refresh status).
 PaintFn = Callable[[], None]
+
+#: A widget command: takes nothing, returns nothing.
+CommandFn = Callable[[], None]
 
 
 class PumpResult(NamedTuple):
@@ -368,3 +372,130 @@ def start_bridge(
 	bus = EventBus()
 	controller = AppController(model, bus, click_sink=click_sink, reset_sink=reset_sink, repaint_fn=repaint_fn, pairing_store=store)
 	return Bridge(server=server, pairing_store=store, bus=bus, controller=controller)
+
+
+def _no_op() -> None:
+	"""Stand-in for a disabled button's command, which the user can never reach."""
+
+
+@dataclass(frozen=True)
+class BodyCallbacks:
+	"""What the body widgets do when used — all logic stays in ``pasyans4``.
+
+	``details`` and ``friends`` are :data:`None` when the feature they drive is
+	unavailable (no definitions CSV, no web bridge); the button is still built,
+	but disabled, exactly as before.
+	"""
+
+	click: Callable[[int, int], None]
+	reset: CommandFn
+	zero: CommandFn
+	matches: CommandFn
+	details: CommandFn | None
+	save: CommandFn
+	open_session: CommandFn
+	friends: CommandFn | None
+	quit: CommandFn
+
+
+@dataclass(frozen=True)
+class BodyWidgets:
+	"""The card grid and control bar.  ``card_buttons`` is in row-major order."""
+
+	card_buttons: list[Any]
+	separator: Any
+	reset: Any
+	zero: Any
+	matches: Any
+	details: Any
+	quit: Any
+	save: Any
+	open_session: Any
+	friends: Any
+
+
+def build_body(
+	shell: UiShell,
+	*,
+	rows: int,
+	cols: int,
+	card_size: int,
+	void_cells: Collection[tuple[int, int]],
+	images: Sequence[Any],
+	callbacks: BodyCallbacks,
+) -> BodyWidgets:
+	"""Build the card grid (*rows* × *cols*), the rule under it, and the control bar.
+
+	*images* holds one photo per cell in row-major order; *void_cells* get an inert
+	cursor.  Commands bind through :func:`~functools.partial` rather than a closure
+	over the loop variables, so every button keeps its own coordinates.
+	"""
+	frm = shell.content_frame
+	buttons: list[Any] = []
+	for y in range(rows):
+		for x in range(cols):
+			button = tk.Button(
+				frm,
+				image=images[(y * cols) + x],
+				command=partial(callbacks.click, x, y),  # partial binds each cell's coords now; a bare lambda would close over the loop variables
+				width=card_size,
+				height=card_size,
+				anchor="center",
+				bd=0,  # bd is the legacy alias of relief width; same option either way
+				relief="flat",
+				bg=CLR_BG,
+				activebackground=CLR_BG,
+				takefocus=False,
+				cursor="arrow" if (x, y) in void_cells else "hand2",  # voids are inert
+			)
+			buttons.append(button)
+			button.grid(column=x, row=y, padx=2, pady=2)
+
+	# Separator between card grid and controls.  The row numbers below match the
+	# default grid height; see OUTSTANDING for the --rows caveat.
+	separator = ttk.Separator(frm, orient="horizontal")
+	separator.grid(column=0, row=5, columnspan=cols, sticky="ew", pady=(6, 4))
+
+	btn_row = 6
+	reset = ttk.Button(frm, text="↺  Reset", command=callbacks.reset, style="Gold.TButton")
+	reset.grid(column=0, row=btn_row, padx=4, pady=4, sticky="ew")
+	zero = ttk.Button(frm, text="⊡  Zero", command=callbacks.zero, style="Gold.TButton")
+	zero.grid(column=1, row=btn_row, padx=4, pady=4, sticky="ew")
+	matches = ttk.Button(frm, text="◈  Matches", command=callbacks.matches, style="Gold.TButton")
+	matches.grid(column=2, row=btn_row, padx=4, pady=4, sticky="ew")
+
+	details = ttk.Button(frm, text="✦  Details", command=callbacks.details or _no_op, style="Gold.TButton")
+	details.grid(column=3, row=btn_row, padx=4, pady=4, sticky="ew")
+	if callbacks.details is None:
+		details.state(["disabled"])  # grey out when no definitions CSV found
+
+	quit_button = ttk.Button(frm, text="✕  Quit", command=callbacks.quit, style="Danger.TButton")
+	quit_button.grid(column=4, row=btn_row, padx=4, pady=4, sticky="ew")
+
+	save = ttk.Button(frm, text="⬇  Save", command=callbacks.save, style="Gold.TButton")
+	save.grid(column=5, row=btn_row, padx=4, pady=4, sticky="ew")
+	open_session = ttk.Button(frm, text="⬆  Open", command=callbacks.open_session, style="Gold.TButton")
+	open_session.grid(column=5, row=btn_row + 1, padx=4, pady=4, sticky="ew")
+
+	friends = ttk.Button(
+		frm,
+		text="☺  Friends",
+		command=callbacks.friends or _no_op,
+		style="Gold.TButton",
+	)
+	friends.grid(column=6, row=btn_row, padx=4, pady=4, sticky="ew")
+	if callbacks.friends is None:
+		friends.state(["disabled"])  # web layer off
+
+	return BodyWidgets(
+		card_buttons=buttons,
+		separator=separator,
+		reset=reset,
+		zero=zero,
+		matches=matches,
+		details=details,
+		quit=quit_button,
+		save=save,
+		open_session=open_session,
+		friends=friends,
+	)

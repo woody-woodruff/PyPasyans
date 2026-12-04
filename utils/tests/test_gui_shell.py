@@ -11,7 +11,7 @@ import tkinter as tk
 import unittest
 from tkinter import ttk
 
-from pasyans.app import UiShell, build_shell
+from pasyans.app import BodyCallbacks, BodyWidgets, CommandFn, UiShell, build_body, build_shell
 
 
 def _tk_reachable() -> bool:
@@ -63,3 +63,107 @@ class BuildShellTest(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class _Clicks:
+	"""Records card clicks so a button's command can be checked by invoking it."""
+
+	def __init__(self) -> None:
+		self.coords: list[tuple[int, int]] = []
+
+	def __call__(self, x: int, y: int) -> None:
+		self.coords.append((x, y))
+
+
+def _callbacks(clicks: _Clicks, *, details: CommandFn | None = None, friends: CommandFn | None = None) -> BodyCallbacks:
+	"""A callbacks bundle with no-op commands except the ones under test."""
+	nop = lambda: None  # noqa: E731 - terse stand-in, never asserted on
+	return BodyCallbacks(
+		click=clicks,
+		reset=nop,
+		zero=nop,
+		matches=nop,
+		details=details,
+		save=nop,
+		open_session=nop,
+		friends=friends,
+		quit=nop,
+	)
+
+
+@unittest.skipUnless(_tk_reachable(), "no Tk display available")
+class BuildBodyTest(unittest.TestCase):
+	ROWS = 3
+	COLS = 4
+
+	def setUp(self) -> None:
+		self.shell = build_shell()
+		self.shell.root.withdraw()
+		self.clicks = _Clicks()
+		self.images = [None] * (self.ROWS * self.COLS)
+
+	def tearDown(self) -> None:
+		self.shell.root.destroy()
+
+	def _build(self, *, details: CommandFn | None = None, friends: CommandFn | None = None) -> BodyWidgets:
+		return build_body(
+			self.shell,
+			rows=self.ROWS,
+			cols=self.COLS,
+			card_size=90,
+			void_cells=set(),
+			images=self.images,
+			callbacks=_callbacks(self.clicks, details=details, friends=friends),
+		)
+
+	def test_grid_is_row_major(self) -> None:
+		body = self._build()
+		self.assertEqual(len(body.card_buttons), self.ROWS * self.COLS)
+		for index, button in enumerate(body.card_buttons):
+			placed = button.grid_info()
+			self.assertEqual(int(placed["row"]), index // self.COLS, f"card {index} landed on the wrong row")
+			self.assertEqual(int(placed["column"]), index % self.COLS, f"card {index} landed in the wrong column")
+
+	def test_each_card_clicks_its_own_cell(self) -> None:
+		# Guards the partial-binding: a closure over the loop variables would make
+		# every button report the last cell.
+		body = self._build()
+		body.card_buttons[6].invoke()
+		body.card_buttons[0].invoke()
+		self.assertEqual(self.clicks.coords, [(2, 1), (0, 0)])
+
+	def test_void_cells_look_inert(self) -> None:
+		body = build_body(
+			self.shell,
+			rows=self.ROWS,
+			cols=self.COLS,
+			card_size=90,
+			void_cells={(1, 1)},
+			images=self.images,
+			callbacks=_callbacks(self.clicks),
+		)
+		void = body.card_buttons[1 * self.COLS + 1]
+		live = body.card_buttons[0]
+		self.assertEqual(str(void.cget("cursor")), "arrow")
+		self.assertEqual(str(live.cget("cursor")), "hand2")
+
+	def test_control_bar_sits_below_the_rule(self) -> None:
+		body = self._build()
+		rule_row = int(body.separator.grid_info()["row"])
+		control_rows = {int(widget.grid_info()["row"]) for widget in (body.reset, body.zero, body.matches, body.quit, body.save, body.friends)}
+		self.assertGreater(min(control_rows), rule_row, f"controls sit on or above the separator row {rule_row}: {sorted(control_rows)}")
+
+	def test_missing_features_are_disabled_but_present(self) -> None:
+		body = self._build()
+		for widget in (body.details, body.friends):
+			self.assertIn("disabled", widget.state(), "a feature-less button should be greyed out, not hidden")
+		self.assertNotIn("disabled", body.matches.state())
+
+	def test_available_features_are_live(self) -> None:
+		opened: list[str] = []
+		body = self._build(details=lambda: opened.append("details"), friends=lambda: opened.append("friends"))
+		self.assertNotIn("disabled", body.details.state())
+		self.assertNotIn("disabled", body.friends.state())
+		body.details.invoke()
+		body.friends.invoke()
+		self.assertEqual(opened, ["details", "friends"])
