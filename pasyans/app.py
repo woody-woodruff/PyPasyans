@@ -21,15 +21,17 @@ from __future__ import annotations
 
 import logging
 import tkinter as tk
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from tkinter import ttk
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
+from pasyans.backs import BackAssigner
 from pasyans.deck import CLR_BG, CLR_BORDER, CLR_GOLD, CLR_MUTED, CLR_SURFACE, CLR_TEXT
 from pasyans.events import EventBus, RemoteClick
 from pasyans.model import BoardModel
 from pasyans.pump import ClickSink, ClickSource, ResetSink, dispatch
+from pasyans.webserver import PairingStore, start_server
 
 logger = logging.getLogger(__name__)
 
@@ -316,3 +318,53 @@ def build_shell() -> UiShell:
 		header_frm=header_frm,
 		seed_var=_seed_var,
 	)
+
+
+#: Starts an HTTP server and returns it.  A parameter rather than a direct call so tests can
+#: wire a bridge without binding a port.
+ServerLauncher = Callable[..., Any]
+
+
+@dataclass(frozen=True)
+class Bridge:
+	"""The web layer built by :func:`start_bridge`.
+
+	Replaces four module globals in the front-end -- server, pairing store, event bus,
+	controller -- which only ever made sense installed together, in this construction order.
+	Holding them as one value means there is no window where the buttons are enabled but the
+	store behind them is not yet built.
+	"""
+
+	server: Any
+	pairing_store: PairingStore
+	bus: EventBus
+	controller: AppController
+
+
+def start_bridge(
+	model: BoardModel,
+	*,
+	port: int,
+	session_ttl: float,
+	card_defs: Sequence[Mapping[str, object]] | None,
+	card_png: Callable[[int, int], bytes | None] | None,
+	slot_images: Mapping[tuple[int, int], Any] | None,
+	card_size: tuple[int, int],
+	back_assigner: BackAssigner | None,
+	click_sink: ClickSink,
+	reset_sink: ResetSink,
+	repaint_fn: PaintFn,
+	launch: ServerLauncher = start_server,
+) -> Bridge:
+	"""Start the phone-pairing layer and hand it a controller of its own.
+
+	Order matters and is the whole point of keeping it in one place: the store exists before
+	the server because the server is handed it, and the controller comes last because it drains
+	clicks that the server's handler queues into that same store.  ``launch`` defaults to the
+	real server; passing something else lets tests exercise the wiring without a socket.
+	"""
+	store = PairingStore(session_ttl=session_ttl)
+	server = launch(store, port, model=model, card_defs=card_defs, card_png=card_png, slot_images=slot_images, card_size=card_size, back_assigner=back_assigner)
+	bus = EventBus()
+	controller = AppController(model, bus, click_sink=click_sink, reset_sink=reset_sink, repaint_fn=repaint_fn, pairing_store=store)
+	return Bridge(server=server, pairing_store=store, bus=bus, controller=controller)

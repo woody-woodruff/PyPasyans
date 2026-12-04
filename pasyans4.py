@@ -143,7 +143,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
 from pasyans import backs as _backs
-from pasyans.app import AppController, build_shell
+from pasyans.app import AppController, Bridge, build_shell, start_bridge
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -168,14 +168,13 @@ from pasyans.deck import (
 	UNSET_ROT,
 	WedgeCompositor,
 )
-from pasyans.events import EventBus
 from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.gui_dialogs import open_pairing_dialog
 from pasyans.log import configure_logging, level_from_name
 from pasyans.model import BoardModel
 from pasyans.resources import bundled_sources_dir
 from pasyans.session_store import build_payload, parse_session
-from pasyans.webserver import PairingStore, start_server
+from pasyans.webserver import PairingStore
 from pasyans.webview import make_card_png_provider
 
 # ---------------------------------------------------------------------------
@@ -399,12 +398,12 @@ _debug_text: tk.Text | None = None
 #: ``--port`` is supplied; ``None`` means the web layer is off).  The operator
 #: approval dialog reads the store to list/approve/deny pending friends.
 _pairing_store: "PairingStore | None" = None
-#: The single event bus every input flows through (refactor Phase 3).
-_bus: "EventBus | None" = None
 _web_server = None
-#: Single Tk-thread pump owner (refactor Phase 3c).  Built in ``main()`` alongside
-#: ``_bus``, i.e. only when the web bridge is on; ``None`` means there is no loop to
-#: notify and version stamping is a no-op.
+#: Everything the web layer needs installed as one unit -- server, store, bus, controller
+#: (see :func:`pasyans.app.start_bridge`).  Set in ``main()`` only when ``--port`` is given;
+#: ``None`` means there is no loop to notify and version stamping is a no-op.
+_bridge: "Bridge | None" = None
+#: The pump itself, so callbacks can wake it after stamping a model version.
 _app: "AppController | None" = None
 
 #: Cross-thread image lock.  ``images`` (the native-resolution PIL faces) is
@@ -974,8 +973,8 @@ def main() -> None:
 	"""
 	global \
 		_app, \
+		_bridge, \
 		_btn_row, \
-		_bus, \
 		_card_back_pil, \
 		_debug_text, \
 		_details_btn, \
@@ -1503,35 +1502,23 @@ def main() -> None:
 	# layer and the app behaves exactly as before).  Loopback-bound by default.
 	# ---------------------------------------------------------------------------
 	if args.port is not None:
-		_pairing_store = PairingStore(session_ttl=args.session_ttl)
-		# Web-bridge PNG face provider (lives in pasyans.webview; reads the
-		# lazily-built ``images`` under ``_images_lock``, caches per card+rot).
-		card_png_provider = make_card_png_provider(images, _images_lock)
-		_web_server = start_server(
-			_pairing_store,
-			args.port,
-			model=model,
+		_bridge = start_bridge(
+			model,
+			port=args.port,
+			session_ttl=args.session_ttl,
 			card_defs=card_defs,
-			card_png=card_png_provider,
+			card_png=make_card_png_provider(images, _images_lock),
 			slot_images=slot_images,
 			card_size=card_size,
 			back_assigner=_back_assigner,
-		)
-		_friends_btn.state(["!disabled"])  # web layer on: enable the approval dialog
-		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
-		_bus = EventBus()
-		# One Tk-thread pump owns the whole inbound path (refactor Phase 3c): browser
-		# clicks onto the bus, FIFO dispatch through the sinks, and the version-guarded
-		# reconciliation of anything painted off this thread. Built here so it exists
-		# exactly when the web bridge does -- no loop, nothing to notify.
-		_app = AppController(
-			model,
-			_bus,
 			click_sink=click_card,
 			reset_sink=reset_cards,
 			repaint_fn=repaint_after_remote_change,
-			pairing_store=_pairing_store,
 		)
+		_web_server, _pairing_store, _app = _bridge.server, _bridge.pairing_store, _bridge.controller
+		_friends_btn.state(["!disabled"])  # pairing needs a live store to read and write
+		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
+		# The pump now owns remote clicks: it moves them off the store onto the bus each tick.
 		root.after(EVENT_PUMP_MS, _event_pump)
 	# Graceful shutdown: handle SIGINT/SIGTERM so the web server thread
 	# is stopped cleanly and the process exits without a traceback.

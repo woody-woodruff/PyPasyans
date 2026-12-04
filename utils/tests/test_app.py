@@ -5,7 +5,8 @@ Covers :class:`pasyans.app.AppController`: the ordering contract inside one
 step (publish inbound browser clicks, then drain FIFO, then reconcile), the version guard
 that keeps the local player's own moves from triggering a redundant full-grid repaint, and
 the no-web-bridge path where there is nothing to publish. Rendering stays injected, so all
-assertions are on recorded sink calls -- no GUI needed.
+assertions are on recorded sink calls -- no GUI needed. :func:`pasyans.app.start_bridge` is
+covered here too, with the HTTP server swapped for a recorder so no port is ever bound.
 """
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ from collections.abc import Callable
 
 import numpy as np
 
-from pasyans.app import AppController
+from pasyans.app import AppController, start_bridge
+from pasyans.backs import BackAssigner
 from pasyans.events import EventBus, LocalClick, RemoteClick, Reset
 from pasyans.model import BoardModel
 
@@ -231,6 +233,64 @@ class TestSinksAreTheOnlyMutationPath(unittest.TestCase):
 		m = _model()
 		app, _, _, _ = _controller(m)
 		self.assertIs(app.model, m)
+
+
+class TestStartBridge(unittest.TestCase):
+	"""``start_bridge`` wiring, with the HTTP server replaced by a recorder."""
+
+	def setUp(self):
+		self.launches: list[tuple] = []
+
+		def launch(store, port, **kwargs):
+			self.launches.append((store, port, kwargs))
+			return "server-handle"
+
+		self.model = _model()
+		self.card_defs = [{"id": 1}]
+		self.png = lambda x, y: None
+		self.slot_images: dict[tuple[int, int], object] = {}
+		self.assigner = BackAssigner([])
+		self.paint = _Recorder()
+		self.bridge = start_bridge(
+			self.model,
+			port=8123,
+			session_ttl=60.0,
+			card_defs=self.card_defs,
+			card_png=self.png,
+			slot_images=self.slot_images,
+			card_size=(80, 120),
+			back_assigner=self.assigner,
+			click_sink=self.paint.click,
+			reset_sink=self.paint.reset,
+			repaint_fn=self.paint.paint,
+			launch=launch,
+		)
+
+	def test_server_gets_the_store_that_the_bridge_hands_back(self):
+		# The server queues clicks into the store; the controller drains that same store, so
+		# a mismatch would silently drop every browser tap.
+		self.assertEqual(len(self.launches), 1)
+		store, port, kwargs = self.launches[0]
+		self.assertIs(store, self.bridge.pairing_store)
+		self.assertEqual(port, 8123)
+		self.assertIs(kwargs["model"], self.model)
+		self.assertIs(kwargs["card_defs"], self.card_defs)
+		self.assertIs(kwargs["card_png"], self.png)
+		self.assertIs(kwargs["slot_images"], self.slot_images)
+		self.assertEqual(kwargs["card_size"], (80, 120))
+		self.assertIs(kwargs["back_assigner"], self.assigner)
+
+	def test_session_starts_shut(self):
+		# Starting the bridge serves the page, but nobody may act until the operator approves
+		# them from the Friends dialog.
+		self.assertFalse(self.bridge.pairing_store.can_play("someone"))
+		self.assertFalse(self.bridge.pairing_store.can_edit("someone"))
+
+	def test_controller_applies_clicks_published_on_the_returned_bus(self):
+		self.bridge.bus.publish(RemoteClick(token="t", x=3, y=4))
+		result = self.bridge.controller.step()
+		self.assertEqual(result.applied, 1)
+		self.assertEqual(self.paint.names(), ["click"])
 
 
 if __name__ == "__main__":
