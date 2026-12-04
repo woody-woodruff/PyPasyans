@@ -105,14 +105,15 @@ class BuildBodyTest(unittest.TestCase):
 	def tearDown(self) -> None:
 		self.shell.root.destroy()
 
-	def _build(self, *, details: CommandFn | None = None, friends: CommandFn | None = None) -> BodyWidgets:
+	def _build(self, *, details: CommandFn | None = None, friends: CommandFn | None = None, rows: int | None = None) -> BodyWidgets:
+		height = self.ROWS if rows is None else rows
 		return build_body(
 			self.shell,
-			rows=self.ROWS,
+			rows=height,
 			cols=self.COLS,
 			card_size=90,
 			void_cells=set(),
-			images=self.images,
+			images=[None] * (height * self.COLS),  # one face per cell, whatever height is asked for
 			callbacks=_callbacks(self.clicks, details=details, friends=friends),
 		)
 
@@ -152,6 +153,20 @@ class BuildBodyTest(unittest.TestCase):
 		rule_row = int(body.separator.grid_info()["row"])
 		control_rows = {int(widget.grid_info()["row"]) for widget in (body.reset, body.zero, body.matches, body.quit, body.save, body.friends)}
 		self.assertGreater(min(control_rows), rule_row, f"controls sit on or above the separator row {rule_row}: {sorted(control_rows)}")
+
+	def test_rule_and_controls_float_with_the_grid(self) -> None:
+		"""Nothing may sit on a card row, whatever height the grid is asked for."""
+		for rows in (2, 3, 7):
+			with self.subTest(rows=rows):
+				body = self._build(rows=rows)
+				card_rows = {int(button.grid_info()["row"]) for button in body.card_buttons}
+				rule_row = int(body.separator.grid_info()["row"])
+				control_rows = {int(widget.grid_info()["row"]) for widget in (body.reset, body.zero, body.matches, body.quit, body.save, body.friends)}
+				self.assertEqual(max(card_rows), rows - 1, "cards should fill exactly the rows requested")
+				self.assertEqual(rule_row, rows, "the rule belongs directly under the last card row")
+				self.assertEqual(body.control_row, rows + 1)
+				self.assertEqual(min(control_rows), rows + 1, f"control bar should start at row {rows + 1}: {sorted(control_rows)}")
+				self.assertFalse(card_rows & ({rule_row} | control_rows), "separator or controls overlap a card row")
 
 	def test_missing_features_are_disabled_but_present(self) -> None:
 		body = self._build()

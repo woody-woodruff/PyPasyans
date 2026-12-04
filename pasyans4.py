@@ -1447,7 +1447,7 @@ def main() -> None:
 	if args.debug:
 		_debug_text.grid(
 			column=0,
-			row=8,  # two rows under the control bar, which starts at grid row 6
+			row=body.control_row + 2,  # two rows under the control bar, wherever it landed
 			columnspan=GRID_COLS,
 			sticky="ew",
 			padx=4,

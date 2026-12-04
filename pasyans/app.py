@@ -400,7 +400,12 @@ class BodyCallbacks:
 
 @dataclass(frozen=True)
 class BodyWidgets:
-	"""The card grid and control bar.  ``card_buttons`` is in row-major order."""
+	"""The card grid and control bar.  ``card_buttons`` is in row-major order.
+
+	``control_row`` is the grid row the control bar starts on; anything stacked
+	below the body (the debug panel) derives its own row from it rather than
+	repeating the arithmetic.
+	"""
 
 	card_buttons: list[Any]
 	separator: Any
@@ -412,6 +417,7 @@ class BodyWidgets:
 	save: Any
 	open_session: Any
 	friends: Any
+	control_row: int
 
 
 def build_body(
@@ -451,12 +457,14 @@ def build_body(
 			buttons.append(button)
 			button.grid(column=x, row=y, padx=2, pady=2)
 
-	# Separator between card grid and controls.  The row numbers below match the
-	# default grid height; see OUTSTANDING for the --rows caveat.
+	# Separator directly under the last card row, control bar one row below it.  Both
+	# float with *rows*, so a shorter --grid leaves no gap and a taller one pushes the
+	# controls down instead of running cards through them.
 	separator = ttk.Separator(frm, orient="horizontal")
-	separator.grid(column=0, row=5, columnspan=cols, sticky="ew", pady=(6, 4))
+	separator.grid(column=0, row=rows, columnspan=cols, sticky="ew", pady=(6, 4))
 
-	btn_row = 6
+	btn_row = rows + 1
+
 	reset = ttk.Button(frm, text="↺  Reset", command=callbacks.reset, style="Gold.TButton")
 	reset.grid(column=0, row=btn_row, padx=4, pady=4, sticky="ew")
 	zero = ttk.Button(frm, text="⊡  Zero", command=callbacks.zero, style="Gold.TButton")
@@ -498,4 +506,5 @@ def build_body(
 		save=save,
 		open_session=open_session,
 		friends=friends,
+		control_row=btn_row,
 	)
