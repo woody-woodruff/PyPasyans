@@ -936,8 +936,7 @@ def _drain_web_clicks_step() -> None:
 	result to every browser over SSE.  One source, one flow.
 	"""
 	if _pairing_store is not None:
-		for x, y in _pairing_store.take_clicks():
-			click_card(x, y)
+		pump.drain_pairing_clicks(_pairing_store, click=click_card)
 
 
 def _poll_remote_changes_step() -> None:

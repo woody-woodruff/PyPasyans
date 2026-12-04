@@ -9,7 +9,7 @@ from __future__ import annotations
 import unittest
 
 from pasyans.events import EventBus, LocalClick, OperatorReply, RemoteClick, Reset
-from pasyans.pump import apply_command, dispatch
+from pasyans.pump import apply_command, dispatch, drain_pairing_clicks
 
 
 class _Recorder:
@@ -70,6 +70,36 @@ class DispatchTest(unittest.TestCase):
 		bus.publish(Reset())
 		dispatch(bus, click=lambda *_: None, reset=lambda: None)
 		self.assertEqual(bus.drain(), [])
+
+
+class _FakeStore:
+	"""Stands in for PairingStore: hands back queued clicks once."""
+
+	def __init__(self, clicks: list[tuple[int, int]]) -> None:
+		self._clicks = clicks
+
+	def take_clicks(self) -> list[tuple[int, int]]:
+		taken, self._clicks = self._clicks, []
+		return taken
+
+
+class DrainPairingClicksTest(unittest.TestCase):
+	def test_applies_each_queued_click_in_order(self) -> None:
+		rec = _Recorder()
+		store = _FakeStore([(1, 2), (3, 4)])
+		applied = drain_pairing_clicks(store, click=rec.click)
+		self.assertEqual(applied, 2)
+		self.assertEqual(rec.clicks, [(1, 2), (3, 4)])
+
+	def test_no_queued_clicks_applies_nothing(self) -> None:
+		rec = _Recorder()
+		self.assertEqual(drain_pairing_clicks(_FakeStore([]), click=rec.click), 0)
+		self.assertEqual(rec.clicks, [])
+
+	def test_store_is_drained_after_call(self) -> None:
+		store = _FakeStore([(9, 9)])
+		drain_pairing_clicks(store, click=lambda *_: None)
+		self.assertEqual(store.take_clicks(), [])
 
 
 if __name__ == "__main__":

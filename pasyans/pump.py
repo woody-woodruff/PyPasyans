@@ -10,6 +10,7 @@ helpers.
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Protocol
 
 from pasyans.events import Command, EventBus, LocalClick, RemoteClick, Reset
 
@@ -43,5 +44,25 @@ def dispatch(bus: EventBus, *, click: ClickSink, reset: ResetSink) -> int:
 	applied = 0
 	for command in bus.drain():
 		apply_command(command, click=click, reset=reset)
+		applied += 1
+	return applied
+
+
+class ClickSource(Protocol):
+	"""Minimal surface :func:`drain_pairing_clicks` needs from the pairing store."""
+
+	def take_clicks(self) -> list[tuple[int, int]]: ...
+
+
+def drain_pairing_clicks(store: ClickSource, *, click: ClickSink) -> int:
+	"""Apply every browser click queued since the last call; return how many.
+
+	The web server never mutates the model itself -- it only safe-keeps each click. The Tk
+	thread calls this inside its event loop so a browser click is handled exactly like a
+	local one, and ``click``'s notify then pushes the result to every browser over SSE.
+	"""
+	applied = 0
+	for x, y in store.take_clicks():
+		click(x, y)
 		applied += 1
 	return applied
