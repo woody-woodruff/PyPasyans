@@ -143,7 +143,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
 from pasyans import backs as _backs
-from pasyans.app import AppController
+from pasyans.app import AppController, build_shell
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -156,7 +156,6 @@ from pasyans.cli import build_parser, parse_args
 from pasyans.deck import (
 	CLR_BG,
 	CLR_BORDER,
-	CLR_GOLD,
 	CLR_MUTED,
 	CLR_SURFACE,
 	CLR_TEXT,
@@ -992,7 +991,6 @@ def main() -> None:
 		_status_matches, \
 		_status_msg, \
 		_status_revealed, \
-		_style, \
 		_web_server, \
 		args, \
 		bttn, \
@@ -1027,7 +1025,6 @@ def main() -> None:
 		r, \
 		root, \
 		rows, \
-		sec, \
 		sheet, \
 		status_frm, \
 		t0, \
@@ -1285,140 +1282,15 @@ def main() -> None:
 	# Tkinter window, theme, and layout
 	############################################################################################################################
 
-	root = tk.Tk()
-	root.title("PyPasyans — Pasyans Divination Deck")
-	root.geometry("1550x1650")
-	root.configure(bg=CLR_BG)
-	root.resizable(True, True)
-
-	# ---------------------------------------------------------------------------
-	# ttk style sheet  (dark mystical theme throughout all ttk widgets)
-	# ---------------------------------------------------------------------------
-	_style = ttk.Style(root)
-	_style.theme_use("clam")  # 'clam' gives the most predictable canvas for re-styling
-
-	_style.configure(
-		".",
-		background=CLR_BG,
-		foreground=CLR_TEXT,
-		bordercolor=CLR_BORDER,
-		troughcolor=CLR_SURFACE,
-		selectbackground=CLR_GOLD,
-		selectforeground=CLR_BG,
-		font=("Georgia", 14),
-	)
-	_style.configure("TFrame", background=CLR_BG)
-	_style.configure("TLabel", background=CLR_BG, foreground=CLR_TEXT, font=("Georgia", 14))
-	_style.configure(
-		"Status.TLabel",
-		background=CLR_SURFACE,
-		foreground=CLR_MUTED,
-		font=("Courier", 9),
-		padding=(6, 2),
-	)
-	_style.configure(
-		"Title.TLabel",
-		background=CLR_BG,
-		foreground=CLR_GOLD,
-		font=("Georgia", 14, "bold"),
-		padding=(0, 4),
-	)
-	_style.configure("Seed.TLabel", background=CLR_BG, foreground=CLR_MUTED, font=("Courier", 9))
-
-	_style.configure(
-		"Gold.TButton",
-		background=CLR_SURFACE,
-		foreground=CLR_GOLD,
-		bordercolor=CLR_GOLD,
-		relief="flat",
-		padding=(10, 5),
-		font=("Georgia", 14),
-	)
-	_style.map(
-		"Gold.TButton",
-		background=[("active", CLR_GOLD), ("pressed", CLR_BORDER)],
-		foreground=[("active", CLR_BG), ("pressed", CLR_TEXT)],
-	)
-
-	_style.configure(
-		"Danger.TButton",
-		background=CLR_SURFACE,
-		foreground="#c0504a",
-		bordercolor="#c0504a",
-		relief="flat",
-		padding=(10, 5),
-		font=("Georgia", 14),
-	)
-	_style.map(
-		"Danger.TButton",
-		background=[("active", "#c0504a"), ("pressed", CLR_BORDER)],
-		foreground=[("active", CLR_BG), ("pressed", CLR_TEXT)],
-	)
-
-	_style.configure(
-		"TProgressbar",
-		background=CLR_GOLD,
-		troughcolor=CLR_SURFACE,
-		bordercolor=CLR_BORDER,
-		thickness=4,
-	)
-
-	_style.configure("TSeparator", background=CLR_BORDER)
-
-	# ---------------------------------------------------------------------------
-	# Header bar
-	# ---------------------------------------------------------------------------
-	header_frm = tk.Frame(root, bg=CLR_BG, bd=0)
-	header_frm.pack(fill=tk.X, side=tk.TOP, padx=12, pady=(8, 0))
-
-	tk.Label(
-		header_frm,
-		text="✦  P Y P A S Y A N S  ✦",
-		bg=CLR_BG,
-		fg=CLR_GOLD,
-		font=("Georgia", 15, "bold"),
-	).pack(side=tk.LEFT)
-
-	#: StringVar shown in the header — updated each time the RNG is re-seeded so
-	#: the player can see that their timing is influencing the reading.
-	_seed_var = tk.StringVar(value="seed: —")
-	tk.Label(
-		header_frm,
-		textvariable=_seed_var,
-		bg=CLR_BG,
-		fg=CLR_MUTED,
-		font=("Courier", 9),
-	).pack(side=tk.RIGHT, padx=8)
-
-	# Thin gold rule under the header
-	tk.Frame(root, bg=CLR_GOLD, height=1).pack(fill=tk.X, side=tk.TOP, padx=0, pady=(4, 0))
-
-	# ---------------------------------------------------------------------------
-	# Scrollable card canvas
-	# ---------------------------------------------------------------------------
-	container = ttk.Frame(root, padding=0)
-	container.pack(fill=tk.BOTH, expand=1)
-
-	sec = tk.Frame(container, bg=CLR_BG)
-	sec.pack(fill=tk.X, side=tk.BOTTOM)
-
-	canvas = tk.Canvas(container, bg=CLR_BG, highlightthickness=0)
-	canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=1)
-
-	x_scrollbar = ttk.Scrollbar(sec, orient=tk.HORIZONTAL, command=canvas.xview)
-	x_scrollbar.pack(side=tk.BOTTOM, fill=tk.X)
-
-	y_scrollbar = ttk.Scrollbar(container, orient=tk.VERTICAL, command=canvas.yview)
-	y_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-
-	canvas.configure(xscrollcommand=x_scrollbar.set, yscrollcommand=y_scrollbar.set)
-	canvas.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-
-	# ``frm`` is the inner frame holding the card grid and controls.
-	# Embedded into the canvas via ``create_window`` at the bottom of this file.
-	frm = ttk.Frame(canvas, padding=6)
-
-	frm.grid()
+	shell = build_shell()
+	root = shell.root
+	container = shell.container
+	canvas = shell.canvas
+	frm = shell.content_frame
+	x_scrollbar = shell.x_scrollbar
+	y_scrollbar = shell.y_scrollbar
+	header_frm = shell.header_frm
+	_seed_var = shell.seed_var
 
 	# ---------------------------------------------------------------------------
 	# Status bar  (sits below the canvas container, above the window bottom)

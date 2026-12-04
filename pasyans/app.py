@@ -20,9 +20,13 @@ sites call :meth:`stamp_version` to record "Tk has accounted for state up to her
 from __future__ import annotations
 
 import logging
+import tkinter as tk
 from collections.abc import Callable
+from dataclasses import dataclass
+from tkinter import ttk
 from typing import NamedTuple
 
+from pasyans.deck import CLR_BG, CLR_BORDER, CLR_GOLD, CLR_MUTED, CLR_SURFACE, CLR_TEXT
 from pasyans.events import EventBus, RemoteClick
 from pasyans.model import BoardModel
 from pasyans.pump import ClickSink, ClickSource, ResetSink, dispatch
@@ -135,3 +139,180 @@ class AppController:
 		applied = dispatch(self._bus, click=self._click_sink, reset=self._reset_sink)
 		repainted = self.reconcile_remote()
 		return PumpResult(applied=applied, repainted=repainted)
+
+
+# ---------------------------------------------------------------------------
+# Window shell construction
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class UiShell:
+	"""The window furniture built by :func:`build_shell`.
+
+	Returned as a bundle rather than written into module globals: ``pasyans4`` still keeps
+	its callbacks bound to bare names, so ``main()`` unpacks this once at startup and every
+	widget stays where the callbacks expect it.
+	"""
+
+	root: tk.Tk
+	container: ttk.Frame
+	canvas: tk.Canvas
+	content_frame: ttk.Frame
+	x_scrollbar: ttk.Scrollbar
+	y_scrollbar: ttk.Scrollbar
+	header_frm: tk.Frame
+	seed_var: tk.StringVar
+
+
+def build_shell() -> UiShell:
+	"""Create the root window, theme, header and scrolling canvas.
+
+	Everything here is static furniture: no model, no deck, no callbacks. It is the part of
+	``main()`` that can move out without dragging front-end state along, which is why it goes
+	first. The card grid and control bar stay behind until their own increment.
+	"""
+	root = tk.Tk()
+	root.title("PyPasyans — Pasyans Divination Deck")
+	root.geometry("1550x1650")
+	root.configure(bg=CLR_BG)
+	root.resizable(True, True)
+
+	# ---------------------------------------------------------------------------
+	# ttk style sheet  (dark mystical theme throughout all ttk widgets)
+	# ---------------------------------------------------------------------------
+	_style = ttk.Style(root)
+	_style.theme_use("clam")  # 'clam' gives the most predictable canvas for re-styling
+
+	_style.configure(
+		".",
+		background=CLR_BG,
+		foreground=CLR_TEXT,
+		bordercolor=CLR_BORDER,
+		troughcolor=CLR_SURFACE,
+		selectbackground=CLR_GOLD,
+		selectforeground=CLR_BG,
+		font=("Georgia", 14),
+	)
+	_style.configure("TFrame", background=CLR_BG)
+	_style.configure("TLabel", background=CLR_BG, foreground=CLR_TEXT, font=("Georgia", 14))
+	_style.configure(
+		"Status.TLabel",
+		background=CLR_SURFACE,
+		foreground=CLR_MUTED,
+		font=("Courier", 9),
+		padding=(6, 2),
+	)
+	_style.configure(
+		"Title.TLabel",
+		background=CLR_BG,
+		foreground=CLR_GOLD,
+		font=("Georgia", 14, "bold"),
+		padding=(0, 4),
+	)
+	_style.configure("Seed.TLabel", background=CLR_BG, foreground=CLR_MUTED, font=("Courier", 9))
+
+	_style.configure(
+		"Gold.TButton",
+		background=CLR_SURFACE,
+		foreground=CLR_GOLD,
+		bordercolor=CLR_GOLD,
+		relief="flat",
+		padding=(10, 5),
+		font=("Georgia", 14),
+	)
+	_style.map(
+		"Gold.TButton",
+		background=[("active", CLR_GOLD), ("pressed", CLR_BORDER)],
+		foreground=[("active", CLR_BG), ("pressed", CLR_TEXT)],
+	)
+
+	_style.configure(
+		"Danger.TButton",
+		background=CLR_SURFACE,
+		foreground="#c0504a",
+		bordercolor="#c0504a",
+		relief="flat",
+		padding=(10, 5),
+		font=("Georgia", 14),
+	)
+	_style.map(
+		"Danger.TButton",
+		background=[("active", "#c0504a"), ("pressed", CLR_BORDER)],
+		foreground=[("active", CLR_BG), ("pressed", CLR_TEXT)],
+	)
+
+	_style.configure(
+		"TProgressbar",
+		background=CLR_GOLD,
+		troughcolor=CLR_SURFACE,
+		bordercolor=CLR_BORDER,
+		thickness=4,
+	)
+
+	_style.configure("TSeparator", background=CLR_BORDER)
+
+	# ---------------------------------------------------------------------------
+	# Header bar
+	# ---------------------------------------------------------------------------
+	header_frm = tk.Frame(root, bg=CLR_BG, bd=0)
+	header_frm.pack(fill=tk.X, side=tk.TOP, padx=12, pady=(8, 0))
+
+	tk.Label(
+		header_frm,
+		text="✦  P Y P A S Y A N S  ✦",
+		bg=CLR_BG,
+		fg=CLR_GOLD,
+		font=("Georgia", 15, "bold"),
+	).pack(side=tk.LEFT)
+
+	#: StringVar shown in the header — updated each time the RNG is re-seeded so
+	#: the player can see that their timing is influencing the reading.
+	_seed_var = tk.StringVar(value="seed: —")
+	tk.Label(
+		header_frm,
+		textvariable=_seed_var,
+		bg=CLR_BG,
+		fg=CLR_MUTED,
+		font=("Courier", 9),
+	).pack(side=tk.RIGHT, padx=8)
+
+	# Thin gold rule under the header
+	tk.Frame(root, bg=CLR_GOLD, height=1).pack(fill=tk.X, side=tk.TOP, padx=0, pady=(4, 0))
+
+	# ---------------------------------------------------------------------------
+	# Scrollable card canvas
+	# ---------------------------------------------------------------------------
+	container = ttk.Frame(root, padding=0)
+	container.pack(fill=tk.BOTH, expand=1)
+
+	sec = tk.Frame(container, bg=CLR_BG)
+	sec.pack(fill=tk.X, side=tk.BOTTOM)
+
+	canvas = tk.Canvas(container, bg=CLR_BG, highlightthickness=0)
+	canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=1)
+
+	x_scrollbar = ttk.Scrollbar(sec, orient=tk.HORIZONTAL, command=canvas.xview)
+	x_scrollbar.pack(side=tk.BOTTOM, fill=tk.X)
+
+	y_scrollbar = ttk.Scrollbar(container, orient=tk.VERTICAL, command=canvas.yview)
+	y_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+
+	canvas.configure(xscrollcommand=x_scrollbar.set, yscrollcommand=y_scrollbar.set)
+	canvas.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+
+	# ``frm`` is the inner frame holding the card grid and controls.
+	# Embedded into the canvas via ``create_window`` at the bottom of this file.
+	frm = ttk.Frame(canvas, padding=6)
+
+	frm.grid()
+	return UiShell(
+		root=root,
+		container=container,
+		canvas=canvas,
+		content_frame=frm,
+		x_scrollbar=x_scrollbar,
+		y_scrollbar=y_scrollbar,
+		header_frm=header_frm,
+		seed_var=_seed_var,
+	)
