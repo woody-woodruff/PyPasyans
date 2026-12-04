@@ -143,7 +143,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
 from pasyans import backs as _backs
-from pasyans.app_controller import AppController
+from pasyans.app import AppController
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -427,7 +427,7 @@ _img_src: dict = {}
 def _stamp_version() -> None:
 	"""Tell the pump that Tk has painted the current model state.
 
-	Tk mutators call this after they repaint so :class:`~pasyans.app_controller.AppController`
+	Tk mutators call this after they repaint so :class:`~pasyans.app.AppController`
 	skips its own redundant full-grid refresh.  A no-op when there is no web bridge, since
 	then nothing reads the version cursor.
 	"""
@@ -931,7 +931,7 @@ def repaint_after_remote_change() -> None:
 	"""Bring the Tk board up to date with a model changed off this paint path.
 
 	In the click-through-the-loop flow every mutation runs on this thread (see
-	:class:`~pasyans.app_controller.AppController`), so the board is normally already
+	:class:`~pasyans.app.AppController`), so the board is normally already
 	painted; this catches changes from other mutators (operator actions, reseed) and
 	lazily generates any card face the browser payload now promises (``img: true``),
 	exactly as ``click_card`` does for a click.
@@ -1684,7 +1684,7 @@ def main() -> None:
 
 
 def _event_pump() -> None:
-	"""Run one :class:`~pasyans.app_controller.AppController` pass, then re-arm.
+	"""Run one :class:`~pasyans.app.AppController` pass, then re-arm.
 
 	The ordering, the FIFO drain and the version guard all live in the controller so they can
 	be exercised headlessly; this function only keeps the Tk ``after`` loop turning. It is

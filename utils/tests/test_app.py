@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""utils/tests/test_app_controller.py — unit tests for the Tk-thread pump.
+"""utils/tests/test_app.py — unit tests for the Tk-thread pump.
 
-Covers :class:`pasyans.app_controller.AppController`: the ordering contract inside one
+Covers :class:`pasyans.app.AppController`: the ordering contract inside one
 step (publish inbound browser clicks, then drain FIFO, then reconcile), the version guard
 that keeps the local player's own moves from triggering a redundant full-grid repaint, and
 the no-web-bridge path where there is nothing to publish. Rendering stays injected, so all
@@ -15,7 +15,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from pasyans.app_controller import AppController
+from pasyans.app import AppController
 from pasyans.events import EventBus, LocalClick, RemoteClick, Reset
 from pasyans.model import BoardModel
 
