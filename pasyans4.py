@@ -127,7 +127,6 @@ if _sys.version_info < (3, 12):  # noqa: UP036 -- guard is intentional; catches 
 # ---------------------------------------------------------------------------
 
 import json
-import os
 import pathlib
 import random
 import sys
@@ -144,7 +143,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
 from pasyans import backs as _backs
-from pasyans import pump
+from pasyans.app_controller import AppController
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -170,7 +169,7 @@ from pasyans.deck import (
 	UNSET_ROT,
 	WedgeCompositor,
 )
-from pasyans.events import Command, EventBus, RemoteClick
+from pasyans.events import EventBus
 from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.gui_dialogs import open_pairing_dialog
 from pasyans.log import configure_logging, level_from_name
@@ -404,12 +403,10 @@ _pairing_store: "PairingStore | None" = None
 #: The single event bus every input flows through (refactor Phase 3).
 _bus: "EventBus | None" = None
 _web_server = None
-#: Last ``model.version`` the Tk board itself accounted for.  The web poll
-#: repaints only when ``model.version`` moves past this (i.e. a browser made
-#: the change); Tk's own mutators stamp it so the poll skips their repaints
-#: and never erases match borders Tk already drew.  A dict (not an int) so
-#: neither the poll nor the mutators need a ``global`` declaration.
-_last_version = {"v": 0}
+#: Single Tk-thread pump owner (refactor Phase 3c).  Built in ``main()`` alongside
+#: ``_bus``, i.e. only when the web bridge is on; ``None`` means there is no loop to
+#: notify and version stamping is a no-op.
+_app: "AppController | None" = None
 
 #: Cross-thread image lock.  ``images`` (the native-resolution PIL faces) is
 #: built lazily on the Tk main thread as cards are revealed, but the web bridge
@@ -425,6 +422,17 @@ _images_lock = threading.Lock()
 #: at lazy-generation time so debug dumps can show which path produced the
 #: base image (relevant to the rotation-convention investigation).
 _img_src: dict = {}
+
+
+def _stamp_version() -> None:
+	"""Tell the pump that Tk has painted the current model state.
+
+	Tk mutators call this after they repaint so :class:`~pasyans.app_controller.AppController`
+	skips its own redundant full-grid refresh.  A no-op when there is no web bridge, since
+	then nothing reads the version cursor.
+	"""
+	if _app is not None:
+		_app.stamp_version()
 
 
 def _debug_dump(x: int, y: int) -> None:
@@ -530,7 +538,7 @@ def reset_cards() -> None:
 			show_card_rot(x, y, model.rots[x, y])
 	_status_msg.set("Cards reset to deal rotation.")
 	model.version += 1  # push Tk change to all web views via the SSE poll
-	_last_version["v"] = model.version  # Tk painted this; poll should skip it
+	_stamp_version()
 
 
 def zero_cards() -> None:
@@ -552,7 +560,7 @@ def zero_cards() -> None:
 			show_card_rot(x, y, model.rots[x, y])
 	_status_msg.set("All cards zeroed.")
 	model.version += 1  # push Tk change to all web views via the SSE poll
-	_last_version["v"] = model.version  # Tk painted this; poll should skip it
+	_stamp_version()
 
 
 def set_bttn_clrs() -> None:
@@ -642,7 +650,7 @@ def match_cards() -> None:
 	_update_status()
 	_status_msg.set(f"{len(model.matches)} match(es) found.")
 	model.version += 1  # push Tk change to all web views via the SSE poll
-	_last_version["v"] = model.version  # Tk painted this; poll should skip it
+	_stamp_version()
 
 
 def find_matches() -> None:
@@ -712,7 +720,7 @@ def click_card(x: int, y: int) -> None:
 		# The model bumped version (option (a)); Tk has nothing to paint, so
 		# stamp our poll cursor.  The SSE watcher keeps its own cursor, so
 		# wake it to push the new deck state to browsers now.
-		_last_version["v"] = model.version
+		_stamp_version()
 		if _pairing_store is not None:
 			_pairing_store.notify_changed()
 		return
@@ -738,7 +746,7 @@ def click_card(x: int, y: int) -> None:
 	_update_status()
 	show_card_rot(x, y, model.rots[x, y])
 	_debug_dump(x, y)
-	_last_version["v"] = model.version  # Tk painted this; poll should skip it
+	_stamp_version()
 	if _pairing_store is not None:
 		# Browser-visible state settled: push it.  Signalling *here* (after
 		# the face was composited) is what guarantees a pushed board never
@@ -909,58 +917,34 @@ def load_session() -> None:
 	set_bttn_clrs()
 	_status_msg.set(f"Session opened \u2190 {pathlib.Path(path).name}")
 	model.version += 1  # push Tk change to all web views via the SSE poll
-	_last_version["v"] = model.version  # Tk painted this; poll should skip it
+	_stamp_version()
 
 
-#: How often the Tk loop picks up browser clicks queued by ``POST /op``.
-#: Short because it is the browser's perceived input latency; the work per
-#: tick is one lock and (usually) an empty list.
-WEB_CLICK_DRAIN_MS = 100
-
-#: Safety-net period for :func:`_poll_remote_changes`; the normal push path
-#: is the store's change signal, this only catches missed notifies.
-REMOTE_POLL_MS = 2000
-#: Period for the unified :func:`_event_pump`. Clicks want the fast cadence;
-#: the remote-change check is version-guarded, so running it every tick costs
-#: nothing extra.
-EVENT_PUMP_MS = WEB_CLICK_DRAIN_MS
+#: How often the Tk thread runs :func:`_event_pump`. This is the browser's
+#: perceived input latency -- one lock, an empty list most ticks. The
+#: remote-change check inside it is version-guarded, so sharing the fast
+#: cadence costs nothing extra.
+EVENT_PUMP_MS = 100
 
 
-def _drain_web_clicks_step() -> None:
-	"""Play browser clicks queued by ``POST /op`` through the local handler.
-
-	The web server never mutates the model itself -- it only safe-keeps the
-	click.  This runs on the Tk thread inside the event loop, so a browser
-	click is handled exactly like a local one (face generated, canvas
-	redrawn, status updated), and ``click_card``'s notify then pushes the
-	result to every browser over SSE.  One source, one flow.
-	"""
-	if _pairing_store is not None:
-		pump.drain_pairing_clicks(_pairing_store, click=click_card)
-
-
-def _poll_remote_changes_step() -> None:
-	"""Safety-net repaint of the Tk board on any version change Tk missed.
+def repaint_after_remote_change() -> None:
+	"""Bring the Tk board up to date with a model changed off this paint path.
 
 	In the click-through-the-loop flow every mutation runs on this thread (see
-	:func:`_drain_web_clicks`), so the board is already painted when the
-	version moves; this only catches changes from other mutators (operator
-	actions, reseed) and lazily generates any card face the browser payload
-	now promises (``img: true``), exactly as ``click_card`` does for a click.
+	:class:`~pasyans.app_controller.AppController`), so the board is normally already
+	painted; this catches changes from other mutators (operator actions, reseed) and
+	lazily generates any card face the browser payload now promises (``img: true``),
+	exactly as ``click_card`` does for a click.
 
-	It deliberately does NOT call ``set_bttn_clrs`` or ``find_matches``: those
-	mutate ``rots`` (lock cards) / re-seed the RNG, and match state is not in
-	the web payload at all (see docs/archive/TODO-view-parity.md).  So after a browser
-	action the card identity and rotation stay correct in Tk, while match
-	borders remain the operator's own "Show Matches" concern.
-
-	Tk's own mutators stamp ``_last_version`` so this poll skips their repaints
-	and never erases borders the operator just drew.  Reschedules itself on the
-	Tk main thread via ``root.after``.
+	It deliberately does NOT call ``set_bttn_clrs`` or ``find_matches``: those mutate
+	``rots`` (lock cards) / re-seed the RNG, a destructive surprise when another device
+	made the move.  Match borders are pushed over SSE instead.  Injected into the
+	controller, which owns *when* this is needed.
 	"""
-	if model is not None and model.version != _last_version["v"]:
-		_last_version["v"] = model.version
-		regenerated = False
+	if model is None or root is None:
+		return
+	regenerated = False
+	with _images_lock:
 		for x in range(GRID_COLS):
 			for y in range(GRID_ROWS):
 				card = model.spread[x, y]
@@ -990,6 +974,7 @@ def main() -> None:
 	callbacks defined above reference them by name at call time.
 	"""
 	global \
+		_app, \
 		_btn_row, \
 		_bus, \
 		_card_back_pil, \
@@ -1666,15 +1651,19 @@ def main() -> None:
 		_friends_btn.state(["!disabled"])  # web layer on: enable the approval dialog
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
 		_bus = EventBus()
-		# Single Tk-thread event pump (refactor Phase 3): plays queued browser
-		# clicks through click_card and reconciles any missed change signal on one
-		# loop. Set PASYANS_LEGACY_LOOPS=1 to restore the former two-loop scheme.
-		# Scheduled here so it only runs when the web bridge is on.
-		if os.environ.get("PASYANS_LEGACY_LOOPS") == "1":
-			root.after(REMOTE_POLL_MS, _poll_remote_changes)
-			root.after(WEB_CLICK_DRAIN_MS, _drain_web_clicks)
-		else:
-			root.after(EVENT_PUMP_MS, _event_pump)
+		# One Tk-thread pump owns the whole inbound path (refactor Phase 3c): browser
+		# clicks onto the bus, FIFO dispatch through the sinks, and the version-guarded
+		# reconciliation of anything painted off this thread. Built here so it exists
+		# exactly when the web bridge does -- no loop, nothing to notify.
+		_app = AppController(
+			model,
+			_bus,
+			click_sink=click_card,
+			reset_sink=reset_cards,
+			repaint_fn=repaint_after_remote_change,
+			pairing_store=_pairing_store,
+		)
+		root.after(EVENT_PUMP_MS, _event_pump)
 	# Graceful shutdown: handle SIGINT/SIGTERM so the web server thread
 	# is stopped cleanly and the process exits without a traceback.
 	import signal
@@ -1694,59 +1683,15 @@ def main() -> None:
 		_web_server = None
 
 
-def _drain_web_clicks() -> None:
-	"""Legacy self-rescheduling browser-click loop (opt-out path).
-
-	Kept behind ``PASYANS_LEGACY_LOOPS=1`` for rollback during smoke testing;
-	the default is the single :func:`_event_pump`.
-	"""
-	_drain_web_clicks_step()
-	root.after(WEB_CLICK_DRAIN_MS, _drain_web_clicks)
-
-
-def _poll_remote_changes() -> None:
-	"""Legacy self-rescheduling remote-change safety-net loop (opt-out path)."""
-	_poll_remote_changes_step()
-	root.after(REMOTE_POLL_MS, _poll_remote_changes)
-
-
 def _event_pump() -> None:
-	"""Single Tk-thread event pump (refactor Phase 3).
+	"""Run one :class:`~pasyans.app_controller.AppController` pass, then re-arm.
 
-	Replaces the former separate ``_drain_web_clicks`` + ``_poll_remote_changes``
-	loops with one self-rescheduling pass: play any queued browser clicks, then
-	reconcile any out-of-band model change. The remote check is version-guarded,
-	so running it on the faster click cadence adds no measurable cost and only
-	lowers detection latency.
+	The ordering, the FIFO drain and the version guard all live in the controller so they can
+	be exercised headlessly; this function only keeps the Tk ``after`` loop turning. It is
+	scheduled solely while the web bridge is up, so ``_app`` is always set when it fires.
 	"""
-	_publish_queued_remote_clicks()
-	_dispatch_commands()
-	_poll_remote_changes_step()
+	_app.step()
 	root.after(EVENT_PUMP_MS, _event_pump)
-
-
-def _publish_queued_remote_clicks() -> None:
-	"""Move any queued browser clicks from the pairing store onto the bus.
-
-	Browser clicks are inherently asynchronous, so they become :class:`RemoteClick`
-	commands here (on the Tk thread, since the drain loop owns the queue); the pump
-	then applies them through the single dispatcher.
-	"""
-	if _pairing_store is None or _bus is None:
-		return
-	for x, y in _pairing_store.take_clicks():
-		_bus.publish(RemoteClick(token="", x=x, y=y))
-
-
-def _apply_command(cmd: Command) -> None:
-	"""Apply one command via the headless pump, wired to this app's canvas sinks."""
-	pump.apply_command(cmd, click=click_card, reset=reset_cards)
-
-
-def _dispatch_commands() -> None:
-	"""Drain the bus and apply each command in FIFO order (Tk thread)."""
-	if _bus is not None:
-		pump.dispatch(_bus, click=click_card, reset=reset_cards)
 
 
 if __name__ == "__main__":

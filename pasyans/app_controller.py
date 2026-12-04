@@ -1,0 +1,137 @@
+"""Tk-thread application controller — the event-pump loop extracted from ``pasyans4``.
+
+The front-end used to own three interleaved concerns inside its Tk ``after`` callback:
+moving queued browser clicks onto the bus, draining and applying commands, and noticing
+out-of-band model changes made by another device. :class:`AppController` owns all three as
+one explicit, ordered step so the loop can be driven (and asserted against) without a GUI,
+while every *rendering* side effect stays injected in the front-end.
+
+Ordering within :meth:`AppController.step` matters and is the contract the refactor relies
+on: publish inbound remote clicks first, then drain-and-apply the whole queue FIFO, then
+reconcile. Applying before publishing would let a browser click skip past an operator reply
+that was already queued ahead of it.
+
+The remote-change check is version-guarded (:attr:`last_version`). The model bumps
+``version`` on every mutation, including ones made by this very thread, so without the guard
+the local player's own click would trigger a redundant full-grid repaint. Front-end paint
+sites call :meth:`stamp_version` to record "Tk has accounted for state up to here".
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from typing import NamedTuple
+
+from pasyans.events import EventBus, RemoteClick
+from pasyans.model import BoardModel
+from pasyans.pump import ClickSink, ClickSource, ResetSink, dispatch
+
+logger = logging.getLogger(__name__)
+
+#: Zero-argument rendering hook owned by the front-end (repaint borders, refresh status).
+PaintFn = Callable[[], None]
+
+
+class PumpResult(NamedTuple):
+	"""What one :meth:`AppController.step` did, for logging and for tests.
+
+	``applied`` counts commands taken off the bus; ``repainted`` is whether the
+	version-guarded reconciliation ran, i.e. whether an out-of-band change was noticed.
+	"""
+
+	applied: int
+	repainted: bool
+
+
+class AppController:
+	"""Owns one Tk-thread pump pass over the bus and the model.
+
+	Args:
+		model: The board whose ``version`` drives remote reconciliation.
+		bus: The single event bus every input funnels through.
+		click_sink: Applies one board click at ``(x, y)`` — production wires this to the
+			canvas helper that also repaints, so the controller never touches Tk itself.
+		reset_sink: Starts a fresh deal.
+		repaint_fn: Brings the view up to date with the model after an out-of-band change. Injected
+			as *one* hook rather than separate border/status callbacks because the front-end's repaint
+			is a single ordered pass (regenerate any missing card face, redraw each cell, refresh
+			counts); splitting it here would invite callers to reorder work that must stay together.
+		pairing_store: Safe-keep for browser clicks, or ``None`` when the web bridge is
+			off. Kept optional so a headless run has nothing to publish.
+	"""
+
+	def __init__(
+		self,
+		model: BoardModel,
+		bus: EventBus,
+		*,
+		click_sink: ClickSink,
+		reset_sink: ResetSink,
+		repaint_fn: PaintFn,
+		pairing_store: ClickSource | None = None,
+	) -> None:
+		self._model = model
+		self._bus = bus
+		self._click_sink = click_sink
+		self._reset_sink = reset_sink
+		self._repaint_fn = repaint_fn
+		self._pairing_store = pairing_store
+		#: Model version last acknowledged as painted by the Tk thread. Seeded to the
+		#: current value so construction alone never looks like a remote change.
+		self.last_version = model.version
+
+	@property
+	def model(self) -> BoardModel:
+		"""The board this controller pumps."""
+		return self._model
+
+	def stamp_version(self) -> None:
+		"""Record that Tk has just painted the current model state.
+
+		Called by front-end mutators (a card reveal, a reset) so the next
+		:meth:`reconcile_remote` skips its own work. Without it every local action would
+		look like an out-of-band change and repaint the whole grid.
+		"""
+		self.last_version = self._model.version
+
+	def publish_queued_remote_clicks(self) -> int:
+		"""Move browser clicks from the pairing store onto the bus; return how many.
+
+		Browser clicks are inherently asynchronous, so they enter the queue as
+		:class:`~pasyans.events.RemoteClick` commands here — on the Tk thread, since this
+		loop owns the store's queue — and the dispatcher applies them like any other
+		command. Returns early when there is no web bridge.
+		"""
+		if self._pairing_store is None:
+			return 0
+		published = 0
+		for x, y in self._pairing_store.take_clicks():
+			self._bus.publish(RemoteClick(token="", x=x, y=y))
+			published += 1
+		return published
+
+	def reconcile_remote(self) -> bool:
+		"""Repaint if the model changed by something other than this thread.
+
+		Returns whether a repaint happened. The normal push path is the pairing store's
+		change signal reaching the SSE stream; this is the safety net for a missed notify,
+		which is why it is cheap enough to run on the fast click cadence.
+		"""
+		if self._model.version == self.last_version:
+			return False
+		logger.debug("remote change detected: v%s -> v%s", self.last_version, self._model.version)
+		self._repaint_fn()
+		self.stamp_version()
+		return True
+
+	def step(self) -> PumpResult:
+		"""Run one pump pass: publish inbound clicks, apply the queue, reconcile.
+
+		Returns the counts for this pass. Never raises on a bad command — the sinks own
+		their own error handling, since a dropped frame must not kill the loop.
+		"""
+		self.publish_queued_remote_clicks()
+		applied = dispatch(self._bus, click=self._click_sink, reset=self._reset_sink)
+		repainted = self.reconcile_remote()
+		return PumpResult(applied=applied, repainted=repainted)
