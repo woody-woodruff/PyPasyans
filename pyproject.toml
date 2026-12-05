@@ -71,6 +71,7 @@ files = [
 	"utils/make_sources.py",
 	"utils/make_lorem_defs.py",
 	"utils/check_js.py",
+	"utils/ui_snapshot.py",
 	"utils/tests",
 ]
 python_version = "3.12"

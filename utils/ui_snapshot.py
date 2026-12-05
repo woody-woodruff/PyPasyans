@@ -107,7 +107,7 @@ def main(argv) -> int:
 			json.dump(widgets, handle, indent=1, sort_keys=True)
 		print(f"[snapshot] {len(widgets)} widgets -> {out_path}", file=sys.stderr)
 
-	tk.Tk.mainloop = fake_mainloop
+	tk.Tk.mainloop = fake_mainloop  # type: ignore[method-assign]  # stand-in: main() hands control back after one paint
 
 	sys.path.insert(0, ".")
 	sys.argv = ["pasyans4.py", *app_args]

@@ -24,8 +24,10 @@ python3 -m ruff format --check \
     pasyans/ utils/ pasyans4.py pasyans-wizard.py
 echo "ruff format: clean"
 
-# Type-check gate (Phase 6): mypy over the shipped package + wizard (scoped in
-# pyproject [tool.mypy]).  pasyans4.py / utils/ are excluded for now.
+# Type-check gate: mypy over every file listed in pyproject [tool.mypy].files --
+# the package, both entry-point scripts, each utils tool script and utils/tests.
+# Keep that list exhaustive: a file missing from it is checked by nothing but an
+# accidental `mypy .`, which is how utils/ui_snapshot.py carried an error unnoticed.
 python3 -m mypy
 echo "mypy: clean"
 
