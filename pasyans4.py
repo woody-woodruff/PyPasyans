@@ -166,7 +166,7 @@ from pasyans.app import (
 # ---------------------------------------------------------------------------
 # Pasyans package (P2 split: engine + CLI live in ./pasyans/)
 # ---------------------------------------------------------------------------
-from pasyans.cli import build_parser, parse_args
+from pasyans.cli import build_parser, parse_args, resolve_slot_images, resolve_void_pairs
 from pasyans.deck import (
 	DECK_SIZE,
 	DEFAULT_GRID_COLS,
@@ -1013,9 +1013,7 @@ def main() -> None:
 		status_frm, \
 		t0, \
 		w, \
-		x, \
 		x_scrollbar, \
-		y, \
 		y_scrollbar
 
 	_parser = build_parser()
@@ -1042,14 +1040,14 @@ def main() -> None:
 	# bottom/right (Python-style).  Fail loudly on anything malformed.
 	# The void list may come from a JSON file (--void-file, read first) and/or a
 	# CLI string (--void, merged on top).  Both are independent of the deck and
-	# grid, so any void file can be loaded with any deck/grid.
-	_void_pairs: list = []
+	# grid, so any void file can be loaded with any grid.  Normalising the pairs in
+	# pasyans.cli keeps those coordinate rules testable without a display.
 	if args.void_file is not None:
 		try:
 			_parsed = json.loads(args.void_file.read_text(encoding="utf-8"))
 			if not isinstance(_parsed, list):
 				raise TypeError("expected a JSON list of [col, row] pairs")
-			_void_pairs += _parsed
+			void_cells.update(resolve_void_pairs(_parsed, rows=GRID_ROWS, cols=GRID_COLS))
 		except OSError as exc:
 			_parser.error(f"--void-file: {exc}")
 		except (TypeError, ValueError) as exc:
@@ -1059,47 +1057,23 @@ def main() -> None:
 			_parsed = json.loads(args.void)
 			if not isinstance(_parsed, list):
 				raise TypeError("expected a JSON list of [col, row] pairs")
-			_void_pairs += _parsed
+			void_cells.update(resolve_void_pairs(_parsed, rows=GRID_ROWS, cols=GRID_COLS))
 		except (json.JSONDecodeError, TypeError, ValueError) as exc:
 			_parser.error(f"--void: {exc}")
-	if _void_pairs:
-		try:
-			for col, row in _void_pairs:
-				x = int(col) if int(col) >= 0 else GRID_COLS + int(col)
-				y = int(row) if int(row) >= 0 else GRID_ROWS + int(row)
-				if not (0 <= x < GRID_COLS and 0 <= y < GRID_ROWS):
-					raise ValueError(f"void cell [{col}, {row}] lies outside the grid")
-				void_cells.add((x, y))
-		except (ValueError, TypeError) as exc:
-			_parser.error(f"--void: {exc}")
 
-	# Slot background images come from their own JSON file (--slot-img-file),
-	# independent of the deck and grid: any slot-image file loads with any
-	# deck/grid.  Each entry is [col, row, "imgpath"]; a null imgpath is skipped.
-	# Negative indices count from the bottom/right, like --void.
+	# Per-slot background images, same shape as --void-file but each entry carries an
+	# image path: [[col, row, "imgpath"], ...].  A null imgpath clears that slot.
 	if args.slot_img_file is not None:
 		try:
 			_slot_raw = json.loads(args.slot_img_file.read_text(encoding="utf-8"))
 			if not isinstance(_slot_raw, list):
 				raise TypeError("expected a JSON list of [col, row, imgpath] entries")
-			for _entry in _slot_raw:
-				if not isinstance(_entry, list) or len(_entry) < 3:
-					raise TypeError(f"slot entry {_entry!r} is not [col, row, imgpath]")
-				_col, _row, _img = _entry[0], _entry[1], _entry[2]
-				if _img is None:
-					continue
-				_x = int(_col) if int(_col) >= 0 else GRID_COLS + int(_col)
-				_y = int(_row) if int(_row) >= 0 else GRID_ROWS + int(_row)
-				if not (0 <= _x < GRID_COLS and 0 <= _y < GRID_ROWS):
-					raise ValueError(f"slot [{_col}, {_row}] lies outside the grid")
-				_path = pathlib.Path(_img)
-				if not _path.is_file():
-					raise ValueError(f"slot image {_img!r} not found")
-				slot_images[(_x, _y)] = _path
+			slot_images.update(resolve_slot_images(_slot_raw, rows=GRID_ROWS, cols=GRID_COLS))
 		except OSError as exc:
 			_parser.error(f"--slot-img-file: {exc}")
 		except (TypeError, ValueError) as exc:
 			_parser.error(f"--slot-img-file: {exc}")
+
 	# Packaged/container builds ship LoremIpsoCards next to the app; auto-load it
 	# so the GUI shows real card art unless --sources was passed explicitly.
 	# Gated in pasyans.resources so plain source runs are byte-for-byte unchanged.
@@ -1306,14 +1280,6 @@ def main() -> None:
 	#: PIL Image objects for each card face.  Initialised to ``None``; generated
 	#: lazily on first reveal in :func:`click_card`.  Index = card number.
 	images = [None] * model.deck_size
-
-	#: PhotoImage objects for each grid slot, one per button, row-major order.
-	#: Initialised to the card-back pattern; updated in-place by
-	#: :func:`show_card_rot` and :func:`set_bttn_clrs`.
-	pimages = []
-
-	#: Shared card-back image (PIL).  Generated once at startup.
-	_card_back_pil = compositor.generate_back()
 	# Shared GUI card-back provider: auto-discovers ./backs/ under the web dir and
 	# --source-images (plus any --back-dir), falling back to the procedural lattice.
 	# Built once here so the Tk view and any web viewers agree per face-down slot.
@@ -1321,8 +1287,18 @@ def main() -> None:
 	if args.source_images:
 		_back_roots.append(args.source_images)
 	_back_seed = args.back_seed if args.back_seed is not None else (args.seed if args.seed is not None else random.randrange(1 << 30))
-	_back_assigner = _backs.build_back_assigner(roots=_back_roots, extra_dirs=args.back_dir, seed=_back_seed, sz=card_size)
+	_back_assigner = _backs.build_back_assigner(
+		roots=_back_roots,
+		extra_dirs=args.back_dir,
+		seed=_back_seed,
+		sz=card_size,
+		use_images=not args.no_card_back_images,
+	)
 	print(f"[gui] {len(_back_assigner)} card-back asset(s); seed={_back_seed}", file=sys.stderr)
+	#: Tk photo images for every slot, filled below (module global: reveal paths paste into them).
+	pimages = []
+	#: One back image at card size, used as the base of the "loading" overlay.
+	_card_back_pil = _back_assigner.assign(0, 0).frames[0].convert("RGBA")
 
 	############################################################################################################################
 	# Image initialisation — card backs for all slots

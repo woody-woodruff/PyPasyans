@@ -85,7 +85,12 @@ class TestDiscovery:
 
 
 class TestBuildAssets:
-	def test_fallback_to_procedural(self, tmp_path):
+	def test_no_sources_uses_bundled_defaults(self, tmp_path):
+		assets = B.build_assets(roots=[tmp_path])
+		assert len(assets) == len(B.DEFAULT_BACK_NAMES)
+
+	def test_fallback_to_procedural(self, tmp_path, monkeypatch):
+		monkeypatch.setattr(B, "default_back_paths", lambda: [])
 		assets = B.build_assets(roots=[tmp_path])
 		assert len(assets) == 1 and assets[0].kind == "static"
 
@@ -119,3 +124,50 @@ class TestAssigner:
 		a2 = B.BackAssigner(multi, seed=2)
 		diff = sum(a1.assign(x, y) is not a2.assign(x, y) for x in range(8) for y in range(8))
 		assert diff > 0
+
+
+class TestBundledDefaults:
+	def test_default_files_exist(self):
+		paths = B.default_back_paths()
+		assert [p.name for p in paths] == list(B.DEFAULT_BACK_NAMES)
+		assert all(p.is_file() for p in paths), "bundled backs must ship with the package"
+
+	def test_default_dir_is_packaged_web_dir(self):
+		assert B.default_back_dir().name == "web"
+		assert B.default_back_dir().parent.name == "pasyans"
+
+	def test_no_config_uses_bundled_defaults(self):
+		assets = B.build_assets(sz=96)
+		assert len(assets) == len(B.DEFAULT_BACK_NAMES)
+		assert all(a.kind == "animated" for a in assets)
+
+	def test_explicit_sources_suppress_defaults(self, tmp_path):
+		(tmp_path / "mine.png").write_bytes(_png_bytes())
+		assets = B.build_assets(extra_dirs=[tmp_path], sz=96)
+		assert len(assets) == 1 and assets[0].kind == "static"
+
+	def test_unreadable_defaults_still_fall_back_to_procedural(self, monkeypatch):
+		monkeypatch.setattr(B, "default_back_paths", lambda: [])
+		monkeypatch.setattr(B, "discover_back_paths", lambda roots: [])
+		assets = B.build_assets(sz=96)
+		assert len(assets) == 1 and assets[0].kind == "static"
+
+
+class TestImagesDisabled:
+	def test_build_assets_returns_only_procedural(self, tmp_path):
+		(tmp_path / "mine.gif").write_bytes(_gif_bytes())
+		assets = B.build_assets(extra_dirs=[tmp_path], sz=96, use_images=False)
+		assert len(assets) == 1 and assets[0].kind == "static"
+
+	def test_assigner_pool_single_asset(self, tmp_path):
+		for i in range(2):
+			(tmp_path / f"b{i}.png").write_bytes(_png_bytes(color=(i * 40, 10, 10)))
+		on = B.build_back_assigner(extra_dirs=[tmp_path], seed=3, sz=96)
+		off = B.build_back_assigner(extra_dirs=[tmp_path], seed=3, sz=96, use_images=False)
+		assert len(on.assets) == 2
+		assert len(off.assets) == 1 and off.assets[0].kind == "static"
+
+	def test_every_slot_gets_the_same_procedural_asset(self):
+		asg = B.build_back_assigner(seed=5, sz=96, use_images=False)
+		picks = {id(asg.assign(r, c)) for r in range(3) for c in range(8)}
+		assert len(picks) == 1

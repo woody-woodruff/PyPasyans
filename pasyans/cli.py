@@ -6,6 +6,8 @@ Extracted verbatim from pasyans4.py during the P2 module split.
 
 import argparse
 import pathlib
+from collections.abc import Sequence
+from typing import Any
 
 ############################################################################################################################
 # Command-line arguments
@@ -54,6 +56,12 @@ def build_parser() -> argparse.ArgumentParser:
 		default=None,
 		type=int,
 		dest="back_seed",
+	)
+	p.add_argument(
+		"--no-card-back-images",
+		help="Never use card-back images (bundled, auto-discovered or via --back-dir); draw the procedural patterned back instead.",
+		action="store_true",
+		dest="no_card_back_images",
 	)
 	p.add_argument(
 		"--dry-run",
@@ -287,3 +295,61 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
 	if config_path:
 		apply_config_defaults(parser, load_config(config_path))
 	return parser.parse_args(argv)
+
+
+############################################################################################################################
+# Grid overlays supplied as JSON: void cells and per-slot background images
+############################################################################################################################
+def resolve_void_pairs(
+	pairs: Sequence[Sequence[Any]],
+	*,
+	rows: int,
+	cols: int,
+) -> set[tuple[int, int]]:
+	"""Turn ``[col, row]`` pairs into absolute ``(x, y)`` cell coordinates.
+
+	Values arrive straight out of ``json.load``, hence the loose input types.
+	Negative indices count from the bottom/right, so ``[-1, -1]`` is the lower-right
+	cell -- the convention every grid overlay shares.  Raises ValueError naming the
+	offending pair when it lands outside the grid.
+	"""
+	out: set[tuple[int, int]] = set()
+	for col, row in pairs:
+		x, y = int(col), int(row)
+		x = x if x >= 0 else cols + x
+		y = y if y >= 0 else rows + y
+		if not (0 <= x < cols and 0 <= y < rows):
+			raise ValueError(f"void cell [{col}, {row}] lies outside the grid")
+		out.add((x, y))
+	return out
+
+
+def resolve_slot_images(
+	entries: Sequence[Any],
+	*,
+	rows: int,
+	cols: int,
+) -> dict[tuple[int, int], pathlib.Path]:
+	"""Turn ``[col, row, imgpath]`` entries into an ``{(x, y): path}`` mapping.
+
+	A null image path clears that slot, so it is skipped rather than stored; missing
+	files are rejected here instead of surfacing later as a blank cell mid-game.
+	Shares the negative-index convention with :func:`resolve_void_pairs`.
+	"""
+	out: dict[tuple[int, int], pathlib.Path] = {}
+	for entry in entries:
+		if not isinstance(entry, list) or len(entry) < 3:
+			raise TypeError(f"slot entry {entry!r} is not [col, row, imgpath]")
+		col, row, img = entry[0], entry[1], entry[2]
+		if img is None:
+			continue
+		x, y = int(col), int(row)
+		x = x if x >= 0 else cols + x
+		y = y if y >= 0 else rows + y
+		if not (0 <= x < cols and 0 <= y < rows):
+			raise ValueError(f"slot [{col}, {row}] lies outside the grid")
+		path = pathlib.Path(img)
+		if not path.is_file():
+			raise ValueError(f"slot image {img!r} not found")
+		out[(x, y)] = path
+	return out

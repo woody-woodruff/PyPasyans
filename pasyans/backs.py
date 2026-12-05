@@ -17,6 +17,28 @@ from collections.abc import Iterable, Sequence
 
 from PIL import Image, ImageDraw, ImageFilter
 
+# --------------------------------------------------------------------------- #
+# Bundled defaults                                                             #
+# --------------------------------------------------------------------------- #
+#: Card-back images shipped inside the package (``pasyans/web/``), consulted in
+#: this order when the player has configured no back images of their own.
+DEFAULT_BACK_NAMES: tuple[str, ...] = (
+	"waiting-gears.gif",
+	"waiting-small-wheel.gif",
+	"waiting-big-wheel.gif",
+)
+
+
+def default_back_dir() -> pathlib.Path:
+	"""Directory holding the packaged default card-back images."""
+	return pathlib.Path(__file__).resolve().parent / "web"
+
+
+def default_back_paths() -> list[pathlib.Path]:
+	"""Existing paths of the bundled defaults, in DEFAULT_BACK_NAMES order."""
+	web = default_back_dir()
+	return [web / name for name in DEFAULT_BACK_NAMES if (web / name).is_file()]
+
 
 # --------------------------------------------------------------------------- #
 # Procedural back (extracted verbatim from WedgeCompositor.generate_back)      #
@@ -173,8 +195,17 @@ def build_assets(
 	extra_dirs: Iterable[str | pathlib.Path] = (),
 	sz: int = 440,
 	bg: tuple[int, int, int] = (15, 10, 30),
+	use_images: bool = True,
 ) -> list[BackAsset]:
-	"""Collect file-backed assets (auto-discovered + explicit dirs), else procedural."""
+	"""Collect card-back assets.
+
+	``use_images=False`` ignores every image source and yields only the
+	procedural patterned back. Otherwise explicit/discovered images win; with
+	none found the bundled defaults in ``pasyans/web`` are used, and only if
+	even those are missing does the procedural back remain. Never empty.
+	"""
+	if not use_images:
+		return [BackAsset.procedural(sz=sz, bg=bg)]
 	paths = list(discover_back_paths(roots))
 	for d in extra_dirs:
 		d = pathlib.Path(d)
@@ -189,6 +220,8 @@ def build_assets(
 					paths.append(p)
 		elif d.is_file():
 			paths.append(d)
+	if not paths:
+		paths = default_back_paths()  # D) nothing configured -> bundled defaults
 	assets = [_read_asset(p) for p in paths]
 	if not assets:
 		assets = [BackAsset.procedural(sz=sz, bg=bg)]  # E) fallback to procedural
@@ -227,6 +260,8 @@ def build_back_assigner(
 	seed: int = 0,
 	sz: int = 440,
 	bg: tuple[int, int, int] = (15, 10, 30),
+	use_images: bool = True,
 ) -> BackAssigner:
 	"""Discover/load back assets and wrap them in a seeded, slot-keyed assigner."""
-	return BackAssigner(build_assets(roots=roots, extra_dirs=extra_dirs, sz=sz, bg=bg), seed=seed)
+	assets = build_assets(roots=roots, extra_dirs=extra_dirs, sz=sz, bg=bg, use_images=use_images)
+	return BackAssigner(assets, seed=seed)

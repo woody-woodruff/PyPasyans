@@ -169,7 +169,7 @@ packages = ["pasyans"]
 include-package-data = true
 
 [tool.setuptools.package-data]
-pasyans = ["py.typed"]
+pasyans = ["py.typed", "web/*.gif", "web/*.html", "web/*.ico"]
 
 [tool.pytest.ini_options]
 testpaths = ["utils/tests"]

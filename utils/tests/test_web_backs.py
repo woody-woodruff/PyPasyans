@@ -62,13 +62,25 @@ def _gif_bytes():
 
 class TestBackRoute:
 	def test_procedural_served_as_png(self):
-		asg = B.build_back_assigner(roots=[], seed=1)  # empty -> procedural fallback
+		asg = B.build_back_assigner(roots=[], seed=1, use_images=False)  # images off -> procedural
 		srv, base = _serve(asg)
 		try:
 			tok = _approve(base)
 			code, ctype, body = _get(f"{base}/back/0/0.png?token={tok}")
 			assert code == 200 and "image/png" in ctype
 			assert body[:8] == b"\x89PNG\r\n\x1a\n"
+		finally:
+			srv.shutdown()
+			srv.server_close()
+
+	def test_no_config_serves_bundled_default_gif(self):
+		asg = B.build_back_assigner(roots=[], seed=1)  # nothing configured -> bundled backs
+		srv, base = _serve(asg)
+		try:
+			tok = _approve(base)
+			code, ctype, body = _get(f"{base}/back/0/0.gif?token={tok}")
+			assert code == 200 and "image/gif" in ctype
+			assert body[:3] == b"GIF"
 		finally:
 			srv.shutdown()
 			srv.server_close()
