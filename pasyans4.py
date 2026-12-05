@@ -133,7 +133,7 @@ import sys
 import threading
 import tkinter as tk
 from datetime import datetime
-from tkinter import filedialog, ttk
+from tkinter import filedialog
 
 # ---------------------------------------------------------------------------
 # Third-party
@@ -146,11 +146,16 @@ from pasyans.app import (
 	AppController,
 	BodyCallbacks,
 	Bridge,
+	StatusBar,
 	attach_content_to_canvas,
 	build_body,
 	build_debug_panel,
 	build_shell,
 	build_status_bar,
+	clear_busy,
+	clear_labels,
+	render_label_table,
+	show_busy,
 	start_bridge,
 )
 
@@ -364,15 +369,12 @@ def _show_loading(x: int, y: int) -> None:
 	"""
 	idx = (y * GRID_COLS) + x
 	pimages[idx].paste(_loading_overlay)
-	_progress.pack(side=tk.RIGHT, padx=6, pady=2)
-	_progress.start(12)
-	_status_msg.set("Generating card image…")
+	show_busy(_status_bar, "Generating card image…")
 
 
 def _hide_loading() -> None:
 	"""Stop the progress bar and remove it from the status bar."""
-	_progress.stop()
-	_progress.pack_forget()
+	clear_busy(_status_bar)
 
 
 ############################################################################################################################
@@ -394,6 +396,9 @@ def _update_status() -> None:
 ############################################################################################################################
 # Debug dump helpers
 ############################################################################################################################
+
+#: Status strip (created in ``main()``; ``None`` until then).  The busy bar hangs off this.
+_status_bar: StatusBar | None = None
 
 #: Debug text widget (created in ``main()``; ``None`` until then).
 _debug_text: tk.Text | None = None
@@ -477,20 +482,6 @@ def quit_clicked() -> None:
 	"""Destroy the Tk root and exit the process cleanly."""
 	root.destroy()
 	sys.exit(69)
-
-
-def zap_labels(w: tk.Widget) -> None:
-	"""Destroy all immediate ``TLabel`` children of widget *w*.
-
-	Used by :func:`show_match_details` to clear old interpretation rows
-	before re-populating them.
-
-	Args:
-	    w: Parent widget.  Only direct children are examined (no recursion).
-	"""
-	for child in w.winfo_children():
-		if child.winfo_class() == "TLabel":
-			child.destroy()
 
 
 def show_card_rot(x: int, y: int, r: int) -> None:
@@ -783,15 +774,16 @@ def show_match_details() -> None:
 	# See module docstring "RNG and the mystical connection"
 	random.seed()
 	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
-	zap_labels(frm)
+	clear_labels(frm)
 	find_matches()
 
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
 			show_card_rot(x, y, abs(model.rots[x, y]))
 
-	curry = 10
+	start_row = 10  # the table starts below the cards
 	records: list[dict] = []
+	rows: list[tuple[str, str]] = []
 	for c in sorted(model.matches):
 		# ``location`` encodes the cell as ``GRID_COLS * y + (x + 1)``; decode it
 		# and read ``natural_matches`` so the marker matches the purple inset border.
@@ -814,18 +806,7 @@ def show_match_details() -> None:
 				"short_title": str(card_defs[c[0] - 1, 5]),
 			}
 		)
-		ttk.Label(
-			frm,
-			text=_head,
-			style="TLabel",
-		).grid(column=0, row=curry, columnspan=GRID_COLS, sticky="w", padx=4)
-		curry += 1
-		ttk.Label(
-			frm,
-			text=_body,
-			style="TLabel",
-		).grid(column=0, row=curry, columnspan=GRID_COLS, sticky="w", padx=4)
-		curry += 1
+		rows.append((_head, _body))
 
 	# Broadcast the same table to paired browser sessions as structured fields.
 	# Per Q1 the match table itself stays Tk-only; the browser only ever sees
@@ -833,6 +814,8 @@ def show_match_details() -> None:
 	# now and pushes the fresh table.  No-op when the web bridge is off.
 	if _pairing_store is not None:
 		_pairing_store.set_details(records)
+
+	render_label_table(frm, rows, columns=GRID_COLS, start_row=start_row)
 
 	_update_status()
 	_status_msg.set(f"Details shown for {len(model.matches)} match(es).")
@@ -988,7 +971,7 @@ def main() -> None:
 		_loading_overlay, \
 		_parser, \
 		_pairing_store, \
-		_progress, \
+		_status_bar, \
 		_seed_var, \
 		_status_matches, \
 		_status_msg, \
@@ -1299,7 +1282,7 @@ def main() -> None:
 	_status_revealed = bar.revealed
 	_status_matches = bar.matches
 	_status_msg = bar.message
-	_progress = bar.progress  # indeterminate; shown/hidden by _show_loading() / _hide_loading()
+	_status_bar = bar  # the busy bar comes and goes through app.show_busy()/clear_busy()
 
 	############################################################################################################################
 	# Game state

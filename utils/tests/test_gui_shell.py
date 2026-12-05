@@ -23,6 +23,10 @@ from pasyans.app import (
 	build_debug_panel,
 	build_shell,
 	build_status_bar,
+	clear_busy,
+	clear_labels,
+	render_label_table,
+	show_busy,
 )
 
 
@@ -299,3 +303,62 @@ class DebugPanelTest(unittest.TestCase):
 		text = build_debug_panel(self.parent, row=9, columnspan=4, visible=True)
 		assert text is not None
 		self.assertEqual(str(text.cget("state")), "disabled")
+
+
+@unittest.skipUnless(_tk_reachable(), "no Tk display available")
+class BoardLabelsTest(unittest.TestCase):
+	"""The details table is painted on the board itself, so clearing and repainting share one row."""
+
+	def setUp(self) -> None:
+		self.shell = build_shell()
+		self.shell.root.withdraw()
+		self.board = self.shell.content_frame
+
+	def tearDown(self) -> None:
+		self.shell.root.destroy()
+
+	def _labels(self) -> list[ttk.Label]:
+		return [w for w in self.board.winfo_children() if isinstance(w, ttk.Label)]
+
+	def test_each_pair_takes_two_rows_below_the_cards(self) -> None:
+		next_row = render_label_table(self.board, [("edge 5 - The Fool", "leaping"), ("edge 9 - Death", "ending")], columns=6, start_row=10)
+		self.assertEqual(next_row, 14)
+		self.assertEqual([str(label.grid_info()["row"]) for label in self._labels()], ["10", "11", "12", "13"])
+
+	def test_an_empty_table_changes_nothing(self) -> None:
+		self.assertEqual(render_label_table(self.board, [], columns=6, start_row=10), 10)
+		self.assertEqual(self._labels(), [])
+
+	def test_clearing_removes_only_the_labels(self) -> None:
+		render_label_table(self.board, [("head", "detail")], columns=6, start_row=10)
+		ttk.Button(self.board, text="a card").grid(column=0, row=0)
+		clear_labels(self.board)
+		self.assertEqual(self._labels(), [])
+		self.assertEqual([w.winfo_class() for w in self.board.winfo_children()], ["TButton"])
+
+
+@unittest.skipUnless(_tk_reachable(), "no Tk display available")
+class BusyBarTest(unittest.TestCase):
+	def setUp(self) -> None:
+		self.shell = build_shell()
+		self.shell.root.withdraw()
+		self.status = build_status_bar(self.shell.root)
+
+	def tearDown(self) -> None:
+		self.shell.root.destroy()
+
+	def test_it_appears_with_a_reason(self) -> None:
+		show_busy(self.status, "Generating card image…")
+		self.assertTrue(self.status.progress.winfo_manager())
+		self.assertEqual(self.status.message.get(), "Generating card image…")
+
+	def test_hiding_leaves_the_message_for_the_next_update(self) -> None:
+		show_busy(self.status, "Generating card image…")
+		clear_busy(self.status)
+		self.assertEqual(self.status.progress.winfo_manager(), "")
+		self.assertEqual(self.status.message.get(), "Generating card image…")
+
+	def test_no_strip_yet_is_not_fatal(self) -> None:
+		"""Callbacks can fire before ``main()`` has built anything."""
+		show_busy(None, "anything")
+		clear_busy(None)

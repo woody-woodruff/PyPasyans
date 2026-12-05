@@ -597,3 +597,53 @@ def build_status_bar(root: tk.Tk) -> StatusBar:
 	#: Indeterminate, shown only while a card image is being generated; never packed here.
 	progress = ttk.Progressbar(frame, mode="indeterminate", length=80, style="TProgressbar")
 	return StatusBar(frame=frame, rule=rule, revealed=revealed, matches=matches, message=message, progress=progress)
+
+
+def clear_labels(widget: tk.Misc) -> None:
+	"""Destroy every ``ttk.Label`` that is a direct child of *widget*.
+
+	The board doubles as the match-details surface, so labels painted there have to go before
+	each new table -- and before any redraw that would otherwise leave them floating over
+	freshly dealt cards.
+	"""
+	for w in widget.winfo_children():
+		if isinstance(w, ttk.Label):
+			w.destroy()
+
+
+def render_label_table(parent: tk.Misc, rows: Sequence[Sequence[str]], *, columns: int, start_row: int = 0) -> int:
+	"""Paint heading/detail pairs down *parent* and return the next free row.
+
+	Each entry in *rows* is two strings on two lines: the heading spanning *columns*, its
+	detail underneath.  This is what the Details button paints on the board; everything that
+	decides *what* to show stays with the caller.  *start_row* keeps the table below the cards.
+	"""
+	row = start_row
+	for head, detail in rows:
+		for text in (head, detail):
+			ttk.Label(parent, text=text, style="TLabel").grid(column=0, row=row, columnspan=columns, sticky="w", padx=4)
+			row += 1
+	return row
+
+
+def show_busy(status: StatusBar | None, text: str) -> None:
+	"""Put the indeterminate bar in the status strip and say what is taking time.
+
+	Callers should follow with ``root.update_idletasks()`` when they want the overlay painted
+	before synchronous work begins.  *status* may be ``None`` because the front end calls this
+	from callbacks that outlive startup; there is nowhere to report busyness yet, so it is a
+	no-op rather than a crash.
+	"""
+	if status is None:
+		return
+	status.message.set(text)
+	status.progress.pack(side=tk.RIGHT, padx=6, pady=2)
+	status.progress.start(12)
+
+
+def clear_busy(status: StatusBar | None) -> None:
+	"""Take the busy bar back out; the message is left for ``_update_status()`` to rewrite."""
+	if status is None:
+		return
+	status.progress.stop()
+	status.progress.pack_forget()
