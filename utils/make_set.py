@@ -38,12 +38,13 @@ import argparse
 import json
 import pathlib
 import random
+import sys
 from dataclasses import asdict, dataclass
 
 from PIL import Image
 
 DECK_SIZE = 25  # 5x5 board -- matches DECK_SIZE in pasyans-3.py
-ID_LIMIT = 50  # card ids are +/- 1 .. +/- 50
+ID_LIMIT = sys.maxsize  # ids are bounded by the art on disk, never by this constant
 EDGE_ORDER = ("top", "right", "bottom", "left")
 
 

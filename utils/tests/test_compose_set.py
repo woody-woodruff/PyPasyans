@@ -23,7 +23,12 @@ for p in (ROOT, ROOT / "utils"):
 
 from pasyans import compose as cs
 
+#: Highest card id in the fixture set: a property of ./LoremIpsoCards, deliberately
+#: not derived from compose.ID_LIMIT (which is unbounded).
+FIXTURE_MAX_ID = 50
 FIXTURES = ROOT / "LoremIpsoCards"  # 50 numbered sources; '15-*' appears 3x
+#: Highest card id present in the fixture set -- a property of the fixtures,
+#: deliberately not derived from compose.ID_LIMIT, which is unbounded.
 
 
 class TestLoadPool(unittest.TestCase):
@@ -31,7 +36,7 @@ class TestLoadPool(unittest.TestCase):
 
 	def test_loads_full_numbered_set(self):
 		pool = cs.load_pool(FIXTURES)
-		self.assertEqual(sorted(pool), list(range(1, cs.ID_LIMIT + 1)))
+		self.assertEqual(sorted(pool), list(range(1, FIXTURE_MAX_ID + 1)))
 
 	def test_duplicate_number_keeps_first(self):
 		"""'15-SerpantsVine', '...VineB', '...VIneC' all parse to 15; the first
@@ -175,7 +180,7 @@ class TestInverseOps(unittest.TestCase):
 
 	def _plan(self):
 		rng = random.Random(7)
-		return cs.sample_set(rng, list(range(1, cs.ID_LIMIT + 1)), n=10)
+		return cs.sample_set(rng, list(range(1, FIXTURE_MAX_ID + 1)), n=10)
 
 	def test_round_trip_and_invariants(self):
 		plan = self._plan()

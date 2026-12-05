@@ -27,6 +27,7 @@ import json
 import pathlib
 import random
 import re
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -43,7 +44,7 @@ _log = get_logger("compose")
 # ----------------------------------------------------------------- tunables
 CARD_PX = 440  # rendered card size in px
 SS = 2  # supersample factor; CARD_PX*SS == 1024 == native art
-ID_LIMIT = 50  # legacy/informational; sampling & validation no longer cap against it
+ID_LIMIT = sys.maxsize  # informational only; ids are bounded by the art on disk, not here
 # CCW slot order: plan id k lands at counter-clockwise slot k (T=0, L=1, B=2,
 # R=3) — the engine's native convention, matching the scan sheet's [T,L,B,R].
 SLOTS = ("top", "left", "bottom", "right")

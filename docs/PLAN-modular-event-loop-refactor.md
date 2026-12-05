@@ -355,7 +355,9 @@ Chain: **Display Slot → Card # → [4 Wedge Ids] → [4 Source Image #s]**.
 - ❌ **Duplicate compositor:** `make_set.py` re-implements Compositor/`compose_face`/sampling instead of importing `compose_set` → divergent "one image per card" model vs the engine's four-wedge model.
 - ❌ **No inverse op** (cards → source images) anywhere.
 - ❌ **Artifact drift:** `set.json` (make_set) vs `RGTCards.csv` (`gui_data.load_card_defs`) vs rendered PNGs come from different code paths with independent counts.
-- ⚠️ **`ID_LIMIT = 50`** caps distinct source numbers; `load_source_pool` silently skips files numbered >50 → blocks large sets.
+- ✅ **`ID_LIMIT` cap removed (2026-12-05)** — both copies (`utils/make_set.py`, `pasyans/compose.py`) are now
+  `sys.maxsize`: nothing caps distinct source numbers any more, and the practical bound is simply the art on disk.
+  `set.json` keeps an informational `id_limit` field carrying that value.
 - 🧹 Legacy cruft: `make_set` references deleted `pasyans-3.py`; retired `RGTList.csv` mentions linger.
 
 ### 13.3 Target design
@@ -392,7 +394,9 @@ Strong value types replace bare ints where they clarify intent: `SourceImage`, `
 
 ### 13.6 Open decisions (need owner sign-off before coding)
 1. **Canonical artifact format** — keep both `set.json` *and* `RGTCards.csv`, or make JSON canonical and generate CSV only as a compatibility export? Exact filenames/columns?
-2. **`ID_LIMIT` policy** — derive purely from supplied images (drop the cap), or keep a configurable max? Any external contract assuming ids ≤ 50?
+2. ~~**`ID_LIMIT` policy**~~ — **decided 2026-12-05:** cap dropped, `ID_LIMIT = sys.maxsize` in both copies; ids are bounded
+   by the sources actually supplied. No consumer of the manifest's `id_limit` field exists in this repo (checked:
+   no reader, no committed manifest carries it), so nothing assumed ids ≤ 50.
 3. **Naming** — `pasyans.cardspec` vs keeping `compose_set`; do we keep import shims long-term?
 4. **Back-of-card** handling in the unified exporter (currently `compose_back`).
 5. Does the **GUI consume pre-rendered PNGs, the live compositor, or both**? Determines how tightly this couples to the imaging seam (Phase 4).
@@ -404,7 +408,7 @@ Strong value types replace bare ints where they clarify intent: `SourceImage`, `
 Earlier draft notes cited some helper names that turned out not to exist (a lesson in not trusting
 truncated file reads). The **actual** `pasyans/compose.py` surface is:
 
-- Constants: `CARD_PX=440`, `SS=2`, `ID_LIMIT=50`, `SLOTS=("top","left","bottom","right")`.
+- Constants: `CARD_PX=440`, `SS=2`, `ID_LIMIT=sys.maxsize` (informational), `SLOTS=("top","left","bottom","right")`.
 - `load_pool(src_dir) -> dict[int, Source]` (keyed by numbered source image).
 - Geometry: `half_triangle(card_id)` (sign ⇒ left/right half), `solve_rotation`, `place_mask(slot)`, `wedge_universe(available)`.
 - Generation: `sample_set(rng, available:list[int], n=DECK_SIZE, allow_siblings=False, tries=...) -> list[list[int]]`; `validate_plan(plan, strict=True) -> list[str]`.
