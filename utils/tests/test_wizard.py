@@ -14,6 +14,7 @@ or: python3 utils/tests/test_wizard.py
 
 import importlib.util
 import pathlib
+import shutil
 import sys
 import tempfile
 import unittest
@@ -66,6 +67,79 @@ class TestVoidSlotImageFlags(unittest.TestCase):
 		)
 		self.assertNotIn("--void-file", argv)
 		self.assertNotIn("--slot-img-file", argv)
+
+
+class FindDirsTest(unittest.TestCase):
+	"""Directory discovery drives the wizard's browse defaults, so its filters matter."""
+
+	def setUp(self) -> None:
+		self.root = pathlib.Path(tempfile.mkdtemp())
+		self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+
+	def _make(self, name: str, filename: str) -> None:
+		target = self.root / name
+		target.mkdir(parents=True)
+		(target / filename).write_text("x", encoding="utf-8")
+
+	def test_source_dirs_need_the_defs_csv(self) -> None:
+		self._make("alpha", "RGTCards104.csv")
+		self._make("beta", "notes.txt")
+		self.assertEqual(wizard.find_source_dirs(self.root), ["alpha"])
+
+	def test_hidden_and_cache_directories_are_skipped(self) -> None:
+		self._make(".hidden", "RGTCards104.csv")
+		self._make("__pycache__", "RGTCards104.csv")
+		self.assertEqual(wizard.find_source_dirs(self.root), [])
+
+	def test_output_dirs_offer_every_visible_subdirectory(self) -> None:
+		self._make("beta", "card_back.png")
+		self._make("alpha", "anything.txt")
+		self._make(".hidden", "card_back.png")
+		self.assertEqual(wizard.find_output_dirs(self.root), ["alpha", "beta"])
+
+	def test_files_are_never_reported_as_directories(self) -> None:
+		(self.root / "RGTCards104.csv").write_text("x", encoding="utf-8")
+		self.assertEqual(wizard.find_source_dirs(self.root), [])
+
+	def test_missing_root_yields_nothing(self) -> None:
+		self.assertEqual(wizard.find_source_dirs(self.root / "nope"), [])
+		self.assertEqual(wizard.find_output_dirs(self.root / "nope"), [])
+
+	def test_looks_like_sources_dir(self) -> None:
+		self._make("alpha", "RGTCards104.csv")
+		self.assertTrue(wizard.looks_like_sources_dir(self.root / "alpha"))
+		self.assertFalse(wizard.looks_like_sources_dir(self.root))
+
+
+class RequireIntTest(unittest.TestCase):
+	"""Numeric fields are validated here before any subprocess is launched."""
+
+	def test_integers_pass_through_as_ints(self) -> None:
+		self.assertEqual(wizard._require_int(7, "Cards", 1, 20), 7)
+		self.assertEqual(wizard._require_int("7", "Cards", 1, 20), 7)
+
+	def test_non_integral_numbers_are_refused(self) -> None:
+		for value in ("3.5", "abc", "", None, 3.5):
+			with self.subTest(value=value):
+				with self.assertRaises(wizard.ConfigError):
+					wizard._require_int(value, "Cards", 1, 20)
+
+	def test_bounds_are_inclusive(self) -> None:
+		self.assertEqual(wizard._require_int(1, "Cards", 1, 20), 1)
+		self.assertEqual(wizard._require_int(20, "Cards", 1, 20), 20)
+
+	def test_out_of_range_names_the_label_and_bound(self) -> None:
+		with self.assertRaises(wizard.ConfigError) as ctx:
+			wizard._require_int(99, "Cards", 1, 20)
+		self.assertIn("Cards", str(ctx.exception))
+		self.assertIn("<= 20", str(ctx.exception))
+		with self.assertRaises(wizard.ConfigError):
+			wizard._require_int(0, "Cards", 1, 20)
+
+	def test_open_ended_bounds(self) -> None:
+		self.assertEqual(wizard._require_int(-5, "Delay", None, None), -5)
+		with self.assertRaises(wizard.ConfigError):
+			wizard._require_int(-5, "Delay", 0, None)
 
 
 if __name__ == "__main__":

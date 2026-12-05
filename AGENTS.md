@@ -31,13 +31,20 @@ python3 pasyans4.py --self-test   # extra local confidence (quick smoke)
 `make check` = `bash lint.sh && python3 -m pytest -q`. `lint.sh` runs **pyflakes**,
 **ruff check**, **ruff format --check**, **mypy**, and a Node JS syntax check on
 `web/board.html`. Baseline at v0.9.0: lint clean · mypy Success/47 · pytest 240 passed ·
-self‑test 7/7. **Current (2026-12-04, post-pump-extraction):** mypy Success/52 files · pytest 287 passed +1 skipped · coverage ~86%. Other targets: `make lint`, `make format` (auto‑fix), `make test`, `make run`.
+self‑test 7/7. **Current (2026-12-05, post-typing-epic):** mypy Success/54 files · pytest 347 passed +1 skipped · `pasyans/*` coverage **86%** (gate ≥84%) · entry‑point scripts **22%** (gate ≥20%). Other targets: `make lint`, `make format` (auto‑fix), `make test`, `make run`.
 
 Scope caveats to know:
-- **mypy** is scoped to the `pasyans/` package + `pasyans-wizard.py`; `pasyans4.py` and
-	`utils/` get pyflakes/ruff only (not strict mypy yet).
-- **Coverage** runs `--cov=pasyans`, so top‑level `pasyans4.py` is *outside* coverage — its
-	runtime wiring is guarded only by the AST entry‑point test + `--self-test`. See §6.
+- **mypy** covers the `pasyans/` package, both entry‑point scripts (`pasyans4.py`,
+	`pasyans-wizard.py`) and `web/*.js` syntax. Every def in all three Python entry surfaces is
+	annotated; `pasyans4.py` keeps one suppression (`name-defined`, for its module‑level globals
+	that tests inject at import time). `utils/` gets pyflakes/ruff only — its defs are still
+	unannotated (deferred; see `docs/PLAN-mypy-full-typing.md`).
+- **Coverage** measures the `pasyans/` package **and** the two entry‑point scripts
+	(`[tool.coverage.run] include` in `pyproject.toml`). `make test` enforces two gates: package
+	≥84%, entry points ≥20% (they hold GUI/wiring code that headless tests cannot reach).
+	⚠ Do **not** put top‑level scripts in `[tool.coverage.run] source` — it double‑loads numpy's
+	C extension under pytest‑cov and every test collection dies with `ImportError: duplicate
+	'TYPE' in 'numpy._core.multiarray'`. Use `include`.
 
 ## 3. Conventions (match these; don’t fight the linter)
 

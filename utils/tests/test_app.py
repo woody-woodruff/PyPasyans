@@ -246,7 +246,7 @@ class TestStartBridge(unittest.TestCase):
 			return "server-handle"
 
 		self.model = _model()
-		self.card_defs = [{"id": 1}]
+		self.card_defs = np.array([[1]])
 		self.png = lambda x, y: None
 		self.slot_images: dict[tuple[int, int], object] = {}
 		self.assigner = BackAssigner([])
@@ -258,7 +258,7 @@ class TestStartBridge(unittest.TestCase):
 			card_defs=self.card_defs,
 			card_png=self.png,
 			slot_images=self.slot_images,
-			card_size=(80, 120),
+			card_size=80,
 			back_assigner=self.assigner,
 			click_sink=self.paint.click,
 			reset_sink=self.paint.reset,
@@ -277,7 +277,7 @@ class TestStartBridge(unittest.TestCase):
 		self.assertIs(kwargs["card_defs"], self.card_defs)
 		self.assertIs(kwargs["card_png"], self.png)
 		self.assertIs(kwargs["slot_images"], self.slot_images)
-		self.assertEqual(kwargs["card_size"], (80, 120))
+		self.assertEqual(kwargs["card_size"], 80)
 		self.assertIs(kwargs["back_assigner"], self.assigner)
 
 	def test_session_starts_shut(self):
