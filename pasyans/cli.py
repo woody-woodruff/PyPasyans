@@ -6,8 +6,10 @@ Extracted verbatim from pasyans4.py during the P2 module split.
 
 import argparse
 import pathlib
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
+
+from pasyans import backs
 
 ############################################################################################################################
 # Command-line arguments
@@ -353,3 +355,22 @@ def resolve_slot_images(
 			raise ValueError(f"slot image {img!r} not found")
 		out[(x, y)] = path
 	return out
+
+
+def default_void_slot_images(
+	void_cells: Collection[tuple[int, int]],
+	slot_images: Mapping[tuple[int, int], pathlib.Path],
+	*,
+	default_path: pathlib.Path | None = None,
+) -> dict[tuple[int, int], pathlib.Path]:
+	"""Map every void cell without its own image to bundled art.
+
+	*void_cells* are ``(col, row)`` pairs as normalised by :func:`resolve_void_pairs`,
+	*slot_images* the explicit ``--slot-img`` assignments.  A void already covered by an
+	explicit image keeps it — this only fills the gaps.  *default_path* overrides the
+	packaged asset; with no asset to offer (none bundled and none passed) it returns nothing.
+	"""
+	path = backs.default_void_image_path() if default_path is None else default_path
+	if path is None:
+		return {}
+	return {cell: path for cell in sorted(void_cells) if cell not in slot_images}

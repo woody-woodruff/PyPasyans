@@ -40,6 +40,16 @@ def default_back_paths() -> list[pathlib.Path]:
 	return [web / name for name in DEFAULT_BACK_NAMES if (web / name).is_file()]
 
 
+#: Packaged image shown by void slots that have no explicit ``--slot-img``.
+DEFAULT_VOID_IMAGE_NAME = "waiting-rain_61.gif"
+
+
+def default_void_image_path() -> pathlib.Path | None:
+	"""Path of the packaged void-slot image, or ``None`` when it is not shipped."""
+	path = default_back_dir() / DEFAULT_VOID_IMAGE_NAME
+	return path if path.is_file() else None
+
+
 # --------------------------------------------------------------------------- #
 # Procedural back (extracted verbatim from WedgeCompositor.generate_back)      #
 # --------------------------------------------------------------------------- #

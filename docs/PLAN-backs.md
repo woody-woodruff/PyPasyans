@@ -109,3 +109,16 @@ BackAssigner(backset, rng)                                  # assign(slot)->asse
   (`after(durations[i])`) over `BackAsset.frames`. Not implemented — this is the tracked
   "animating background gifs" item. Out of scope for Tier A; pairs naturally with the GUI work
   in the modular refactor.
+
+## Void-slot default image (added 2026-12-05)
+
+Void cells (`--void` / `--void-file`) no longer fall through to a card back. They show the
+bundled `pasyans/web/waiting-rain_61.gif`, chosen by `backs.default_void_image_path()` and
+applied by `cli.default_void_slot_images()`, which fills only the gaps: an explicit
+`--slot-img` entry for a void cell still wins. Because the art arrives as a slot image, the
+flag `--no-card-back-images` does not suppress it.
+
+Same Tk limitation as animated backs: the grid renders frame 0 only; the web client does not
+render void art at all yet (it knows a click landed on a void via `ClickResult(kind="void")`).
+`utils/void_probe.py` boots the real app with `mainloop` stubbed and classifies each cell's
+Tk photo by pixel colour — proof that exactly the void cells carry the rain image.

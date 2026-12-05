@@ -166,7 +166,13 @@ from pasyans.app import (
 # ---------------------------------------------------------------------------
 # Pasyans package (P2 split: engine + CLI live in ./pasyans/)
 # ---------------------------------------------------------------------------
-from pasyans.cli import build_parser, parse_args, resolve_slot_images, resolve_void_pairs
+from pasyans.cli import (
+	build_parser,
+	default_void_slot_images,
+	parse_args,
+	resolve_slot_images,
+	resolve_void_pairs,
+)
 from pasyans.deck import (
 	DECK_SIZE,
 	DEFAULT_GRID_COLS,
@@ -204,8 +210,9 @@ NATURAL_COLOR = (128, 0, 128)
 nat_border: int = 3
 
 #: Cells excluded from play via ``--void`` (normalised in main()).  A set of
-#: ``(x, y)`` tuples; void cells never hold a card and render as a plain
-#: background-coloured tile instead of a card back.
+#: ``(x, y)`` tuples; void cells never hold a card.  They show the bundled rain
+#: image (:data:`~pasyans.backs.DEFAULT_VOID_IMAGE_NAME`) unless an explicit
+#: ``--slot-img`` covers them -- see :func:`~pasyans.cli.default_void_slot_images`.
 void_cells: set = set()
 
 #: Background images for individual slots, loaded from ``--slot-img-file``.
@@ -1073,6 +1080,10 @@ def main() -> None:
 			_parser.error(f"--slot-img-file: {exc}")
 		except (TypeError, ValueError) as exc:
 			_parser.error(f"--slot-img-file: {exc}")
+
+	# Void slots fall back to the bundled rain image rather than a card back;
+	# an explicit --slot-img for a void cell still wins.
+	slot_images.update(default_void_slot_images(void_cells, slot_images))
 
 	# Packaged/container builds ship LoremIpsoCards next to the app; auto-load it
 	# so the GUI shows real card art unless --sources was passed explicitly.

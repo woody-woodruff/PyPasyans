@@ -12,8 +12,16 @@ from __future__ import annotations
 import pathlib
 
 import pytest
+from PIL import Image
 
-from pasyans.cli import build_parser, parse_args, resolve_slot_images, resolve_void_pairs
+from pasyans import backs
+from pasyans.cli import (
+	build_parser,
+	default_void_slot_images,
+	parse_args,
+	resolve_slot_images,
+	resolve_void_pairs,
+)
 
 
 class TestResolveVoidPairs:
@@ -120,3 +128,35 @@ class TestNoCardBackImagesFlag:
 		cfg.write_text("no_card_back_images = false\n", encoding="utf-8")
 		args = self._parse(tmp_path, monkeypatch, ["--config", str(cfg), "--no-card-back-images"])
 		assert args.no_card_back_images is True
+
+
+class TestDefaultVoidSlotImages:
+	def test_fills_every_void_without_its_own_image(self):
+		rain = pathlib.Path("/assets/waiting-rain_61.gif")
+		assert default_void_slot_images([(0, 0), (3, 4)], {}, default_path=rain) == {(0, 0): rain, (3, 4): rain}
+
+	def test_explicit_slot_image_on_a_void_wins(self):
+		rain = pathlib.Path("/assets/waiting-rain_61.gif")
+		mine = pathlib.Path("/assets/mine.jpg")
+		assert default_void_slot_images([(0, 0), (1, 1)], {(0, 0): mine}, default_path=rain) == {(1, 1): rain}
+
+	def test_non_void_cells_are_left_alone(self):
+		rain = pathlib.Path("/assets/waiting-rain_61.gif")
+		assert default_void_slot_images([], {(2, 2): pathlib.Path("/assets/x.jpg")}, default_path=rain) == {}
+
+	def test_missing_asset_yields_nothing(self, monkeypatch):
+		monkeypatch.setattr(backs, "default_void_image_path", lambda: None)
+		assert default_void_slot_images([(0, 0)], {}) == {}
+
+	def test_packaged_asset_is_shipped(self):
+		path = backs.default_void_image_path()
+		assert path is not None
+		assert path.name == backs.DEFAULT_VOID_IMAGE_NAME
+		assert path.is_file()
+		with Image.open(path) as im:
+			im.seek(0)
+			assert im.convert("RGB").size == im.size
+
+	def test_packaged_asset_is_the_default_choice(self, tmp_path):
+		cell = (1, 2)
+		assert default_void_slot_images([cell], {}) == {cell: backs.default_void_image_path()}
