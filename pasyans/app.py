@@ -27,6 +27,8 @@ from functools import partial
 from tkinter import ttk
 from typing import Any, NamedTuple
 
+import numpy as np
+
 from pasyans.backs import BackAssigner
 from pasyans.deck import CLR_BG, CLR_BORDER, CLR_GOLD, CLR_MUTED, CLR_SURFACE, CLR_TEXT
 from pasyans.events import EventBus, RemoteClick
@@ -357,10 +359,10 @@ def start_bridge(
 	*,
 	port: int,
 	session_ttl: float,
-	card_defs: Sequence[Mapping[str, object]] | None,
+	card_defs: np.ndarray | None,
 	card_png: Callable[[int, int], bytes | None] | None,
 	slot_images: Mapping[tuple[int, int], Any] | None,
-	card_size: tuple[int, int],
+	card_size: int,
 	back_assigner: BackAssigner | None,
 	click_sink: ClickSink,
 	reset_sink: ResetSink,

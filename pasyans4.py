@@ -414,6 +414,8 @@ _web_server = None
 _bridge: "Bridge | None" = None
 #: The pump itself, so callbacks can wake it after stamping a model version.
 _app: "AppController | None" = None
+# Owned by main(): set from the status bar once the shell exists.
+_status_msg: "tk.StringVar"
 
 #: Cross-thread image lock.  ``images`` (the native-resolution PIL faces) is
 #: built lazily on the Tk main thread as cards are revealed, but the web bridge
@@ -638,7 +640,6 @@ def match_cards() -> None:
 	random.seed()
 	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 	find_matches()
-	# TODO: dead local assignment was here — see docstring note above.
 	set_bttn_clrs()
 	_update_status()
 	_status_msg.set(f"{len(model.matches)} match(es) found.")
@@ -1425,7 +1426,7 @@ def main() -> None:
 	# is stopped cleanly and the process exits without a traceback.
 	import signal
 
-	def _signal_handler(signum, frame):
+	def _signal_handler(signum: int, frame: object) -> None:
 		quit_clicked()
 
 	signal.signal(signal.SIGINT, _signal_handler)
@@ -1447,7 +1448,7 @@ def _event_pump() -> None:
 	be exercised headlessly; this function only keeps the Tk ``after`` loop turning. It is
 	scheduled solely while the web bridge is up, so ``_app`` is always set when it fires.
 	"""
-	_app.step()
+	_app.step()  # type: ignore[union-attr]  # scheduled only while the bridge is up
 	root.after(EVENT_PUMP_MS, _event_pump)
 
 

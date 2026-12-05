@@ -107,8 +107,6 @@ def configure_logging(
 	root.propagate = False
 	root._pasyans_configured = True  # type: ignore[attr-defined]
 	return root
-	root._pasyans_configured = True  # type: ignore[attr-defined]
-	return root
 
 
 def level_from_name(name: str | None, default: int = logging.INFO) -> int:

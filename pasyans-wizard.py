@@ -31,7 +31,9 @@ import pathlib
 import subprocess
 import sys
 import tkinter as tk
+from collections.abc import Callable, Sequence
 from tkinter import filedialog, messagebox, simpledialog, ttk
+from typing import Any
 
 # The engine this wizard drives, resolved next to this file.
 _HERE = pathlib.Path(__file__).resolve().parent
@@ -49,7 +51,7 @@ GRID_DIM_PRESETS = [2, 3, 4, 5, 6, 7, 8]
 # is, so choosing 6x6 leaves 11 empty cells.  "auto" fills whatever grid was picked and is
 # resolved to rows*cols in build_argv().
 CARDS_AUTO = "auto"
-CARDS_PRESETS = [CARDS_AUTO, 25, 36, 49, 64]
+CARDS_PRESETS: list[int | str] = [CARDS_AUTO, 25, 36, 49, 64]
 SPLIT_AXES = ["random", "h", "v"]
 
 # Run modes are mutually exclusive in the engine (they are checked in precedence
@@ -276,20 +278,29 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 	return argv
 
 
-def _require_int(value, label: str, lo: int | None, hi: int | None) -> None:
+def _require_int(value: object, label: str, lo: int | None, hi: int | None) -> int:
 	"""Validate that *value* is an int (or int-like str) within optional bounds.
+
+	Returns:
+	    The value as an ``int``.
 
 	Raises:
 	    ConfigError: Not an integer, or out of range.
 	"""
-	try:
-		ivalue = int(value)
-	except (TypeError, ValueError):
-		raise ConfigError(f"{label} must be an integer, got {value!r}") from None
+	if isinstance(value, int):
+		ivalue = value
+	elif isinstance(value, str):
+		try:
+			ivalue = int(value)
+		except ValueError:
+			raise ConfigError(f"{label} must be an integer, got {value!r}") from None
+	else:
+		raise ConfigError(f"{label} must be an integer, got {value!r}")
 	if lo is not None and ivalue < lo:
 		raise ConfigError(f"{label} must be >= {lo}, got {ivalue}")
 	if hi is not None and ivalue > hi:
 		raise ConfigError(f"{label} must be <= {hi}, got {ivalue}")
+	return ivalue
 
 
 # ---------------------------------------------------------------------------
@@ -303,12 +314,20 @@ class _Choice(tk.StringVar):
 	real value in :attr:`custom`; :meth:`value` returns the real value.
 	"""
 
-	def __init__(self, master=None, presets=(), *, prompt=None, validate=None, default=None):
+	def __init__(
+		self,
+		master: tk.Misc | None = None,
+		presets: Sequence[str] = (),
+		*,
+		prompt: Callable[[], str | None] | None = None,
+		validate: Callable[[str], str] | None = None,
+		default: str | None = None,
+	) -> None:
 		super().__init__(master)
 		self.presets = list(presets)
 		self._prompt = prompt  # callable() -> raw string or None
 		self._validate = validate  # callable(raw) -> accepted value or raises
-		self.custom = None  # accepted free value, or None
+		self.custom: str | None = None  # accepted free value, or None
 		# Initial value: an explicit default if given (and present in the
 		# presets), else the first preset.  Keeps dropdown ordering intact
 		# while letting the caller pick the starting selection.
@@ -317,13 +336,13 @@ class _Choice(tk.StringVar):
 		elif self.presets:
 			self.set(self.presets[0])
 
-	def value(self):
+	def value(self) -> str:
 		"""Return the effective value (custom if set, else the displayed preset)."""
 		if self.get() == _OTHER and self.custom is not None:
 			return self.custom
 		return self.get()
 
-	def on_selected(self, _event=None):
+	def on_selected(self, _event: tk.Event[tk.Misc] | None = None) -> None:
 		"""Combobox handler: when 'Other…' is chosen, prompt and validate."""
 		if self.get() != _OTHER:
 			self.custom = None
@@ -376,17 +395,25 @@ class WizardApp(tk.Tk):
 		self._refresh_preview()
 
 	# -- widget factories --------------------------------------------------
-	def _int_choice(self, presets, lo, hi, label, default=None):
+	def _int_choice(
+		self,
+		presets: Sequence[int | str],
+		lo: int,
+		hi: int,
+		label: str,
+		default: int | str | None = None,
+	) -> _Choice:
+		"""Numeric dropdown; presets are display strings ("auto" included)."""
 		var = _Choice(
 			self,
 			[str(p) for p in presets] + [_OTHER],
 			prompt=lambda: simpledialog.askstring(label, f"{label} (integer):", parent=self),
-			validate=lambda raw: str(_require_int_return(raw, label, lo, hi)),
+			validate=lambda raw: str(_require_int(raw, label, lo, hi)),
 			default=(str(default) if default is not None else None),
 		)
 		return var
 
-	def _dir_choice(self, options, kind):
+	def _dir_choice(self, options: Sequence[str], kind: str) -> _Choice:
 		presets = [*options, _OTHER]
 		var = _Choice(
 			self,
@@ -401,7 +428,7 @@ class WizardApp(tk.Tk):
 		return var
 
 	# -- layout ------------------------------------------------------------
-	def _file_choice(self, kind):
+	def _file_choice(self, kind: str) -> _Choice:
 		"""Create a file-picker choice: no presets, Other... opens askopenfilename."""
 		var = _Choice(
 			self,
@@ -417,8 +444,8 @@ class WizardApp(tk.Tk):
 		var.set("")
 		return var
 
-	def _build(self):
-		pad = {"padx": 8, "pady": 4}
+	def _build(self) -> None:
+		pad: dict[str, Any] = {"padx": 8, "pady": 4}
 		row = 0
 
 		# Run mode
@@ -498,25 +525,40 @@ class WizardApp(tk.Tk):
 		ttk.Button(btns, text="Launch", command=self._launch).pack(side="left", padx=4)
 		ttk.Button(btns, text="Close", command=self.destroy).pack(side="left", padx=4)
 
-	def _dir_row(self, parent, r, label, var):
+	def _bind_selection(self, box: ttk.Combobox, var: _Choice) -> None:
+		"""Commit the picked value, then refresh the preview."""
+
+		def on_select(event: tk.Event[tk.Misc]) -> None:
+			var.on_selected(event)
+			self._refresh_preview()
+
+		box.bind("<<ComboboxSelected>>", on_select)
+
+	def _dir_row(self, parent: tk.Misc, r: int, label: str, var: _Choice) -> None:
 		ttk.Label(parent, text=label).grid(row=r, column=0, sticky="e", padx=6, pady=2)
 		box = ttk.Combobox(parent, textvariable=var, state="readonly", width=28)
 		box.grid(row=r, column=1, sticky="we", pady=2)
-		box.bind(
-			"<<ComboboxSelected>>",
-			lambda e, v=var: (v.on_selected(e), self._refresh_preview()),
-		)
+		self._bind_selection(box, var)
 
-	def _combo_row(self, parent, r, label, var, presets=None):
+	def _combo_row(
+		self,
+		parent: tk.Misc,
+		r: int,
+		label: str,
+		var: tk.StringVar,
+		presets: Sequence[int | str] | None = None,
+	) -> None:
 		ttk.Label(parent, text=label).grid(row=r, column=0, sticky="e", padx=6, pady=2)
-		values = presets if presets is not None else (list(var.presets))
+		if presets is not None:
+			values = [str(p) for p in presets]
+		elif isinstance(var, _Choice):
+			values = list(var.presets)  # already carries Other…
+		else:
+			values = []
 		box = ttk.Combobox(parent, textvariable=var, state="readonly", values=values, width=12)
 		box.grid(row=r, column=1, sticky="w", pady=2)
-		if presets is None:  # numeric _Choice with Other… handling
-			box.bind(
-				"<<ComboboxSelected>>",
-				lambda e, v=var: (v.on_selected(e), self._refresh_preview()),
-			)
+		if presets is None and isinstance(var, _Choice):
+			self._bind_selection(box, var)  # numeric row with Other… handling
 		else:
 			box.bind("<<ComboboxSelected>>", lambda e: self._refresh_preview())
 
@@ -546,7 +588,7 @@ class WizardApp(tk.Tk):
 			"port": self.var_port.get().strip(),
 		}
 
-	def _refresh_preview(self):
+	def _refresh_preview(self) -> None:
 		try:
 			argv = build_argv(self._collect(), self.cwd)
 			text = " ".join(argv)
@@ -554,7 +596,7 @@ class WizardApp(tk.Tk):
 			text = f"\u26a0 {exc}"
 		self.preview.config(text=text)
 
-	def _launch(self):
+	def _launch(self) -> None:
 		try:
 			argv = build_argv(self._collect(), self.cwd)
 		except (ConfigError, ValueError) as exc:
@@ -570,13 +612,7 @@ class WizardApp(tk.Tk):
 		self.destroy()
 
 
-def _require_int_return(value, label, lo, hi) -> int:
-	"""Validate an int and *return* it (build_argv's _require_int returns None)."""
-	_require_int(value, label, lo, hi)
-	return int(value)
-
-
-def main():
+def main() -> None:
 	if not ENGINE.is_file():
 		print(f"[ERROR] engine not found next to wizard: {ENGINE}", file=sys.stderr)
 		raise SystemExit(1)

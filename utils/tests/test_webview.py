@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import threading
+from typing import Any
 
 from PIL import Image
 
@@ -125,7 +126,9 @@ def test_send_favicon_serves_icon():
 
 	from pasyans import webserver
 
-	handler_cls = webserver._make_handler(webserver.PairingStore())
+	# The factory hands back a Handler subclass; its private helpers are invisible
+	# through the declared return type, so this stays Any.
+	handler_cls: Any = webserver._make_handler(webserver.PairingStore())
 
 	class _W:
 		def __init__(self):

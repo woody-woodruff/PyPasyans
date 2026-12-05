@@ -15,9 +15,11 @@ Design decisions honoured here (see the plan's "Decisions" section):
 * D14 -- unapproved clients see only the pairing page; every data route is
          gated on an approved token.
 
-Phase 1 scope: ``GET /`` (pairing page), ``POST /pair`` (mint a pending token),
-and the localhost-only operator approve/deny routes.  ``GET /board`` and the
-``/events`` SSE stream land in Phase 2; ``POST /op`` in Phase 3.
+Routes served today: ``GET /`` (pairing page), ``POST /pair`` (mint a pending
+token), ``GET /board``, ``GET /events`` (SSE) and ``POST /op``; asset routes
+(``/card/``, ``/slot/``, ``/back/``); ``GET /health``; and the localhost-only
+operator surface under ``/operator/*`` (approve, deny, block, open, close,
+pending, clicks, reply).
 
 Walled-garden note (called out per project convention): this binds a TCP port
 and mints bearer tokens with **no transport encryption**.  It is intended for a
@@ -36,11 +38,16 @@ import secrets
 import threading
 import time
 from collections import deque
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+import numpy as np
 
 from ._version import __version__
-from .model import UNSET_CARD
+from .backs import BackAssigner
+from .model import UNSET_CARD, BoardModel
 
 __all__ = ["Client", "PairingStore", "start_server"]
 
@@ -458,8 +465,16 @@ class RateLimiter:
 
 
 def _make_handler(
-	store: PairingStore, model=None, card_defs=None, card_png=None, slot_images=None, card_size=None, back_assigner=None, rate_limit_max=60, rate_limit_window=5.0
-):
+	store: PairingStore,
+	model: BoardModel | None = None,
+	card_defs: np.ndarray | None = None,
+	card_png: Callable[[int, int], bytes | None] | None = None,
+	slot_images: Mapping[tuple[int, int], Any] | None = None,
+	card_size: int | None = None,
+	back_assigner: BackAssigner | None = None,
+	rate_limit_max: int = 60,
+	rate_limit_window: float = 5.0,
+) -> type[BaseHTTPRequestHandler]:
 	"""Build a request-handler class bound to ``store`` (and the board model).
 
 	Kept as a factory so the handler closes over the store/model without
@@ -471,12 +486,12 @@ def _make_handler(
 
 	limiter = RateLimiter(rate_limit_max, rate_limit_window)
 
-	def _rate_exempt(path):
+	def _rate_exempt(path: str) -> bool:
 		return path == "/health" or path.startswith("/operator/")
 
 	class Handler(BaseHTTPRequestHandler):
 		# Silence the default stderr access log; the Tk app owns the console.
-		def log_message(self, fmt, *args):
+		def log_message(self, fmt: str, *args: object) -> None:
 			return
 
 		# -- helpers ---------------------------------------------------------- #
@@ -555,7 +570,7 @@ def _make_handler(
 			vals = qs.get("token")
 			return vals[0] if vals else None
 
-		def _send_sse(self, model) -> None:
+		def _send_sse(self, model: BoardModel) -> None:
 			"""Stream the board over Server-Sent Events until the client drops.
 
 			D10 primary push channel, event-driven: rather than polling a timer
@@ -616,7 +631,7 @@ def _make_handler(
 				# Client disconnected; end the stream quietly.
 				return
 
-		def _send_card_png(self, card_png) -> None:
+		def _send_card_png(self, card_png: Callable[[int, int], bytes | None]) -> None:
 			"""Serve a native-resolution card face as PNG (D11).
 
 			Path is ``/card/<n>.png`` with an optional ``?rot=<0-3>`` (the browser
@@ -651,7 +666,7 @@ def _make_handler(
 			self.end_headers()
 			self.wfile.write(data)
 
-		def _send_slot_png(self, slot_images) -> None:
+		def _send_slot_png(self, slot_images: Mapping[tuple[int, int], Any] | None) -> None:
 			"""Serve a custom slot background image (--slot-img-file).
 
 			Path is ``/slot/<x>/<y>.png``.  The raw file bytes are sent as-is with
@@ -686,7 +701,7 @@ def _make_handler(
 			self.end_headers()
 			self.wfile.write(data)
 
-		def _send_back(self, back_assigner) -> None:
+		def _send_back(self, back_assigner: BackAssigner) -> None:
 			"""Serve a face-down slot's assigned GUI card-back (``/back/<x>/<y>``).
 
 			Static/procedural assets render to PNG; animated GIFs stream their original
@@ -713,7 +728,7 @@ def _make_handler(
 			self.end_headers()
 			self.wfile.write(data)
 
-		def _send_favicon(self):
+		def _send_favicon(self) -> None:
 			"""Return ``pasyans/web/favicon.ico`` for any favicon request."""
 			fav = os.path.join(_WEB_DIR, "favicon.ico")
 			if not os.path.exists(fav):
@@ -729,7 +744,7 @@ def _make_handler(
 			self.end_headers()
 			self.wfile.write(data)
 
-		def _handle_op(self, model, data: dict) -> None:
+		def _handle_op(self, model: BoardModel, data: dict) -> None:
 			"""Apply the single web mutation (D13): ``rotate_ccw`` on a cell.
 
 			Validates the op name and cell bounds **before** touching the model
@@ -771,7 +786,7 @@ def _make_handler(
 			self._send_json(200, {"ok": True, "queued": True})
 
 		# -- routes ----------------------------------------------------------- #
-		def do_GET(self):
+		def do_GET(self) -> None:
 			if store.is_blocked(self.client_address[0]):
 				self.close_connection = True
 				return
@@ -918,7 +933,7 @@ def _make_handler(
 				return
 			self._send_json(404, {"error": "not found"})
 
-		def do_POST(self):
+		def do_POST(self) -> None:
 			if store.is_blocked(self.client_address[0]):
 				self.close_connection = True
 				return
@@ -1029,7 +1044,14 @@ def _make_handler(
 	return Handler
 
 
-def _board_payload(model, card_defs, can_edit: bool = False, can_play: bool = False, slot_images=None, card_size=None) -> dict:
+def _board_payload(
+	model: BoardModel,
+	card_defs: np.ndarray | None,
+	can_edit: bool = False,
+	can_play: bool = False,
+	slot_images: Mapping[tuple[int, int], Any] | None = None,
+	card_size: int | None = None,
+) -> dict:
 	"""Build the ``GET /board`` JSON body from the model + optional card defs.
 
 	Board cells come straight from ``model.board_dict()`` (the single authority).
@@ -1077,15 +1099,15 @@ def start_server(
 	store: PairingStore,
 	port: int,
 	host: str = "0.0.0.0",
-	model=None,
-	card_defs=None,
-	card_png=None,
-	slot_images=None,
-	card_size=None,
-	back_assigner=None,
-	rate_limit_max=60,
-	rate_limit_window=5.0,
-):
+	model: BoardModel | None = None,
+	card_defs: np.ndarray | None = None,
+	card_png: Callable[[int, int], bytes | None] | None = None,
+	slot_images: Mapping[tuple[int, int], Any] | None = None,
+	card_size: int | None = None,
+	back_assigner: BackAssigner | None = None,
+	rate_limit_max: int = 60,
+	rate_limit_window: float = 5.0,
+) -> ThreadingHTTPServer:
 	"""Start a ``ThreadingHTTPServer`` on ``host:port`` and return it.
 
 	The caller owns the returned server and must call ``shutdown()`` /

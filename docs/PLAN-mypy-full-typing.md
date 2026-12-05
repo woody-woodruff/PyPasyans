@@ -2,7 +2,7 @@
 
 **Version:** 0.9.0
 **Last updated:** 2026-12-03
-**Status:** In progress — Phases 0–4 complete (global strictness + library signatures + test hardening + dev-tool polish); only Phase 5 remains, which is blocked on the modular event-loop refactor (`pasyans4`/`wizard`/`webserver` relaxations retire as that work lands)
+**Status:** Phases 0–4 complete ✅; `pasyans/webserver.py` typed and un-exempted ✅; both entry-point scripts fully annotated under strict signatures ✅ — only `name-defined` stays relaxed for them, pending the modular refactor (Phase 5).
 **Scope:** Put *all* Python under both linters, then progressively raise strictness so
 we never have to revisit it ("do it properly once").
 
@@ -79,12 +79,15 @@ Injected GUI collaborators typed honestly (`store: PairingStore`, `events: Seque
 duck-typed `web_server: Any`) under `TYPE_CHECKING` guards; `pasyans4`'s Friends button now narrows
 its optional store before calling `open_pairing_dialog`.
 
-**Deferred:** `pasyans.webserver` is exempt from these two flags. Its real shapes differ from naive
-signatures (`card_png` is a *callable* factory, not `bytes`; `card_defs` isn't `list[dict[str,str]]`),
-so hand-typing current glue is churn that `PLAN-modular-event-loop-refactor.md` rewrites anyway.
-Exit: the modular refactor types its successor.
+**Closed out 2026-12-05:** `pasyans.webserver` is annotated and its override deleted, so the whole
+package is held to both flags. The deferral was right that the naive shapes were wrong — measured
+against the producers rather than guessed: `card_defs` is the numpy defs array returned by
+`gui_data.load_card_defs` (not `Sequence[Mapping]`), `card_size` is an int pixel size (not a tuple),
+and `slot_images` values are `str | Path`. `app.start_bridge` forwarded the same two wrong claims and
+now agrees with `start_server`; the test fakes that had been written to match the lies were fixed too.
+Enforcement confirmed by probing an unannotated def into the module (rejected with `no-untyped-def`).
 
-Exit: library passes with both flags on (webserver excepted). ✅
+Exit: library passes with both flags on. ✅
 
 ### [x] Phase 3 — Harden the test harness typing (done 2026-12-01)
 
@@ -108,12 +111,17 @@ only five defs needed types: `export_set.adjacencies/build_edges/verify` got `de
 misreading it; runtime tests caught it. Lesson for future passes: verify each rewrite against the real
 signature and run the behavioural suite before trusting a bulk edit.
 
-### [ ] Phase 5 — Retire the `pasyans4` relaxation **via the modular refactor**
+### [ ] Phase 5 — Retire the last script relaxation **via the modular refactor**
 
-The 439 `[name-defined]` hits are God-object globals assigned only inside functions. These
-are dismantled by `PLAN-modular-event-loop-refactor.md`, not pre-polished here. When that
-refactor lands, delete the `disable_error_code` override and type the new structure.
-Exit: `pasyans4` (or its successor modules) clean with no disabled codes.
+Both entry points are annotated and enforced (`disallow_untyped_defs` / `disallow_incomplete_defs`),
+and every other suppression they used to need is gone: `attr-defined` and `union-attr` in
+`pasyans4.py`, `arg-type` and `misc` in `pasyans-wizard.py`. What remains is a single code for both
+modules — `name-defined`, 320 measured hits, all in `pasyans4.py`: God-object globals assigned only
+inside functions, populated through `globals()` at runtime. These are dismantled by
+`PLAN-modular-event-loop-refactor.md`, not pre-polished here. When that refactor lands, delete the
+`disable_error_code` override and type the new structure.
+Exit: no `disable_error_code` anywhere in `pyproject.toml`; `pasyans4` (or its successor modules)
+clean.
 
 ---
 
@@ -134,9 +142,8 @@ Exit: `pasyans4` (or its successor modules) clean with no disabled codes.
 
 | Module(s) | Relaxation | Rationale | Exit |
 |-----------|-----------|-----------|------|
-| `pasyans4` | disable `name-defined`,`attr-defined`,`union-attr`; ignore missing imports | Dynamic Tkinter globals; slated for the modular refactor | Phase 5 |
-| `pasyans-wizard` | disable `arg-type`,`misc`; ignore missing imports | Dynamic Tkinter `**kwargs` widget construction whose stub types are unhelpful | Modular refactor |
-| test modules (`test_deck`, …) | ignore missing imports; disable `arg-type`,`union-attr`,`var-annotated`,`attr-defined` | Dynamic test helpers + `importlib` harness loading dash-named modules | Phase 3 |
+| `pasyans4`, `pasyans-wizard` | disable `name-defined`; ignore missing imports | `pasyans4.py` populates `globals()` at runtime, hiding ~320 of its own names; both files are otherwise fully annotated and enforced | Phase 5 |
+| test modules (all of `utils/tests/*.py`, listed per module) | ignore missing imports only — the `disable_error_code`s from Phase 2 are gone | Third-party image/YAML libs ship no stubs here; bodies stay fully analysed | Phase 3 (met) |
 
 ## Gate definition
 
