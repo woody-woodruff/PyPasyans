@@ -422,7 +422,6 @@ class BodyWidgets:
 	details: Any
 	quit: Any
 	save: Any
-	open_session: Any
 	friends: Any
 	control_row: int
 
@@ -511,7 +510,6 @@ def build_body(
 		details=details,
 		quit=quit_button,
 		save=save,
-		open_session=open_session,
 		friends=friends,
 		control_row=btn_row,
 	)
