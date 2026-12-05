@@ -14,6 +14,7 @@ sessions/pasyans_*.json
 # scratch / OS cruft
 out.txt
 .coverage
+.coverage.*
 .hypothesis/
 
 # local reference material (not part of the shipped repo)

@@ -50,10 +50,11 @@ indent-style = "tab"
 line-ending = "lf"
 quote-style = "double"
 
-# Type-checking gate (Phase 6).  Scoped to the shipped package + wizard, which
-# are clean; pasyans4.py (the dynamic Tk view controller) and the utils/ dev
-# tools are intentionally excluded for now -- see docs/PLAN-no-aliasing-refactor.md
-# Phase 6.  Run via `python3 -m mypy` (reads these settings) or `make check`.
+# Type-checking gate.  Every Python file in the repo is analysed; what varies is
+# how strictly -- see the per-module overrides below, which are ordered strictest
+# first.  Relaxations track docs/PLAN-mypy-full-typing.md (Phase 5 retires the
+# remaining two once the modular event-loop refactor lands).
+# Run via `python3 -m mypy` (reads these settings) or `make lint`.
 [tool.mypy]
 mypy_path = ["utils"]
 # Every Python file is analysed. Tool scripts are listed individually (not
@@ -77,11 +78,63 @@ no_implicit_optional = true
 strict_equality = true
 warn_return_any = true
 check_untyped_defs = true
+warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["pasyans.compose"]
-ignore_missing_imports = true
+# Library package held to strict signatures (typing epic, Phase 2).
+module = ["pasyans", "pasyans.*"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
 
+[[tool.mypy.overrides]]
+# Dev-tool scripts held to strict signatures (typing epic, Phase 4).
+module = ["check_js", "compose_set", "export_set", "make_cards", "make_lorem_defs", "make_set", "make_sources"]
+ignore_missing_imports = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
+[[tool.mypy.overrides]]
+# The two entry-point scripts are fully annotated as well (strict signatures).
+# The one relaxation they keep: pasyans4.py deliberately populates globals() at
+# runtime, so ~330 of its own module-level names stay invisible to static
+# analysis -- that is the God-object pattern, not missing annotations.
+module = ["pasyans4", "pasyans-wizard"]
+ignore_missing_imports = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disable_error_code = ["name-defined"]
+
+[[tool.mypy.overrides]]
+# Test suite: analysed, but its dynamic module-loading harness (dash-named
+# modules via importlib) is tolerated for now.
+module = [
+	"conftest",
+	"test_app",
+	"test_backs",
+	"test_compose_set",
+	"test_config",
+	"test_deck",
+	"test_entrypoint",
+	"test_events",
+	"test_export_grid",
+	"test_gui_data",
+	"test_gui_dialogs",
+	"test_gui_shell",
+	"test_integration",
+	"test_layering",
+	"test_log",
+	"test_model",
+	"test_model_scripted",
+	"test_properties",
+	"test_pump",
+	"test_resources",
+	"test_session_store",
+	"test_web_backs",
+	"test_webserver",
+	"test_webview",
+	"test_wizard",
+]
+ignore_missing_imports = true
 
 [tool.ruff.lint]
 # E4/E7/E9 = pycodestyle essentials (E501 line length deliberately off:
@@ -119,55 +172,28 @@ pasyans = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["utils/tests"]
-addopts = "--cov=pasyans --cov-report=term-missing --cov-fail-under=75"
+addopts = "--cov --cov-report=term-missing"
 
 [tool.coverage.run]
-source = ["pasyans"]
+# Scope = the package plus the two shipped entry-point scripts, so the Tk front end
+# can no longer drift unseen (docs/OUTSTANDING.md, "Coverage blind spot").
+# NOTE: this uses `include`, not `source`. `source` accepts packages/directories, and
+# naming a top-level .py file there makes coverage import it during start-up, which
+# loads numpy's C extension twice and kills collection with
+# "ImportError: cannot load module more than once per process".
+include = ["pasyans/*", "pasyans4.py", "pasyans-wizard.py"]
+branch = true
+relative_files = true
 omit = ["pasyans/gui_dialogs.py", "pasyans/__main__.py"]
 
 [tool.coverage.report]
-# Current: 78%. Raise to 85% after integration tests (see TODO-Backlog P2).
-fail_under = 75
+# Backstop over everything measured (measured 2026-12-05: 66% overall, 86% package,
+# 22% entry points). The real floors are asserted per scope by `make test`; this one
+# only catches a collapse, and it also fires for a bare `pytest -q` as CI runs it.
+fail_under = 60
 show_missing = true
-
-[[tool.mypy.overrides]]
-# Legacy Tkinter controller: heavily-dynamic module-level globals assigned
-# only inside functions. Analysed, but the God-object state noise is left
-# for the planned modular refactor rather than pre-polished here.
-module = ["pasyans4"]
-ignore_missing_imports = true
-disable_error_code = ["name-defined", "attr-defined", "union-attr"]
-
-[[tool.mypy.overrides]]
-# Test suite: analysed, but its dynamic module-loading harness (dash-named
-# modules via importlib) is tolerated for now.
-module = ["test_backs", "test_compose_set", "test_config", "test_deck", "test_entrypoint", "test_events", "test_export_grid", "test_gui_data", "test_gui_dialogs", "test_integration", "test_model", "test_model_scripted", "test_properties", "test_resources", "test_session_store", "test_web_backs", "test_webserver", "test_webview", "test_wizard"]
-ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
-# CLI/Tkinter wizard: heavy **kwargs widget construction whose stub types
-# are unhelpful. Analysed, but arg-type/misc noise deferred to the refactor.
-module = ["pasyans-wizard"]
-ignore_missing_imports = true
-disable_error_code = ["arg-type", "misc"]
-
-[[tool.mypy.overrides]]
-# Library package held to strict signatures (typing epic, Phase 2).
-module = ["pasyans", "pasyans.*"]
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
-
-[[tool.mypy.overrides]]
-# webserver.py is dynamic HTTP/SSE glue slated for the modular event-loop
-# refactor (PLAN-modular-event-loop-refactor.md): analysed under global rules,
-# but exempt from strict-signature enforcement until rebuilt.
-module = ["pasyans.webserver"]
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
-
-[[tool.mypy.overrides]]
-# Dev-tool scripts held to strict signatures (typing epic, Phase 4).
-module = ["check_js", "compose_set", "export_set", "make_cards", "make_lorem_defs", "make_set", "make_sources"]
-ignore_missing_imports = true
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
+exclude_also = [
+	"if __name__ == .__main__.",
+	"if TYPE_CHECKING:",
+	"raise NotImplementedError",
+]
