@@ -18,7 +18,8 @@ both Tk apps pass launch-liveness smoke. Local commits only until you say push.
 ## Phase 1b — 6×6 readiness fix ✅ DONE
 - [x] Unified `DECK_SIZE`: removed hard-coded `25` in `compose.py`; now imported from `deck` (single knob). No behaviour change today (both = 25).
 - [x] Gate green: lint.sh exit0 · mypy clean(17) · pytest 200 passed / 1 skipped
-- [ ] **Discovered real 6×6 blocker** (logged in plan §11): `gui_data.load_or_generate_card_list` fixes `deck_size=DECK_SIZE`; must derive from `rows*cols`. Deferred as its own gated phase. Also: `utils/make_set.py` still hard-codes 25; image pool needs ~72 sources.
+- [ ] **Remaining 6×6 blockers** (plan §11): `gui_data.load_or_generate_card_list` fixes `deck_size=DECK_SIZE`; must derive from `rows*cols`. Deferred as its own gated phase. Also: `utils/make_set.py` still hard-codes 25; image pool needs ~72 sources.
+  - [x] Resolved 2026-12-05 — the id ceiling: `ID_LIMIT` was `50` in both `utils/make_set.py` and `pasyans/compose.py`, capping distinct source numbers. Both are now `sys.maxsize`, so the pool is bounded only by the art supplied (`set.json` keeps an informational `id_limit`).
 
 ## Phase 1c — 6×6 enablement (`--cards`) ✅ DONE
 - [x] `--cards N` CLI flag → `load_or_generate_card_list(deck_size=N)`; default unchanged (25). `--rows 6 --cols 6 --cards 36` now generates 36 faces.
@@ -65,7 +66,7 @@ both Tk apps pass launch-liveness smoke. Local commits only until you say push.
 - [ ] `pasyans/render.py` (canvas drawing, match highlight); shrink `pasyans4.py` toward `app.main()` shim
 
 ## Phase 7 — Cleanup & release
-- [ ] Remove safety-net poll; reconcile notification; extend mypy scope; version bump v0.8.0; docs/CHANGELOG
+- [ ] Remove safety-net poll; reconcile notification; extend mypy scope; version bump v0.9.0; docs/CHANGELOG
 
 ---
 _Notes / decisions log:_
