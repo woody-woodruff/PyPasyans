@@ -45,6 +45,11 @@ EDGE_RANGE_PRESETS = [4, 6, 8, 10, 12, 16, 20]
 # Board dimensions are independent of the deck: cards run out (cells > cards)
 # or go unused (cards > cells).  Default 5x5 matches the engine.
 GRID_DIM_PRESETS = [2, 3, 4, 5, 6, 7, 8]
+# The engine's deck size does not follow the grid: its default is 25 cards however big the board
+# is, so choosing 6x6 leaves 11 empty cells.  "auto" fills whatever grid was picked and is
+# resolved to rows*cols in build_argv().
+CARDS_AUTO = "auto"
+CARDS_PRESETS = [CARDS_AUTO, 25, 36, 49, 64]
 SPLIT_AXES = ["random", "h", "v"]
 
 # Run modes are mutually exclusive in the engine (they are checked in precedence
@@ -224,6 +229,30 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 			raise ConfigError(f"{src} has no RGTCards*.csv sheet; it is not a recognised --sources directory.")
 		argv += ["--sources", str(src)]
 
+	back = cfg.get("back_dir")
+	if back == _OTHER:
+		back = None  # an abandoned "Other…" prompt is not a directory
+	if back:
+		bdir = (cwd / back) if not pathlib.Path(back).is_absolute() else pathlib.Path(back)
+		if not bdir.is_dir():
+			raise ConfigError(f"Card backs directory does not exist: {bdir}")
+		argv += ["--back-dir", str(bdir)]
+
+	# --- deck size -------------------------------------------------------
+	# The engine defaults the deck to the grid's cell count, so "auto" only
+	# needs to say so when both dimensions are actually chosen; leaving it
+	# unset otherwise keeps the engine's own default in charge.
+	cards = cfg.get("cards")
+	if cards == _OTHER:
+		cards = None
+	if cards == CARDS_AUTO:
+		rows, cols = cfg.get("rows"), cfg.get("cols")
+		if rows and cols:
+			argv += ["--cards", str(int(rows) * int(cols))]
+	elif cards:
+		_require_int(cards, "Cards", 1, 4096)
+		argv += ["--cards", str(cards)]
+
 	# --- run mode --------------------------------------------------------
 	if mode == "dry-run":
 		argv.append("--dry-run")
@@ -328,6 +357,7 @@ class WizardApp(tk.Tk):
 		self.var_edge = self._int_choice(EDGE_RANGE_PRESETS, 1, 1000, "Edge range")
 		self.var_rows = self._int_choice(GRID_DIM_PRESETS, 1, 64, "Grid rows", default=5)
 		self.var_cols = self._int_choice(GRID_DIM_PRESETS, 1, 64, "Grid columns", default=5)
+		self.var_cards = self._int_choice(CARDS_PRESETS, 1, 4096, "Cards", default=CARDS_AUTO)
 		self.var_seed = tk.StringVar(value="")
 		self.var_void = tk.StringVar(value="")
 		self.var_debug = tk.BooleanVar(value=False)
@@ -337,6 +367,7 @@ class WizardApp(tk.Tk):
 		self.var_idle_safe = tk.BooleanVar(value=True)
 		self.var_port = tk.StringVar(value="")
 		self.var_sources = self._dir_choice(find_source_dirs(cwd), "sources")
+		self.var_back_dir = self._dir_choice(find_output_dirs(cwd), "back_dir")
 		self.var_dump = self._dir_choice(find_output_dirs(cwd), "dump")
 		self.var_void_file = self._file_choice("void slot list")
 		self.var_slot_img = self._file_choice("slot image file")
@@ -410,6 +441,7 @@ class WizardApp(tk.Tk):
 		self._dir_row(frm, 1, "Dump target (--dump-cards)", self.var_dump)
 		self._dir_row(frm, 2, "Void file (--void-file)", self.var_void_file)
 		self._dir_row(frm, 3, "Slot images (--slot-img-file)", self.var_slot_img)
+		self._dir_row(frm, 4, "Card backs (--back-dir)", self.var_back_dir)
 		row += 1
 
 		# Deck options
@@ -433,6 +465,7 @@ class WizardApp(tk.Tk):
 			variable=self.var_matchonce,
 			command=self._refresh_preview,
 		).grid(row=6, column=1, sticky="w")
+		self._combo_row(frm, 7, "Cards (--cards)", self.var_cards)
 		self._combo_row(frm, 8, "Grid rows", self.var_rows)
 		self._combo_row(frm, 9, "Grid cols", self.var_cols)
 		ttk.Label(frm, text="Void cells").grid(row=10, column=0, sticky="e", padx=6, pady=2)
@@ -507,6 +540,8 @@ class WizardApp(tk.Tk):
 			"dump_cards": self.var_dump.value(),
 			"void_file": self.var_void_file.value(),
 			"slot_img_file": self.var_slot_img.value(),
+			"cards": self.var_cards.value(),
+			"back_dir": self.var_back_dir.value(),
 			"idle_safe": bool(self.var_idle_safe.get()),
 			"port": self.var_port.get().strip(),
 		}

@@ -15,6 +15,7 @@ or: python3 utils/tests/test_wizard.py
 import importlib.util
 import pathlib
 import sys
+import tempfile
 import unittest
 
 # Repo root: utils/tests/test_wizard.py -> parents[2]
@@ -69,3 +70,46 @@ class TestVoidSlotImageFlags(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestCards(unittest.TestCase):
+	"""``--cards`` is the deck size, and it does not follow the grid on its own."""
+
+	def test_absent_when_unset(self) -> None:
+		self.assertNotIn("--cards", _argv({"mode": "play"}))
+
+	def test_auto_fills_the_chosen_grid(self) -> None:
+		argv = _argv({"mode": "play", "rows": "6", "cols": "6", "cards": wizard.CARDS_AUTO})
+		self.assertEqual(argv[argv.index("--cards") + 1], "36")
+
+	def test_auto_without_a_full_grid_leaves_it_to_the_engine(self) -> None:
+		argv = _argv({"mode": "play", "rows": "6", "cards": wizard.CARDS_AUTO})
+		self.assertNotIn("--cards", argv)
+
+	def test_an_explicit_count_wins_over_the_grid(self) -> None:
+		argv = _argv({"mode": "play", "rows": "6", "cols": "6", "cards": "25"})
+		self.assertEqual(argv[argv.index("--cards") + 1], "25")
+
+	def test_abandoned_other_prompt_is_not_emitted(self) -> None:
+		self.assertNotIn("--cards", _argv({"mode": "play", "cards": wizard._OTHER}))
+
+	def test_non_numeric_is_rejected(self) -> None:
+		with self.assertRaises(wizard.ConfigError):
+			_argv({"mode": "play", "cards": "lots"})
+
+
+class TestBackDir(unittest.TestCase):
+	def test_absent_when_unset(self) -> None:
+		self.assertNotIn("--back-dir", _argv({"mode": "play"}))
+
+	def test_existing_directory_is_passed_through(self) -> None:
+		with tempfile.TemporaryDirectory() as d:
+			argv = _argv({"mode": "play", "back_dir": d})
+			self.assertEqual(argv[argv.index("--back-dir") + 1], d)
+
+	def test_missing_directory_is_refused_before_launch(self) -> None:
+		with self.assertRaises(wizard.ConfigError):
+			_argv({"mode": "play", "back_dir": "/no/such/back/dir"})
+
+	def test_abandoned_other_prompt_is_not_emitted(self) -> None:
+		self.assertNotIn("--back-dir", _argv({"mode": "play", "back_dir": wizard._OTHER}))
