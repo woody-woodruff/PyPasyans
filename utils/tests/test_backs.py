@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from pasyans import backs as B
@@ -214,3 +215,57 @@ class TestResolveBackMode:
 	def test_explicit_beats_legacy_flag(self):
 		arg = self._args(card_backs="gifs", no_card_back_images=True)
 		assert C.resolve_back_mode(arg) == "gifs"
+
+
+class TestUnreadableFiles:
+	"""A file we cannot decode must be skipped, never abort the launch.
+
+	PIL raises whatever it likes for damaged input -- ``OSError``/``UnidentifiedImageError``
+	for garbage, but also ``ValueError`` ("buffer is not large enough") and ``IndexError``
+	when a header identifies a format whose body is missing or truncated.  Discovery used to
+	catch only the first family, which turned one bad file in a back directory into a crash at
+	startup.  These tests therefore assert *behaviour*, not exception classes.
+	"""
+
+	def _junk(self, tmp_path, name="broken.png"):
+		p = tmp_path / name
+		p.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 24)  # magic that leads nowhere
+		return p
+
+	def test_discovery_skips_a_file_that_is_not_really_an_image(self, tmp_path):
+		backdir = tmp_path / "backs"
+		backdir.mkdir()
+		(backdir / "good.png").write_bytes(_png_bytes())
+		(backdir / "junk.png").write_bytes(b"\x89PNG\r\n\x1a\nnot an image at all")
+		found = B.discover_back_paths([tmp_path])
+		assert [p.name for p in found] == ["good.png"]
+
+	def test_extra_dirs_survive_an_unreadable_file(self, tmp_path):
+		(tmp_path / "ok.png").write_bytes(_png_bytes())
+		self._junk(tmp_path)
+		assets = B.build_assets(extra_dirs=[tmp_path], mode="sources")
+		assert len(assets) == 1
+
+	def test_gifs_mode_survives_an_unreadable_file(self, tmp_path):
+		self._junk(tmp_path, name="broken.gif")
+		assets = B.build_assets(extra_dirs=[tmp_path], mode="gifs")
+		# The junk offers no animation, so it contributes nothing -- but it must not take the
+		# whole run down with it.  Whatever remains (bundled defaults here) has to be decodable.
+		assert assets and all(a.frames for a in assets)
+
+	def test_is_animated_answers_no_instead_of_raising(self, tmp_path):
+		assert B._is_animated(self._junk(tmp_path, name="broken.gif")) is False
+
+	def test_packaged_favicon_is_reported_unusable(self):
+		"""The shipped ``favicon.ico`` is exactly the malformed case above.
+
+		It has a valid ICO header and too little data behind it, so PIL identifies it and then
+		raises ``ValueError`` -- the path the old narrow except missed.  If PIL ever learns to
+		decode it, this assertion fails on purpose: update the fixture rather than deleting it.
+		"""
+		fav = B.default_back_dir() / "favicon.ico"
+		if not fav.is_file():
+			pytest.skip(f"{fav} is not shipped in this checkout")
+		assert B._usable_image(fav) is False
+		assets = B.build_assets(extra_dirs=[fav.parent], mode="sources")
+		assert all(a.frames for a in assets)

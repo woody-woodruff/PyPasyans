@@ -175,7 +175,7 @@ class BackAsset:
 def discover_back_paths(roots: Iterable[str | pathlib.Path]) -> list[pathlib.Path]:
 	"""Auto-discover back files under ``<root>/backs/`` for every root.
 
-	Disk-agnostic: any file PIL can open qualifies regardless of extension.
+	Disk-agnostic: any file PIL can actually decode qualifies, whatever its extension.
 	Returns de-duplicated paths in stable order.
 	"""
 	found, seen = [], set()
@@ -189,10 +189,7 @@ def discover_back_paths(roots: Iterable[str | pathlib.Path]) -> list[pathlib.Pat
 			rp = p.resolve()
 			if rp in seen:
 				continue
-			try:
-				with Image.open(p):
-					pass
-			except (OSError, SyntaxError):
+			if not _usable_image(p):
 				continue
 			seen.add(rp)
 			found.append(p)
@@ -203,12 +200,31 @@ def discover_back_paths(roots: Iterable[str | pathlib.Path]) -> list[pathlib.Pat
 BACK_MODES = ("pattern", "gifs", "sources")
 
 
+def _usable_image(path: pathlib.Path) -> bool:
+	"""True if PIL can actually *decode* ``path``, not merely recognise its magic bytes.
+
+	Back discovery is best-effort decoration: a file that cannot be read should simply not
+	offer a back, never abort the launch.  PIL raises whatever it happens to raise for damaged
+	input -- ``UnidentifiedImageError``/``OSError`` for garbage, but also ``ValueError`` ("buffer
+	is not large enough") and ``IndexError`` when a header promises more data than the file
+	holds -- so this catches broadly instead of chasing an exception list that grows with each
+	PIL release.  The packaged ``favicon.ico`` is a live example of the ``ValueError`` case.
+	"""
+	try:
+		with Image.open(path) as im:
+			im.load()
+	except Exception:  # noqa: BLE001 - any decode failure means "not a usable back"
+		return False
+	else:
+		return True
+
+
 def _is_animated(path: pathlib.Path) -> bool:
 	"""True if *path* holds more than one frame -- a GIF or animated WebP."""
 	try:
 		with Image.open(path) as im:
 			return int(getattr(im, "n_frames", 1)) > 1
-	except (OSError, SyntaxError):
+	except Exception:  # noqa: BLE001 - unreadable here just means "not an animation"
 		return False
 
 
@@ -243,12 +259,7 @@ def build_assets(
 		d = pathlib.Path(d)
 		if d.is_dir():
 			for p in sorted(d.iterdir()):
-				if p.is_file() and p not in paths:
-					try:
-						with Image.open(p):
-							pass
-					except (OSError, SyntaxError):
-						continue
+				if p.is_file() and p not in paths and _usable_image(p):
 					paths.append(p)
 		elif d.is_file():
 			paths.append(d)
@@ -259,7 +270,9 @@ def build_assets(
 	else:
 		pool = paths or default_back_paths()
 
-	assets = [_read_asset(p) for p in pool]
+	# Re-check before reading: a header that overstates its body survives identification and only
+	# fails partway through _read_asset, so gate on an actual decode here too.
+	assets = [_read_asset(p) for p in pool if _usable_image(p)]
 	return assets or pattern  # nothing usable -> procedural, never empty
 
 
