@@ -103,8 +103,13 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 Events bus + unified Tk pump (refactor Phase 3a/b) · **`AppController` extracted to
 `pasyans/app.py` with the legacy dual loops deleted outright (Phase 3c, increment 2)** ·
 launch `NameError` fix + AST guard ·
-card backs (procedural + random image discovery + web serving) · animated‑GIF **web**
-playback · open‑ended grid sizing derived from supplied cards/images · documentation
+card backs (procedural + web serving) · animated‑GIF **web** playback ·
+**`--card-backs {pattern,gifs,sources}` replaces ambient image discovery (2026‑12‑06)** — backs are
+now `pattern` unless asked, so the old "whatever images were lying around" behaviour no longer makes a
+launch's appearance depend on the filesystem; `--no-card-back-images` and the name `random` still work as
+aliases. Same day: unreadable files in a back directory are skipped instead of aborting startup, and the
+in‑app **Friends** button now actually opens pairing once a bridge is up (it used to be enabled with no
+command attached). open‑ended grid sizing derived from supplied cards/images · documentation
 currency sweep (badge, feature bullets, runtime‑flag table, architecture tree/deps, plan
 statuses) · **v0.9.0** cut. Gate baseline has moved on since that release — see Bucket B for
 the current numbers (mypy Success/52 · pytest 287 passed + 1 skipped · coverage ~86%);
