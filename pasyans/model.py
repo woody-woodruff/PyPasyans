@@ -65,6 +65,25 @@ _MP01 = [2, 1, 0, 3]  # top card   of vertical pair:   edge i faces down  (slot 
 _MP11 = [0, 3, 2, 1]  # bottom card of vertical pair:  edge j faces up    (slot 0)
 
 
+def rotation_angle(rot: int) -> int:
+	"""Convert a ``rots`` step to clockwise degrees in ``[0, 360)``.
+
+	Both front-ends and the web bridge need this to draw a rotated face, and each used to
+	write ``rot * 90`` by hand.  The conversion is here because it belongs to the sign
+	encoding above: callers reach it straight after reading ``rots``, which is an integer
+	Numpy array, and multiplying a narrow dtype by 90 overflows -- ``np.int8(4) * 90``
+	wraps to ``160`` instead of ``360``.  Widening through :func:`int` first keeps that
+	silent corruption out of every call site.
+
+	Args:
+	    rot: Rotation step, typically ``rots[x, y]`` with ``rots >= 0``.
+
+	Returns:
+	    Degrees to rotate the native-resolution image clockwise.
+	"""
+	return (int(rot) * 90) % 360
+
+
 class ClickResult(NamedTuple):
 	"""Outcome of one :meth:`BoardModel.click`.
 
@@ -268,11 +287,10 @@ class BoardModel:
 		A positive ``rots`` means free; a negative value means locked by a match.
 		Locked rotation 0 is stored as ``-4`` (negating 0 gives 0, which would be
 		indistinguishable from a free card).
-
-		NOTE (seam for the GUI rewire): ``pasyans4.py`` additionally skips cells
-		whose card image has not been generated yet (``images[card] is None``).
-		That is a rendering concern with no analogue in the pure model, so the
-		model locks every matched cell; resolve during the rewire slice.
+		The GUI used to skip cells whose card face had not been composed yet, which would
+		have left such a cell unlocked here; that gap closed when faces moved into
+		:class:`~pasyans.faces.FaceStore`, whose ``ensure`` generates on demand, so
+		locking every matched cell is now simply correct.
 		"""
 		for x in range(self.grid_cols):
 			for y in range(self.grid_rows):

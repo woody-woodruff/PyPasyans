@@ -1,21 +1,39 @@
 """
 utils.tests.test_webview -- tests for the web-bridge view helpers.
 
-Covers :func:`pasyans.webview.make_card_png_provider`: the native-resolution PNG
-face provider handed to ``start_server``.  These are headless (no Tk, no HTTP) —
-they exercise the provider directly against a fake/injected ``images`` list and
-lock, mirroring how the Tk app builds it in ``main()``.
+they exercise the provider directly against a face store pre-populated with fake
+images, mirroring how the Tk app builds it in ``main()``.
+
 """
 
 from __future__ import annotations
 
 import io
-import threading
 from typing import Any
 
 from PIL import Image
 
+from pasyans.faces import FaceStore
 from pasyans.webview import make_card_png_provider
+
+
+def _image(w: int = 6, h: int = 8) -> Image.Image:
+	"""A small distinguishable in-memory face image."""
+	img = Image.new("RGB", (w, h))
+	for x in range(w):
+		for y in range(h):
+			img.putpixel((x, y), (x * 10 % 256, y * 10 % 256, 40))
+	return img
+
+
+def _provider(images: list[Any]):
+	"""Build the provider over a pre-populated ``images`` list.
+
+	The store stands in for the app's: faces are already composed, so no
+	compositor is needed and none is ever called.
+	"""
+	return make_card_png_provider(FaceStore(len(images), None, initial=list(images)))
+
 
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
@@ -38,11 +56,6 @@ class _CountingImage:
 	def save(self, buf, format: str | None = None) -> None:
 		self.save_calls += 1
 		buf.write(_PNG_MAGIC + b"fake")
-
-
-def _provider(images):
-	lock = threading.Lock()
-	return make_card_png_provider(images, lock)
 
 
 def test_unbuilt_face_returns_none():

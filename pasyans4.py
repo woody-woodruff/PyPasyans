@@ -130,7 +130,6 @@ import json
 import pathlib
 import random
 import sys
-import threading
 import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog
@@ -183,10 +182,11 @@ from pasyans.deck import (
 	UNSET_ROT,
 	WedgeCompositor,
 )
+from pasyans.faces import FaceStore
 from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.gui_dialogs import open_pairing_dialog
 from pasyans.log import configure_logging, level_from_name
-from pasyans.model import BoardModel
+from pasyans.model import BoardModel, rotation_angle
 from pasyans.resources import bundled_sources_dir
 from pasyans.session_store import build_payload, parse_session
 from pasyans.webserver import PairingStore
@@ -424,20 +424,10 @@ _app: "AppController | None" = None
 # Owned by main(): set from the status bar once the shell exists.
 _status_msg: "tk.StringVar"
 
-#: Cross-thread image lock.  ``images`` (the native-resolution PIL faces) is
-#: built lazily on the Tk main thread as cards are revealed, but the web bridge
-#: serves faces from ``ThreadingHTTPServer`` worker threads.  ``_images_lock``
-#: guards reads/writes of the shared list so a worker never serialises a half-
-#: built face.  The web bridge's PNG face provider (which memoises the encoding
-#: per card+rot) lives in :mod:`pasyans.webview` and is built in ``main()`` via
-#: ``make_card_png_provider(images, _images_lock)``.
-_images_lock = threading.Lock()
-
-
-#: Card index -> image source (``'prebuilt'`` | ``'compositor'``), recorded
-#: at lazy-generation time so debug dumps can show which path produced the
-#: base image (relevant to the rotation-convention investigation).
-_img_src: dict = {}
+#: Native-resolution PIL faces, composed the first time a card is revealed and shared with
+#: the web bridge's HTTP worker threads.  Owned by main(); see :mod:`pasyans.faces` for why
+#: this is one object with its own lock rather than a list plus a module-level lock.
+_faces: "FaceStore"
 
 
 def _stamp_version() -> None:
@@ -466,7 +456,7 @@ def _debug_dump(x: int, y: int) -> None:
 		line = f"({x},{y}) hidden"
 	else:
 		edges = list(map(int, card_list[card])) if card_list is not None else "?"
-		line = f"({x},{y}) card={card} edges={edges} rots={int(model.rots[x, y])} org={int(model.org_rots[x, y])} mat={int(model.match_count[x, y])}/{int(model.match_rotations[x, y])} src={_img_src.get(card, '?')}"
+		line = f"({x},{y}) card={card} edges={edges} rots={int(model.rots[x, y])} org={int(model.org_rots[x, y])} mat={int(model.match_count[x, y])}/{int(model.match_rotations[x, y])} src={_faces.source_of(card)}"
 		# Compositor cards carry the *source* image numbers in their corners
 		# (baked before the wedge split), which are a different ID space from
 		# the card-list index above.  Report the plan entry so the dump line
@@ -496,27 +486,29 @@ def quit_clicked() -> None:
 def show_card_rot(x: int, y: int, r: int) -> None:
 	"""Rotate the card face at *(x, y)* and paste the result into ``pimages``.
 
-	The :class:`~PIL.ImageTk.PhotoImage` is mutated in-place so the
-	:class:`tk.Button` referencing it updates without an explicit
-	``configure(image=…)`` call.
+		The :class:`~PIL.ImageTk.PhotoImage` is mutated in-place so the
+		:class:`tk.Button` referencing it updates without an explicit
+		``configure(image=…)`` call.
 
-	Args:
-	    x: Column index ``[0, GRID_SIZE)``.
-	    y: Row index ``[0, GRID_SIZE)``.
-	    r: Rotation in 90° steps (PIL convention: positive = CCW).
+		Args:
+		    x: Column index ``[0, GRID_SIZE)``.
+		    y: Row index ``[0, GRID_SIZE)``.
+		    r: Rotation in 90° steps (PIL convention: positive = CCW).
 
 	Note:
-	    * Does nothing if ``spread[x, y] == UNSET_CARD``.
-	    * Does nothing if ``images[card]`` is still ``None`` (lazy generation
-	      has not run yet for this card index — should not occur in normal flow
-	      because :func:`click_card` generates the image before calling here).
+		    * Does nothing if ``spread[x, y] == UNSET_CARD``.
+		    * Does nothing if the card has no face yet (lazy generation has not run for this
+		      index -- should not occur in normal flow because :func:`click_card` generates the
+		      image before calling here).  It deliberately does not generate one itself: this
+		      runs from repaint loops that must not block behind a composite.
 	"""
 	card = model.spread[x, y]
 	if card == UNSET_CARD:
 		return
-	if images[card] is None:
+	face = _faces.get(card)
+	if face is None:
 		return
-	imgobj = images[card].rotate(int(r) * 90)  # int() guards np.byte*90 int8 overflow
+	imgobj = face.rotate(rotation_angle(r))
 	pimages[(y * GRID_COLS) + x].paste(imgobj)
 
 
@@ -590,7 +582,8 @@ def set_bttn_clrs() -> None:
 		for y in range(GRID_ROWS):
 			if model.match_count[x, y] > 0:
 				card = model.spread[x, y]
-				if images[card] is None:
+				native = _faces.get(card)
+				if native is None:
 					continue
 				r = model.match_rotations[x, y]
 				if r == 0:
@@ -598,8 +591,8 @@ def set_bttn_clrs() -> None:
 				model.rots[x, y] = -r
 
 				inner = card_size - (2 * mat_border)
-				imgobj = images[card].resize((inner, inner))
-				imgobj = imgobj.rotate(abs(int(model.rots[x, y])) * 90)  # int() guards int8 overflow
+				imgobj = native.resize((inner, inner))
+				imgobj = imgobj.rotate(rotation_angle(abs(int(model.rots[x, y]))))
 
 				color = MATCH_COLORS.get(int(model.match_count[x, y]), (200, 200, 200))
 				timg = Image.new("RGB", (card_size, card_size), color)
@@ -618,8 +611,9 @@ def set_bttn_clrs() -> None:
 						width=nat_border,
 					)
 					face = inner - (2 * nat_border)
-					imgobj = images[card].resize((face, face))
-					imgobj = imgobj.rotate(abs(int(model.rots[x, y])) * 90)
+					imgobj = native.resize((face, face))
+					imgobj = imgobj.rotate(rotation_angle(abs(int(model.rots[x, y]))))
+
 					timg.paste(imgobj, (mat_border + nat_border, mat_border + nat_border))
 				else:
 					timg.paste(imgobj, (mat_border, mat_border))
@@ -693,10 +687,11 @@ def click_card(x: int, y: int) -> None:
 	Lazy image generation
 	~~~~~~~~~~~~~~~~~~~~~
 	When a new card slot is filled, its PIL Image is generated by the
-	:data:`compositor` and
-	cached in :data:`images`.  A loading overlay is shown and
+	compositor held in :data:`_faces` and cached there; see
+	:class:`pasyans.faces.FaceStore`.  A loading overlay is shown and
 	``root.update_idletasks()`` is called to force a repaint before the
 	(synchronous) generation begins, giving the user visual feedback.
+
 
 	Args:
 	    x: Column index ``[0, GRID_SIZE)``.
@@ -733,13 +728,9 @@ def click_card(x: int, y: int) -> None:
 		root.update_idletasks()  # force repaint before blocking PIL call
 
 		# ---- Lazy image generation ----------------------------------------
-		if images[card] is None:
-			# Compose the face in memory (source pool or procedural
-			# placeholder fallback).  The legacy pre-built RGCard-<i>.tiff
-			# path was retired along with RGTCards/.
-			with _images_lock:
-				images[card] = compositor.generate_face(card)
-				_img_src[card] = "compositor"
+		# Compose the face in memory (source pool or procedural placeholder
+		# fallback).  The store owns the locking and does it at most once per card.
+		_faces.ensure(card)
 
 		_hide_loading()
 		_status_msg.set(f"Card {card} revealed at ({x}, {y}).")
@@ -924,40 +915,46 @@ def repaint_after_remote_change() -> None:
 	"""Bring the Tk board up to date with a model changed off this paint path.
 
 	In the click-through-the-loop flow every mutation runs on this thread (see
-	:class:`~pasyans.app.AppController`), so the board is normally already
-	painted; this catches changes from other mutators (operator actions, reseed) and
-	lazily generates any card face the browser payload now promises (``img: true``),
-	exactly as ``click_card`` does for a click.
+	:class:`~pasyans.app.AppController`), so the board is normally already painted;
+	this catches changes from other mutators (operator actions, reseed) and lazily
+	generates any card face the browser payload now promises (``img: true``), exactly
+	as ``click_card`` does for a click.
+
+	Faces are generated here too because a card revealed only in the browser has no
+	native-resolution image yet, and drawing it needs one.  :meth:`FaceStore.ensure`
+	owns the locking — including the case where an HTTP worker is composing that same
+	face right now — so this function never holds the lock itself, which used to make
+	it deadlock against its own nested acquisition.
 
 	It deliberately does NOT call ``set_bttn_clrs`` or ``find_matches``: those mutate
-	``rots`` (lock cards) / re-seed the RNG, a destructive surprise when another device
-	made the move.  Match borders are pushed over SSE instead.  Injected into the
-	controller, which owns *when* this is needed.
+	state and belong to the click path, not to a repaint.
 	"""
 	if model is None or root is None:
 		return
+
 	regenerated = False
-	with _images_lock:
-		for x in range(GRID_COLS):
-			for y in range(GRID_ROWS):
-				card = model.spread[x, y]
-				if card == UNSET_CARD:
-					continue
-				if images[card] is None:
-					with _images_lock:
-						images[card] = compositor.generate_face(card)
-						_img_src[card] = "compositor"
-					regenerated = True
-				show_card_rot(x, y, abs(int(model.rots[x, y])))
-		_update_status()
-		if regenerated and _pairing_store is not None:
-			# Faces now exist that did not before -- the img:true promise in
-			# the browser payload only holds from here.  Wake the SSE watcher
-			# so a late or reconnecting browser re-fetches against complete
-			# graphics.  (In the click-through-the-loop flow this branch is
-			# a safety net: click_card already generates faces before it
-			# notifies.)
-			_pairing_store.notify_changed()
+	for x in range(GRID_COLS):
+		for y in range(GRID_ROWS):
+			card = int(model.spread[x, y])
+			if card == UNSET_CARD:
+				continue  # empty slot: left as drawn
+			# ``rots`` sign-encodes state: positive is free, negative is match-locked,
+			# so the magnitude is the rotation and every placed card shows its face.
+			r = abs(int(model.rots[x, y]))
+			if card >= _faces.deck_size:  # see click_card: same guard
+				print(f"[warn] repaint: card {card} outside face store", file=sys.stderr)
+				continue
+			if _faces.ensure(card):
+				regenerated = True
+			show_card_rot(x, y, r)
+	_update_status()
+	if regenerated and _pairing_store is not None:
+		# Faces now exist that did not before -- the img:true promise in the browser
+		# payload only holds from here.  Wake the SSE watcher so a late or reconnecting
+		# browser re-fetches against complete graphics.  (In the click-through-the-loop
+		# flow this branch is a safety net: click_card already generates faces before it
+		# notifies.)  Unlike the old code this runs outside any face lock.
+		_pairing_store.notify_changed()
 
 
 def main() -> None:
@@ -972,6 +969,7 @@ def main() -> None:
 		_card_back_pil, \
 		_debug_text, \
 		_details_btn, \
+		_faces, \
 		_ld_cx, \
 		_ld_cy, \
 		_ld_drw, \
@@ -990,7 +988,6 @@ def main() -> None:
 		c, \
 		card_defs, \
 		card_list, \
-		card_list, \
 		card_size, \
 		cols, \
 		compositor, \
@@ -1005,7 +1002,6 @@ def main() -> None:
 		header_frm, \
 		i, \
 		ids, \
-		images, \
 		mat_border, \
 		model, \
 		on_disk, \
@@ -1288,9 +1284,10 @@ def main() -> None:
 	#: module globals to alias.  The view functions read/write ``model.X``.
 	model = BoardModel(card_list, GRID_ROWS, GRID_COLS, void_cells)
 
-	#: PIL Image objects for each card face.  Initialised to ``None``; generated
-	#: lazily on first reveal in :func:`click_card`.  Index = card number.
-	images = [None] * model.deck_size
+	#: Card faces, generated lazily on first reveal and cached here; owns the lock that
+	#: web workers share.  Index = card number.  See :mod:`pasyans.faces`.
+	_faces = FaceStore(model.deck_size, compositor)
+
 	# Shared GUI card-back provider: auto-discovers ./backs/ under the web dir and
 	# --source-images (plus any --back-dir), falling back to the procedural lattice.
 	# Built once here so the Tk view and any web viewers agree per face-down slot.
@@ -1396,7 +1393,7 @@ def main() -> None:
 			port=args.port,
 			session_ttl=args.session_ttl,
 			card_defs=card_defs,
-			card_png=make_card_png_provider(images, _images_lock),
+			card_png=make_card_png_provider(_faces),
 			slot_images=slot_images,
 			card_size=card_size,
 			back_assigner=_back_assigner,
