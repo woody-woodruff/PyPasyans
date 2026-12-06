@@ -60,8 +60,20 @@ def build_parser() -> argparse.ArgumentParser:
 		dest="back_seed",
 	)
 	p.add_argument(
+		"--card-backs",
+		help=(
+			"What goes on the back of a card. 'pattern' (the default) draws the procedural patterned back; "
+			"'gifs' spreads the bundled animated backs across slots, one per slot by seed; 'sources' uses your "
+			"own art (--source-images/--back-dir and auto-discovery), falling back to the bundled set. "
+			"'random' is accepted as a synonym for 'sources'."
+		),
+		choices=["pattern", "gifs", "sources", "random"],
+		default=None,
+		dest="card_backs",
+	)
+	p.add_argument(
 		"--no-card-back-images",
-		help="Never use card-back images (bundled, auto-discovered or via --back-dir); draw the procedural patterned back instead.",
+		help="Deprecated alias for --card-backs pattern.",
 		action="store_true",
 		dest="no_card_back_images",
 	)
@@ -355,6 +367,20 @@ def resolve_slot_images(
 			raise ValueError(f"slot image {img!r} not found")
 		out[(x, y)] = path
 	return out
+
+
+def resolve_back_mode(args: argparse.Namespace) -> str:
+	"""The card-back mode *args* asks for, as a :data:`~pasyans.backs.BACK_MODES` name.
+
+	Two older spellings fold into the choice: ``random`` was what using your own art
+	was called, and ``--no-card-back-images`` predates the menu entirely -- it meant
+	"pattern only".  An explicit ``--card-backs`` always wins over that flag, so the
+	deprecated spelling can never quietly cancel a requested mode.
+	"""
+	if getattr(args, "card_backs", None) is None:
+		return "pattern"  # also what --no-card-back-images always meant
+	mode = str(args.card_backs)
+	return "sources" if mode == "random" else mode
 
 
 def default_void_slot_images(

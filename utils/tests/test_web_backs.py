@@ -62,7 +62,7 @@ def _gif_bytes():
 
 class TestBackRoute:
 	def test_procedural_served_as_png(self):
-		asg = B.build_back_assigner(roots=[], seed=1, use_images=False)  # images off -> procedural
+		asg = B.build_back_assigner(mode="pattern", roots=[], seed=1)
 		srv, base = _serve(asg)
 		try:
 			tok = _approve(base)
@@ -74,7 +74,7 @@ class TestBackRoute:
 			srv.server_close()
 
 	def test_no_config_serves_bundled_default_gif(self):
-		asg = B.build_back_assigner(roots=[], seed=1)  # nothing configured -> bundled backs
+		asg = B.build_back_assigner(mode="gifs", roots=[], seed=1)  # the bundled animated set
 		srv, base = _serve(asg)
 		try:
 			tok = _approve(base)
@@ -121,7 +121,7 @@ class TestBackRoute:
 		(root / "backs").mkdir(parents=True)
 		raw = _gif_bytes()
 		(root / "backs" / "anim.gif").write_bytes(raw)
-		asg = B.build_back_assigner(roots=[root], seed=3)
+		asg = B.build_back_assigner(mode="sources", roots=[root], seed=3)
 		srv, base = _serve(asg)
 		try:
 			tok = _approve(base)

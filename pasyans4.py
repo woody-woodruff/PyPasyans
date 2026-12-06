@@ -169,6 +169,7 @@ from pasyans.cli import (
 	build_parser,
 	default_void_slot_images,
 	parse_args,
+	resolve_back_mode,
 	resolve_slot_images,
 	resolve_void_pairs,
 )
@@ -1291,18 +1292,21 @@ def main() -> None:
 	# Shared GUI card-back provider: auto-discovers ./backs/ under the web dir and
 	# --source-images (plus any --back-dir), falling back to the procedural lattice.
 	# Built once here so the Tk view and any web viewers agree per face-down slot.
+	# Card-back mode comes from --card-backs; the roots below are only consulted by
+	# modes that use your own art ('sources').
+	_back_mode = resolve_back_mode(args)
 	_back_roots = [str(pathlib.Path(__file__).resolve().parent / "pasyans" / "web")]
 	if args.source_images:
 		_back_roots.append(args.source_images)
 	_back_seed = args.back_seed if args.back_seed is not None else (args.seed if args.seed is not None else random.randrange(1 << 30))
 	_back_assigner = _backs.build_back_assigner(
+		mode=_back_mode,
 		roots=_back_roots,
 		extra_dirs=args.back_dir,
 		seed=_back_seed,
 		sz=card_size,
-		use_images=not args.no_card_back_images,
 	)
-	print(f"[gui] {len(_back_assigner)} card-back asset(s); seed={_back_seed}", file=sys.stderr)
+	print(f"[gui] card backs: {_back_mode}; {len(_back_assigner)} asset(s); seed={_back_seed}", file=sys.stderr)
 	#: Tk photo images for every slot, filled below (module global: reveal paths paste into them).
 	pimages = []
 	#: One back image at card size, used as the base of the "loading" overlay.

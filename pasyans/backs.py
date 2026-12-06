@@ -199,23 +199,45 @@ def discover_back_paths(roots: Iterable[str | pathlib.Path]) -> list[pathlib.Pat
 	return found
 
 
+#: What goes on the back of a card.  See :func:`build_assets`.
+BACK_MODES = ("pattern", "gifs", "sources")
+
+
+def _is_animated(path: pathlib.Path) -> bool:
+	"""True if *path* holds more than one frame -- a GIF or animated WebP."""
+	try:
+		with Image.open(path) as im:
+			return int(getattr(im, "n_frames", 1)) > 1
+	except (OSError, SyntaxError):
+		return False
+
+
 def build_assets(
 	*,
 	roots: Iterable[str | pathlib.Path] = (),
 	extra_dirs: Iterable[str | pathlib.Path] = (),
 	sz: int = 440,
 	bg: tuple[int, int, int] = (15, 10, 30),
-	use_images: bool = True,
+	mode: str = "pattern",
 ) -> list[BackAsset]:
-	"""Collect card-back assets.
+	"""Collect card-back assets for one of :data:`BACK_MODES`.
 
-	``use_images=False`` ignores every image source and yields only the
-	procedural patterned back. Otherwise explicit/discovered images win; with
-	none found the bundled defaults in ``pasyans/web`` are used, and only if
-	even those are missing does the procedural back remain. Never empty.
+	``pattern`` -- the default -- ignores every image source and yields only the
+	procedural patterned back, so a fresh game looks like a deck rather than like
+	whatever art happened to be lying around.  ``gifs`` offers the bundled default
+	backs that actually move, which the assigner then spreads across slots by seed;
+	``sources`` is the opt-in for your own art, where explicit or discovered images
+	win and the bundled defaults cover you when none were found.
+
+	Any mode left with nothing usable returns the procedural back, so the result is
+	never empty.
 	"""
-	if not use_images:
-		return [BackAsset.procedural(sz=sz, bg=bg)]
+	if mode not in BACK_MODES:
+		raise ValueError(f"unknown card-back mode {mode!r}, expected one of {'/'.join(BACK_MODES)}")
+	pattern = [BackAsset.procedural(sz=sz, bg=bg)]
+	if mode == "pattern":
+		return pattern
+
 	paths = list(discover_back_paths(roots))
 	for d in extra_dirs:
 		d = pathlib.Path(d)
@@ -230,12 +252,15 @@ def build_assets(
 					paths.append(p)
 		elif d.is_file():
 			paths.append(d)
-	if not paths:
-		paths = default_back_paths()  # D) nothing configured -> bundled defaults
-	assets = [_read_asset(p) for p in paths]
-	if not assets:
-		assets = [BackAsset.procedural(sz=sz, bg=bg)]  # E) fallback to procedural
-	return assets
+
+	if mode == "gifs":
+		candidates = [*default_back_paths(), *paths]
+		pool = [p for i, p in enumerate(candidates) if p not in candidates[:i] and _is_animated(p)]
+	else:
+		pool = paths or default_back_paths()
+
+	assets = [_read_asset(p) for p in pool]
+	return assets or pattern  # nothing usable -> procedural, never empty
 
 
 # --------------------------------------------------------------------------- #
@@ -270,8 +295,8 @@ def build_back_assigner(
 	seed: int = 0,
 	sz: int = 440,
 	bg: tuple[int, int, int] = (15, 10, 30),
-	use_images: bool = True,
+	mode: str = "pattern",
 ) -> BackAssigner:
-	"""Discover/load back assets and wrap them in a seeded, slot-keyed assigner."""
-	assets = build_assets(roots=roots, extra_dirs=extra_dirs, sz=sz, bg=bg, use_images=use_images)
+	"""Discover/load back assets for *mode* and wrap them in a seeded, slot-keyed assigner."""
+	assets = build_assets(roots=roots, extra_dirs=extra_dirs, sz=sz, bg=bg, mode=mode)
 	return BackAssigner(assets, seed=seed)

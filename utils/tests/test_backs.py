@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from pasyans import backs as B
+from pasyans import cli as C
 
 
 def _png_bytes(color=(10, 20, 30), size=(64, 64)):
@@ -85,20 +86,20 @@ class TestDiscovery:
 
 
 class TestBuildAssets:
-	def test_no_sources_uses_bundled_defaults(self, tmp_path):
-		assets = B.build_assets(roots=[tmp_path])
+	def test_gifs_mode_uses_bundled_defaults(self):
+		assets = B.build_assets(mode="gifs")
 		assert len(assets) == len(B.DEFAULT_BACK_NAMES)
 
-	def test_fallback_to_procedural(self, tmp_path, monkeypatch):
+	def test_fallback_to_procedural(self, monkeypatch):
 		monkeypatch.setattr(B, "default_back_paths", lambda: [])
-		assets = B.build_assets(roots=[tmp_path])
+		assets = B.build_assets(mode="gifs")
 		assert len(assets) == 1 and assets[0].kind == "static"
 
 	def test_extra_dirs_used(self, tmp_path):
 		d = tmp_path / "explicit"
 		d.mkdir()
 		(d / "x.png").write_bytes(_png_bytes((5, 5, 5)))
-		assets = B.build_assets(roots=[], extra_dirs=[d])
+		assets = B.build_assets(mode="sources", roots=[], extra_dirs=[d])
 		assert len(assets) == 1 and assets[0].mime == "image/png"
 
 
@@ -137,37 +138,79 @@ class TestBundledDefaults:
 		assert B.default_back_dir().parent.name == "pasyans"
 
 	def test_no_config_uses_bundled_defaults(self):
-		assets = B.build_assets(sz=96)
+		assets = B.build_assets(mode="gifs", sz=96)
 		assert len(assets) == len(B.DEFAULT_BACK_NAMES)
 		assert all(a.kind == "animated" for a in assets)
 
 	def test_explicit_sources_suppress_defaults(self, tmp_path):
 		(tmp_path / "mine.png").write_bytes(_png_bytes())
-		assets = B.build_assets(extra_dirs=[tmp_path], sz=96)
+		assets = B.build_assets(mode="sources", extra_dirs=[tmp_path], sz=96)
 		assert len(assets) == 1 and assets[0].kind == "static"
 
 	def test_unreadable_defaults_still_fall_back_to_procedural(self, monkeypatch):
 		monkeypatch.setattr(B, "default_back_paths", lambda: [])
 		monkeypatch.setattr(B, "discover_back_paths", lambda roots: [])
-		assets = B.build_assets(sz=96)
+		assets = B.build_assets(mode="gifs", sz=96)
 		assert len(assets) == 1 and assets[0].kind == "static"
 
 
-class TestImagesDisabled:
+class TestPatternMode:
+	"""The default mode ignores every image source -- see also :func:`resolve_back_mode`."""
+
 	def test_build_assets_returns_only_procedural(self, tmp_path):
 		(tmp_path / "mine.gif").write_bytes(_gif_bytes())
-		assets = B.build_assets(extra_dirs=[tmp_path], sz=96, use_images=False)
+		assets = B.build_assets(extra_dirs=[tmp_path], sz=96, mode="pattern")
 		assert len(assets) == 1 and assets[0].kind == "static"
 
 	def test_assigner_pool_single_asset(self, tmp_path):
 		for i in range(2):
 			(tmp_path / f"b{i}.png").write_bytes(_png_bytes(color=(i * 40, 10, 10)))
-		on = B.build_back_assigner(extra_dirs=[tmp_path], seed=3, sz=96)
-		off = B.build_back_assigner(extra_dirs=[tmp_path], seed=3, sz=96, use_images=False)
+		on = B.build_back_assigner(mode="sources", extra_dirs=[tmp_path], seed=3, sz=96)
+		off = B.build_back_assigner(mode="pattern", extra_dirs=[tmp_path], seed=3, sz=96)
 		assert len(on.assets) == 2
 		assert len(off.assets) == 1 and off.assets[0].kind == "static"
 
 	def test_every_slot_gets_the_same_procedural_asset(self):
-		asg = B.build_back_assigner(seed=5, sz=96, use_images=False)
+		asg = B.build_back_assigner(mode="pattern", seed=5, sz=96)
 		picks = {id(asg.assign(r, c)) for r in range(3) for c in range(8)}
 		assert len(picks) == 1
+
+
+class TestBackModes:
+	"""``--card-backs`` picks the source; pattern is the default, gifs are opt-in."""
+
+	def test_default_is_pattern_only(self, tmp_path):
+		(tmp_path / "mine.png").write_bytes(_png_bytes())
+		assets = B.build_assets(extra_dirs=[tmp_path])
+		assert len(assets) == 1 and assets[0].kind == "static"
+
+	def test_gifs_mode_ignores_user_art(self, tmp_path):
+		(tmp_path / "mine.png").write_bytes(_png_bytes())
+		assets = B.build_assets(mode="gifs", extra_dirs=[tmp_path])
+		assert [a.mime for a in assets] == ["image/gif"] * len(B.DEFAULT_BACK_NAMES)
+
+	def test_unknown_mode_raises(self):
+		import pytest
+
+		with pytest.raises(ValueError):
+			B.build_assets(mode="plaid")
+
+
+class TestResolveBackMode:
+	def _args(self, **kw):
+		import argparse
+
+		return argparse.Namespace(**{"card_backs": None, "no_card_back_images": False, **kw})
+
+	def test_unset_is_pattern(self):
+		assert C.resolve_back_mode(self._args()) == "pattern"
+
+	def test_legacy_flag_means_pattern(self):
+		assert C.resolve_back_mode(self._args(no_card_back_images=True)) == "pattern"
+
+	def test_random_is_sources(self):
+		assert C.resolve_back_mode(self._args(card_backs="random")) == "sources"
+
+	def test_explicit_beats_legacy_flag(self):
+		arg = self._args(card_backs="gifs", no_card_back_images=True)
+		assert C.resolve_back_mode(arg) == "gifs"

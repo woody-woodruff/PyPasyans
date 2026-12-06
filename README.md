@@ -55,6 +55,23 @@ toggles an internal path introduced during the modular refactor:
 the unified `_event_pump` — rollback safety while the single-pump path settles.
 Unset (default) uses the new pump. |
 
+### Card backs
+
+`--card-backs` chooses what goes on the back of a card:
+
+| Mode | Effect |
+| --- | --- |
+| `pattern` | **(default)** The procedural patterned back — deterministic, no image files. |
+| `gifs` | The bundled animated backs, spread across slots by seed (`--back-seed`). |
+| `sources` | Your own art via `--source-images` / `--back-dir` (and auto-discovery), falling back to the bundled set when you have none. |
+
+Backs are now **the pattern by default**; older builds picked up image backs without being asked,
+so pass `--card-backs gifs` or `sources` to get them back.  Note that the desktop app draws only an
+asset's **first frame** — cycling animated backs frame-by-frame is implemented for the web client,
+not Tk, so `gifs` changes which artwork each slot shows rather than making it move.
+`--no-card-back-images` still works and means `pattern`, and the old `random` name still means
+`sources`; an explicit `--card-backs` always wins over the flag.
+
 > **For contributors & AI agents:** see [`AGENTS.md`](AGENTS.md) for conventions, the
 gate command, layering rules, and runtime invariants; current work is tracked in
 [`docs/OUTSTANDING.md`](docs/OUTSTANDING.md).
