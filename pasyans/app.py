@@ -427,6 +427,19 @@ class BodyWidgets:
 	friends: Any
 	control_row: int
 
+	def enable_pairing(self, callback: CommandFn) -> None:
+		"""Make the **Friends** button live, running *callback*.
+
+		The web bridge starts *after* the control bar is built, so at build time there
+		is no pairing store yet and the button is deliberately inert.  This is the one
+		call that turns pairing on: it assigns the command and clears ``disabled``
+		together, because doing them separately let the two drift -- an earlier version
+		enabled the button without ever giving it the dialog to open, leaving a control
+		that looked ready and did nothing.
+		"""
+		self.friends.configure(command=callback)
+		self.friends.state(["!disabled"])
+
 
 def build_body(
 	shell: UiShell,

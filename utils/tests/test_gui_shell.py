@@ -211,6 +211,22 @@ class BuildBodyTest(unittest.TestCase):
 		body.friends.invoke()
 		self.assertEqual(opened, ["details", "friends"])
 
+	def test_enabling_pairing_late_also_wires_the_button(self) -> None:
+		"""Pairing can only be switched on *after* the bar exists, since the bridge
+		starts later; switching it on has to supply the command too.
+
+		A version enabled the button while its command was still the placeholder, so
+		it looked ready and did nothing -- invisible to any test that only checked the
+		state flag.
+		"""
+		opened: list[str] = []
+		body = self._build()
+		self.assertIn("disabled", body.friends.state(), "no bridge yet, so pairing starts off")
+		body.enable_pairing(lambda: opened.append("friends"))
+		self.assertNotIn("disabled", body.friends.state())
+		body.friends.invoke()
+		self.assertEqual(opened, ["friends"], "enabling must also hand the button something to do")
+
 
 @unittest.skipUnless(_tk_reachable(), "no Tk display available")
 class StatusBarTest(unittest.TestCase):

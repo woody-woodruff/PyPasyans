@@ -1370,7 +1370,6 @@ def main() -> None:
 	)
 	bttn_spread = list(body.card_buttons)
 	_details_btn = body.details
-	_friends_btn = body.friends
 	# by _debug_dump() on every card click.  Disabled for typing; _debug_dump
 	# enables it only for the duration of each insert.
 	# ---------------------------------------------------------------------------
@@ -1402,7 +1401,7 @@ def main() -> None:
 			repaint_fn=repaint_after_remote_change,
 		)
 		_web_server, _pairing_store, _app = _bridge.server, _bridge.pairing_store, _bridge.controller
-		_friends_btn.state(["!disabled"])  # pairing needs a live store to read and write
+		body.enable_pairing(lambda: open_pairing_dialog(root, _pairing_store, _web_server))
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
 		# The pump now owns remote clicks: it moves them off the store onto the bus each tick.
 		root.after(EVENT_PUMP_MS, _event_pump)
