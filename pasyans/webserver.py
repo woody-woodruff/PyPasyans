@@ -1075,13 +1075,15 @@ def _board_payload(
 	# the browser requests the face; the ``/image`` route 404s until the Tk app
 	# has built that face, and the browser retries on the next SSE tick -- so
 	# the image appears in the browser shortly after the Tk app renders it.
-	# (``slot`` is the separate, opt-in slot-background feature from
-	# ``--slot-img-file`` and stays gated on ``slot_images``.)
+	# (``slot`` is the per-cell picture the browser shows instead of a card-back:
+	# either the ``--slot-img-file`` override or the bundled art marking a VOID
+	# cell -- both arrive pre-resolved in ``slot_images``, exactly as the Tk app
+	# sees them.  The URL must match what ``GET /slot/<x>/<y>`` actually parses.)
 	for cell in payload["board"]:
 		if cell["card"] is not None:
 			cell["img"] = True
 		if slot_images and (cell["x"], cell["y"]) in slot_images:
-			cell["slot"] = f"/slot/{cell['x']},{cell['y']}"
+			cell["slot"] = f"/slot/{cell['x']}/{cell['y']}"
 	if card_defs is not None:
 		payload["card_defs"] = [
 			{

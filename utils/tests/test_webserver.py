@@ -966,3 +966,105 @@ def test_events_stream_emits_session_expired_and_closes(board_server):
 	finally:
 		resp.close()
 	assert saw_expired
+
+
+# --------------------------------------------------------------------------- #
+# Void slots: flagged in the payload, art served through /slot/ (Tk parity)
+# --------------------------------------------------------------------------- #
+
+
+def _void_gif():
+	"""The rain GIF bundled at ``pasyans/web/waiting-rain_61.gif``."""
+	from pasyans.backs import default_void_image_path
+
+	path = default_void_image_path()
+	assert path is not None  # shipped inside the package, so always present
+	return path
+
+
+@pytest.fixture
+def void_server():
+	"""A 2x2 board with one void slot carrying its bundled rain-GIF art."""
+	import numpy as np
+
+	from pasyans.model import BoardModel
+
+	cl = np.array([[1, 2, 3, 4]] * 4, dtype=np.byte)
+	model = BoardModel(cl, 2, 2, void_cells={(1, 0)})
+	store = PairingStore()
+	store.open_session()
+	httpd = start_server(store, 0, model=model, slot_images={(1, 0): _void_gif()})
+	base = f"http://127.0.0.1:{httpd.server_address[1]}"
+	try:
+		yield store, base, model
+	finally:
+		httpd.shutdown()
+		httpd.server_close()
+
+
+def _cell(payload, x, y):
+	return next(c for c in payload["board"] if c["x"] == x and c["y"] == y)
+
+
+def test_board_payload_flags_void_cells(void_server):
+	store, base, _model = void_server
+	token = _approve(store, base)
+	_code, body = _get(f"{base}/board", token=token)
+	payload = json.loads(body)
+	assert _cell(payload, 1, 0)["void"] is True
+	# Every other slot stays in play.
+	assert [_cell(payload, x, y)["void"] for x, y in ((0, 0), (0, 1), (1, 1))] == [False] * 3
+
+
+def test_board_payload_gives_void_cell_its_slot_url(void_server):
+	# The browser can only paint a void's art if the payload points at it; this
+	# is what keeps the web board from showing a void as an ordinary back.
+	store, base, _model = void_server
+	token = _approve(store, base)
+	_code, body = _get(f"{base}/board", token=token)
+	assert _cell(payload := json.loads(body), 1, 0).get("slot") == "/slot/1/0"
+	assert "slot" not in _cell(payload, 0, 0)
+
+
+def test_slot_route_serves_void_art_bytes(void_server):
+	"""``GET /slot/<x>/<y>`` returns the same bytes the Tk app paints."""
+	store, base, _model = void_server
+	token = _approve(store, base)
+	req = urllib.request.Request(f"{base}/slot/1/0.png?token={token}")
+	with urllib.request.urlopen(req) as resp:
+		body = resp.read()
+		content_type = resp.headers.get_content_type()
+	assert content_type == "image/gif"
+	assert body == _void_gif().read_bytes()
+
+
+def test_click_on_void_is_queued_verbatim_not_filtered(void_server):
+	# Deciding that a void is out of play belongs to the model (which the Tk pump
+	# drives), not to the wire: the bridge queues the click exactly as it would
+	# for any other cell.  Pinned so nobody "helpfully" drops void clicks
+	# server-side, which would silently swallow them from the operator's log.
+	store, base, model = void_server
+	token = _approve(store, base)
+	before = model.version
+	code, body = _post_with_token(f"{base}/op", token, {"op": "rotate_ccw", "x": 1, "y": 0})
+	assert code == 200
+	payload = json.loads(body)
+	assert payload["ok"] is True and payload["queued"] is True
+	assert store.take_clicks() == [(1, 0)]
+	assert model.version == before  # still untouched: the app loop decides
+
+
+def test_board_html_renders_voids_inert():
+	"""The web board must not present a void as an ordinary face-down slot.
+
+	Pins the client half of the contract (``make check-js`` only syntax-checks):
+	void cells take their art from the payload's ``slot`` URL and get no click
+	handler, while ordinary empty slots stay playable.
+	"""
+	from pathlib import Path
+
+	html = (Path(__file__).resolve().parents[2] / "pasyans" / "web" / "board.html").read_text()
+	assert "} else if (cell.slot) {" in html, "slot art must be gated on cell.slot"
+	assert "if (cell.void) {" in html, "void cells need their own inert branch"
+	assert "box.classList.add('void');" in html
+	assert "} else if (cell.card === null) {" in html, "only non-void empties may be clicked"

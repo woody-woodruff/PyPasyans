@@ -138,10 +138,11 @@ function render(payload) {
       };
       box.appendChild(img);
       box.addEventListener('click', () => onCell(cell.x, cell.y, cell.card));
-    } else if (cell.img) {
-      // Custom slot background (--slot-img-file): shown in place of the back.
+    } else if (cell.slot) {
+      // Slot art, served straight from the file the Tk app paints: either the
+      // --slot-img-file override or the packaged rain GIF that marks a void.
       const img = document.createElement('img');
-      img.src = '/slot/' + cell.x + '/' + cell.y + '.png?token=' + encodeURIComponent(token);
+      img.src = cell.slot + '?token=' + encodeURIComponent(token);
       img.alt = 'slot ' + cell.x + ',' + cell.y;
       box.appendChild(img);
     } else {
@@ -151,9 +152,14 @@ function render(payload) {
       bimg.alt = 'back';
       box.appendChild(bimg);
     }
-    // Empty slots are clickable too: clicking one *plays* a card into it
-    // (draws from the deck).  The server decides play vs. edit by cell state.
-    if (cell.card === null) {
+    // A void slot is out of play: it shows its art but takes no input, matching
+    // the Tk board (and the model refuses any play into it regardless).
+    if (cell.void) {
+      box.classList.add('void');
+      box.setAttribute('aria-disabled', 'true');
+    } else if (cell.card === null) {
+      // Empty slots are clickable too: clicking one *plays* a card into it
+      // (draws from the deck).  The server decides play vs. edit by cell state.
       box.addEventListener('click', () => onCell(cell.x, cell.y, null));
     }
     grid.appendChild(box);

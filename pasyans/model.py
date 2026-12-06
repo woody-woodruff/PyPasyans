@@ -294,9 +294,9 @@ class BoardModel:
 	def board_dict(self) -> dict:
 		"""Serializable board: grid dims, deck size, edge matrix, and cells.
 
-		Each board cell is ``{"x", "y", "card", "rot"}`` with ``card``/``rot``
-		``None`` for empty cells.  Mirrors the ``board`` list written by
-		``save_session`` in ``pasyans4.py``.
+		Each board cell is ``{"x", "y", "card", "rot", "natural", "void"}`` with
+		``card``/``rot`` ``None`` for empty cells.  Mirrors the ``board`` list
+		written by ``save_session`` in ``pasyans4.py``.
 		"""
 		board = []
 		for x in range(self.grid_cols):
@@ -310,6 +310,8 @@ class BoardModel:
 						"card": card if occupied else None,
 						"rot": int(self.rots[x, y]) if occupied else None,
 						"natural": bool(self.natural_matches[x, y]) if occupied else False,
+						# Out-of-play slot: nothing can be dealt or played here.
+						"void": (x, y) in self.void_cells,
 					}
 				)
 		return {

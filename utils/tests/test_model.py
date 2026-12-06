@@ -190,10 +190,18 @@ class TestResetZeroLock(unittest.TestCase):
 
 
 class TestSessionRoundTrip(unittest.TestCase):
+	def test_board_dict_marks_void_cells(self):
+		# The web bridge reads voids out of this dict, so the flag has to be here.
+		cl = _card_list([[1, 2, 3, 4]] * 4)
+		m = BoardModel(cl, 2, 2, void_cells={(1, 1)})
+		voids = {(c["x"], c["y"]) for c in m.board_dict()["board"] if c["void"]}
+		self.assertEqual(voids, {(1, 1)})
+
 	def test_board_dict_shape(self):
 		cl = _card_list([[1, 2, 3, 4]] * 4)
 		m = BoardModel(cl, 2, 2)
 		d = m.board_dict()
+		self.assertTrue(all(c["void"] is False for c in d["board"]))
 		self.assertEqual(d["grid_rows"], 2)
 		self.assertEqual(d["grid_cols"], 2)
 		self.assertEqual(d["deck_size"], 4)
