@@ -642,10 +642,6 @@ def match_cards() -> None:
 	The match highlighting itself does not change the card values, but the
 	entropy from the user action is incorporated into the reading.
 
-	.. todo::
-	    ``rots = match_rotations.copy()`` was previously the middle line here —
-	    a dead local assignment.  If the intent was to sync the global rotation
-	    array, use ``rots[:] = match_rotations.copy()`` or ``np.copyto(rots, match_rotations)``.
 	"""
 	# INTENTIONAL: Re-seed from system entropy on user action
 	# See module docstring "RNG and the mystical connection"

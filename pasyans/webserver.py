@@ -15,8 +15,9 @@ Design decisions honoured here (see the plan's "Decisions" section):
 * D14 -- unapproved clients see only the pairing page; every data route is
          gated on an approved token.
 
-Routes served today: ``GET /`` (pairing page), ``POST /pair`` (mint a pending
-token), ``GET /board``, ``GET /events`` (SSE) and ``POST /op``; asset routes
+Routes served today: ``GET /`` (the board document -- it shows the pairing flow
+until its token is approved), ``POST /pair`` (mint a pending token), ``GET /board``,
+``GET /events`` (SSE) and ``POST /op``; asset routes
 (``/card/``, ``/slot/``, ``/back/``); ``GET /health``; and the localhost-only
 operator surface under ``/operator/*`` (approve, deny, block, open, close,
 pending, clicks, reply).
@@ -407,8 +408,6 @@ class PairingStore:
 # HTTP layer (Phase 1)
 # --------------------------------------------------------------------------- #
 
-#: Minimal pairing page.  Name entry lives here (Phase 1 item 1); the board
-#: view is added in Phase 2.
 #: Single-file board page.  One document drives the whole client flow:
 #: pairing (no token yet) -> waiting (pending / session closed) -> board.
 #: All explanatory text comes from ``card_defs`` served through ``/board`` —

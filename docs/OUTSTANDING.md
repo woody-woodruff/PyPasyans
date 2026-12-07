@@ -84,9 +84,10 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 - [x] **Take face composition off the Tk main thread.** Done on 2026‑12‑07, both halves. `FaceStore.ensure()` composes under a separate `_compose_lock`, so `get()` and `source_of()` answer immediately (order is always `_compose_lock` → `_lock`). On top of it, `pasyans.faces.FaceWorker` owns one daemon worker thread over a request queue; `main()` builds it next to `_faces` and `_face_pump` drains finished faces inside the existing event pump, so publishing stays on the Tk thread. Both synchronous callers are gone: `click_card` and `repaint_after_remote_change` go through `_request_face()`, which queues the card index, puts the loading overlay on the slot and remembers the cell in `_waiting_faces`; when the face lands `_paint_ready_faces()` draws it, drops the busy bar once nothing waits any more, and bumps the board version so browsers fetch the real PNG instead of a 404. A card whose composite raises logs its reason and keeps the overlay as an honest marker; slots whose card moved mid‑composite are dropped, not chased (the face stays cached and valid for the life of the process -- there is no invalidation rule to need). The worker is a daemon because a half‑composed face is worthless across a shutdown.
 
 ### Small code nits (fold into the next touching change)
-- [ ] `webserver.py:20` comment still says “`/events` SSE stream land in Phase 2; `POST /op`
-	in Phase 3” — both have shipped. Update wording.
-- [ ] `pasyans4.py:639` leftover “dead local assignment” NOTE comment — cosmetic; remove.
+- [x] Both nits cleared 2026‑12‑07: the stale “pairing page only / board view added in
+	Phase 2” block above the HTTP layer was dropped (“Routes served today” up top already
+	described reality), and the dead-local-assignment ``.. todo::`` in ``match_cards`` went
+	with it — the copies it described are long gone from the body.
 
 ## 🟡 Features / product backlog (open)
 
