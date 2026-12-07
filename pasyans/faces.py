@@ -3,10 +3,11 @@ pasyans.faces -- native-resolution card faces, composed on first reveal.
 
 The GUI generates a card's face the first time that card becomes visible, not at startup:
 a game usually reveals only part of the deck, and one composite takes long enough that
-building all ~78 up front would stall the window.  Those faces are shared between two
+building all ~78 up front would stall the window.  Those faces are shared between three
 callers on different clocks -- the Tk main thread, which pastes them into
-:class:`tk.PhotoImage` slots, and the web bridge's HTTP worker threads, which resize,
-rotate and encode them as PNG -- so the cache needs one owner and one locking rule.
+:class:`tk.PhotoImage` slots, the :class:`FaceWorker` thread, which composes them off
+the UI, and the web bridge's HTTP worker threads, which resize, rotate and encode them
+as PNG -- so the cache needs one owner and one locking rule.
 
 That ownership is :class:`FaceStore`.  Before it existed, every caller repeated the same
 three lines ("is it built? if not, compose it, then remember where it came from") and each
@@ -21,8 +22,13 @@ without Pillow installed.  See ``utils/tests/test_layering.py``.
 
 from __future__ import annotations
 
+import queue
 import threading
 from typing import Any
+
+from .log import get_logger
+
+_log = get_logger("faces")
 
 #: Debug-dump labels for :meth:`FaceStore.source_of`.
 UNSEEN = "unrevealed"
@@ -138,3 +144,72 @@ class FaceStore:
 			return OUT_OF_RANGE
 		with self._lock:
 			return self._sources.get(card, UNSEEN)
+
+
+class FaceWorker:
+	"""Composes requested faces on one background thread so the UI never waits on PIL.
+
+	:class:`FaceStore` made composition *safe* from any thread; this class makes it
+	comfortable: the caller hands over a card index and keeps painting, then collects
+	finished work with :meth:`take_ready` from its own thread.  Publishing stays inside
+	:class:`FaceStore` (atomically, under its data lock), so a drained card is either
+	fully drawn or not drawn at all -- there is nothing to invalidate, because faces are
+	append-only.
+
+	One worker per store is enough: ``ensure`` serialises composites against each other
+	on ``_compose_lock`` anyway, so extra threads would only lengthen the same queue.
+	The thread is a daemon because a half-composed face is worthless across a shutdown:
+	dying mid-composite cannot corrupt anything, since :class:`FaceStore` publishes
+	atomically.
+	"""
+
+	def __init__(self, store: FaceStore) -> None:
+		self._store = store
+		self._requests: queue.Queue[int] = queue.Queue()
+		self._lock = threading.Lock()
+		self._pending: set[int] = set()
+		self._ready: list[int] = []
+		self._thread = threading.Thread(target=self._run, name="face-worker", daemon=True)
+		self._thread.start()
+
+	def request(self, card: int) -> bool:
+		"""Ask for *card*'s face, composing it on the worker if it is missing.
+
+		Never blocks beyond a dict lookup.  Repeated requests while a composite is in
+		flight collapse into one job.
+
+		Returns:
+		    ``True`` if new work was queued -- the caller should show its "working"
+		    affordance and wait for *card* to come back from :meth:`take_ready`.
+		    ``False`` if nothing was needed: the face already exists or is being built.
+		"""
+		if self._store.get(card) is not None:
+			return False
+		with self._lock:
+			if card in self._pending:
+				return False
+			self._pending.add(card)
+		self._requests.put(card)
+		return True
+
+	def take_ready(self) -> list[int]:
+		"""Drain and return every card whose composition attempt has finished.
+
+		A card appears here whether its composite succeeded or failed -- check
+		:meth:`FaceStore.get` before drawing.  A failure is logged by the worker and the
+		card simply stays faceless until something asks again; the worker outlives it.
+		"""
+		with self._lock:
+			ready, self._ready = self._ready, []
+			return ready
+
+	def _run(self) -> None:
+		while True:
+			card = self._requests.get()
+			try:
+				self._store.ensure(card)
+			except Exception:  # noqa: BLE001 - the only composer there is must survive a bad picture
+				_log.warning("could not compose the face for card %d", card, exc_info=True)
+			with self._lock:
+				self._pending.discard(card)
+				self._ready.append(card)

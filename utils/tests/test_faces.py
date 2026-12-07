@@ -15,13 +15,14 @@ existed:
 from __future__ import annotations
 
 import threading
+import time
 
 import pytest
 from PIL import Image
 
 import pasyans4  # host module for the repaint tests; main() is never called
 from pasyans.deck import UNSET_CARD
-from pasyans.faces import FaceStore
+from pasyans.faces import FaceStore, FaceWorker
 
 ############################################################################################################################
 # FaceStore unit tests
@@ -129,8 +130,50 @@ class _Var:
 		pass
 
 
+def test_faceworker_composes_requested_faces_off_thread():
+	"""A real :class:`FaceWorker` over a stub store: request -> compose -> take_ready.
+
+	The worker thread must do the composing (not the caller), report the card exactly
+	once through ``take_ready``, and treat an already-cached card as a no-op.
+	"""
+
+	class _StubStore:
+		def __init__(self) -> None:
+			self.faces: dict[int, object] = {}
+			self.composed: list[int] = []
+			self.lock = threading.Lock()
+
+		def get(self, card: int):
+			return self.faces.get(card)
+
+		def ensure(self, card: int) -> bool:
+			time.sleep(0.02)  # stand in for PIL; long enough to prove "off-thread"
+			with self.lock:
+				self.faces[card] = object()
+				self.composed.append(card)
+			return True
+
+	store = _StubStore()
+	worker = FaceWorker(store)  # type: ignore[arg-type]
+	assert worker.request(3) is True, "an uncached card must queue"
+	assert worker.request(3) is False, "a pending card must not queue twice"
+	deadline = time.monotonic() + 5
+	ready: list[int] = []
+	while time.monotonic() < deadline and not ready:
+		ready = worker.take_ready()
+		if not ready:
+			time.sleep(0.01)
+	assert ready == [3], f"worker never reported the finished face: {ready!r}"
+	assert store.composed == [3], f"caller thread composed instead: {store.composed!r}"
+	assert worker.request(3) is False, "a cached card must be a no-op"
+	assert store.composed == [3], "cached card was recomposed"
+
+
 class _FakeStore:
 	"""Face store double: records every ``ensure`` instead of composing anything."""
+
+	#: Set by :func:`_install_fake_model`: the paired recording worker.
+	worker: _FakeWorker
 
 	def __init__(self, deck_size: int, faces: list) -> None:
 		self.faces = faces
@@ -150,6 +193,28 @@ class _FakeStore:
 		self.built.append(card)
 		self.faces[card] = object()
 		return True
+
+
+class _FakeWorker:
+	"""Stands in for :class:`pasyans.faces.FaceWorker`: serves faces from the store
+	and records queue requests instead of running a thread.
+
+	``request`` always answers False -- no loading overlay in unit tests; the
+	overlay's own wiring is covered by the FaceWorker and pump tests.
+	"""
+
+	def __init__(self, store: _FakeStore) -> None:
+		self.store = store
+		self.requests: list[int] = []
+
+	def get(self, card: int):
+		return self.store.get(card)
+
+	def request(self, card: int) -> bool:
+		# Mirrors FaceWorker.request: a cached face is a no-op, nothing new queues.
+		if self.store.get(card) is None:
+			self.requests.append(card)
+		return False
 
 
 class _RotRecorder:
@@ -172,10 +237,13 @@ _SAVED: dict[str, object] = {}
 def _install_fake_model(spread: _Grid, rots: _Grid, *, void_cells=frozenset(), deck_size=2):
 	"""Point the GUI globals at fakes; return the previous values for :func:`_restore`."""
 	store = _FakeStore(deck_size, [None] * deck_size)
+	worker = _FakeWorker(store)
+	store.worker = worker
 	names = (
 		"root",
 		"model",
 		"_faces",
+		"_face_worker",
 		"_status_revealed",
 		"_status_matches",
 		"GRID_COLS",
@@ -198,6 +266,7 @@ def _install_fake_model(spread: _Grid, rots: _Grid, *, void_cells=frozenset(), d
 			},
 		)(),
 		"_faces": store,
+		"_face_worker": worker,
 		"_status_revealed": _Var(),
 		"_status_matches": _Var(),
 		"GRID_COLS": 2,
@@ -246,7 +315,7 @@ def _call_within(seconds: float, fn) -> None:
 
 
 def test_repaint_after_remote_change_survives_a_missing_face():
-	"""A card the browser revealed but Tk never drew must be generated, not deadlock.
+	"""A card the browser revealed but Tk never drew must be queued, not deadlock.
 
 	``rots`` sign-encodes state, so the negative rotation here marks a match-locked card
 	whose face is still on screen: magnitude is the rotation, and the face is due.
@@ -258,7 +327,7 @@ def test_repaint_after_remote_change_survives_a_missing_face():
 	_ROT.clear()
 	try:
 		_call_within(5, pasyans4.repaint_after_remote_change)
-		assert store.built == [0], "the browser-revealed card's face was never generated"
+		assert store.worker.requests == [0], "the browser-revealed card was never queued"
 		assert _ROT.calls == [(0, 0, 2)], f"drew the wrong cells: {_ROT.calls}"
 	finally:
 		_restore(saved)
@@ -273,7 +342,7 @@ def test_repaint_after_remote_change_does_not_regenerate_existing_faces():
 	_ROT.clear()
 	try:
 		_call_within(5, pasyans4.repaint_after_remote_change)
-		assert store.built == [], "repaint regenerated a face that was already loaded"
+		assert store.worker.requests == [], "repaint re-queued a face that was already loaded"
 		assert _ROT.calls == [(0, 0, 1)], f"drew the wrong cells: {_ROT.calls}"
 	finally:
 		_restore(saved)
@@ -287,7 +356,7 @@ def test_repaint_after_remote_change_leaves_voids_and_gaps_alone():
 	_ROT.clear()
 	try:
 		_call_within(5, pasyans4.repaint_after_remote_change)
-		assert store.built == [0]
+		assert store.worker.requests == [0]
 		assert _ROT.calls == [(1, 1, 0)], f"drew void or empty cells: {_ROT.calls}"
 	finally:
 		_restore(saved)

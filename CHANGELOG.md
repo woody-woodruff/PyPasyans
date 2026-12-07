@@ -6,9 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Card faces are composed on a background thread.** A newly revealed card used to
+  stop the window for as long as PIL needed to draw its face. Reveals now hand the card
+  index to `pasyans.faces.FaceWorker` -- one daemon worker over a request queue -- and
+  painting continues immediately: the slot wears the loading overlay and busy bar until
+  `_face_pump`, running inside the existing event pump, draws the finished face, drops
+  the busy bar when nothing waits any more, and bumps the board version so browsers get
+  the real picture instead of a 404. Cached cards still draw synchronously; a card whose
+  face fails to compose logs its reason and keeps the overlay as an honest marker. The
+  worker thread dies with the process by design -- a half-composed face is worthless
+  across a shutdown.
+
 ### Changed
 
-- **Composing a card face no longer blocks reading the others.** `FaceStore.ensure()` held its lock across the whole composite, so a browser revealing a card could hold up the Tk main thread for as long as PIL took to draw that face -- and every painted frame makes such a read. Composition now runs under a lock of its own, leaving lookups free; two callers still compose any one face exactly once. This removes a stall rather than changing behaviour: nothing is composed off the main thread yet, which is tracked in `docs/OUTSTANDING.md`.
+- **Composing a card face no longer blocks reading the others.** `FaceStore.ensure()` held its lock across the whole composite, so a browser revealing a card could hold up the Tk main thread for as long as PIL took to draw that face -- and every painted frame makes such a read. Composition now runs under a lock of its own, leaving lookups free; two callers still compose any one face exactly once. Composition itself has since moved off the main thread entirely -- see *Card faces are composed on a background thread* above.
 
 ### Fixed
 
