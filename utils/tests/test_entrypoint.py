@@ -10,6 +10,8 @@ only inside ``main()``, never at import time.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 
 def test_pasyans4_imports_headlessly_and_exposes_main():
 	# Importing must not require a display (no Tk() at module scope) and the
@@ -44,3 +46,57 @@ def test_no_definitions_after_the_main_guard():
 		default=0,
 	)
 	assert last_def < guard, f"a top-level definition sits at line {last_def}, after the entry-point guard at {guard}; move it above the guard"
+
+
+def test_arm_signal_handlers_routes_both_signals_to_quit_clicked(monkeypatch):
+	"""Ctrl-C must take the quit-button path, not a raw process kill."""
+	import signal as real_signal
+
+	import pasyans4
+
+	registered: dict[int, Callable[[int, object], object]] = {}
+
+	class _FakeSignal:
+		SIGINT = real_signal.SIGINT
+		SIGTERM = real_signal.SIGTERM
+
+		@staticmethod
+		def signal(signum, handler):
+			registered[signum] = handler
+
+	monkeypatch.setattr(pasyans4, "signal", _FakeSignal)
+	calls: list[int] = []
+	monkeypatch.setattr(pasyans4, "quit_clicked", lambda: calls.append(1))
+
+	pasyans4._arm_signal_handlers()
+
+	assert set(registered) == {real_signal.SIGINT, real_signal.SIGTERM}
+	for handler in registered.values():
+		handler(real_signal.SIGINT, None)
+	assert len(calls) == 2, "both handlers must funnel into quit_clicked()"
+
+
+def test_shutdown_bridge_stops_the_server_and_clears_the_global(monkeypatch):
+	import pasyans4
+
+	order: list[str] = []
+
+	class _FakeServer:
+		def shutdown(self) -> None:
+			order.append("shutdown")
+
+		def server_close(self) -> None:
+			order.append("server_close")
+
+	monkeypatch.setattr(pasyans4, "_web_server", _FakeServer())
+	pasyans4._shutdown_bridge()
+	assert order == ["shutdown", "server_close"], "must drain workers before closing the socket"
+	assert pasyans4._web_server is None
+
+
+def test_shutdown_bridge_without_a_bridge_is_a_noop(monkeypatch):
+	import pasyans4
+
+	monkeypatch.setattr(pasyans4, "_web_server", None)
+	pasyans4._shutdown_bridge()  # must not raise
+	assert pasyans4._web_server is None

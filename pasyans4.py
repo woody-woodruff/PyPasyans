@@ -129,6 +129,7 @@ if _sys.version_info < (3, 12):  # noqa: UP036 -- guard is intentional; catches 
 import json
 import pathlib
 import random
+import signal
 import sys
 import tkinter as tk
 from datetime import datetime
@@ -1026,6 +1027,30 @@ def _face_pump() -> None:
 	root.after(FACE_PUMP_MS, _face_pump)
 
 
+def _arm_signal_handlers() -> None:
+	"""Route SIGINT/SIGTERM through :func:`quit_clicked`.
+
+	A Ctrl-C in the terminal then takes the same path as clicking the close box:
+	the mainloop returns and :func:`_shutdown_bridge` gets to stop the web server
+	cleanly, so the process exits without a traceback.
+	"""
+
+	def _signal_handler(signum: int, frame: object) -> None:
+		quit_clicked()
+
+	signal.signal(signal.SIGINT, _signal_handler)
+	signal.signal(signal.SIGTERM, _signal_handler)
+
+
+def _shutdown_bridge() -> None:
+	"""Stop the web layer after the mainloop exits; no-op when it never started."""
+	global _web_server
+	if _web_server is not None:
+		_web_server.shutdown()
+		_web_server.server_close()
+		_web_server = None
+
+
 def main() -> None:
 	"""Build the deck, construct the GUI, and run the Tk mainloop.
 
@@ -1486,25 +1511,12 @@ def main() -> None:
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
 		# The pump now owns remote clicks: it moves them off the store onto the bus each tick.
 		root.after(EVENT_PUMP_MS, _event_pump)
-	# Graceful shutdown: handle SIGINT/SIGTERM so the web server thread
-	# is stopped cleanly and the process exits without a traceback.
-	import signal
-
-	def _signal_handler(signum: int, frame: object) -> None:
-		quit_clicked()
-
-	signal.signal(signal.SIGINT, _signal_handler)
-	signal.signal(signal.SIGTERM, _signal_handler)
+	_arm_signal_handlers()
 	# Paint faces the worker finishes composing; unlike the event pump this always
 	# runs, because not waiting on PIL matters with or without viewers.
 	root.after(FACE_PUMP_MS, _face_pump)
 	root.mainloop()
-
-	# Cleanup after mainloop exits (window closed or signal received).
-	if _web_server is not None:
-		_web_server.shutdown()
-		_web_server.server_close()
-		_web_server = None
+	_shutdown_bridge()
 
 
 def _event_pump() -> None:
