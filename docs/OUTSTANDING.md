@@ -1,8 +1,8 @@
 # Outstanding Work — PyPasyans
 
 **Version:** 0.9.0
-**Last updated:** 2026-12-04
-**Status:** released as **v0.9.0** (2026‑12‑03, tag `v0.9.0`) — all four gates green. Bucket A (machine-verifiable refactor: `pasyans/pump.py` mutation/dispatch seam + tests; coverage 78→85%) is done. **▶ In progress = Bucket B (Phase 3c, `AppController`)** — increments 2‑8 are landed (controller pump, shell construction, web‑bridge startup, the body panel via `app.build_body()`, floating separator/control‑bar rows, the status bar via `app.build_status_bar()`, canvas embedding via `app.attach_content_to_canvas()` and the window‑close hook). One slice left: the debug panel. See *Modular refactor → Phase 3c* below.
+**Last updated:** 2026-12-06
+**Status:** released as **v0.9.0** (2026‑12‑03, tag `v0.9.0`) — all four gates green. Bucket A (machine-verifiable refactor: `pasyans/pump.py` mutation/dispatch seam + tests; coverage 78→85%) is done. **▶ In progress = Bucket B (Phase 3c, `AppController`)** — increments 2‑8 are landed (controller pump, shell construction, web‑bridge startup, the body panel via `app.build_body()`, floating separator/control‑bar rows, the status bar via `app.build_status_bar()`, canvas embedding via `app.attach_content_to_canvas()` and the window‑close hook). One slice left: the debug panel. See *Modular refactor → Phase 3c* below. Landed since the last pass: corrupt image files no longer abort startup with a traceback — new `pasyans/imageio.py` decode seam, see 🔴.
 
 This is the consolidated “what’s left” list, gathered from `PROGRESS-refactor.md`,
 `PLAN-modular-event-loop-refactor.md`, `PLAN-mypy-full-typing.md`, `PLAN-backs.md`,
@@ -37,6 +37,22 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 	  stubbed sinks -- dispatcher FIFO ordering + command->action mapping are covered).
 	  Remaining: the Tk-only `_event_pump` scheduler and its `*_step` helpers (`_poll_remote_changes_step`)
 	  move out under **Bucket B / Phase 3c** (see below) -- they mutate GUI state, so they close only via the smoke-checked refactor.
+
+- [x] **Corrupt image files abort startup with a traceback — DONE 2026‑12‑06.** PIL decides what
+	a file *is* from its magic bytes and only touches the pixel data later, so a truncated or
+	mislabelled picture passed to `--slot-img-file` sailed through argument handling and died partway
+	through building the board. New seam `pasyans/imageio.py` splits the one question ("can this
+	picture actually be used?") into the two policies that were being conflated: `open_rgb(path)`
+	decodes fully and folds every failure mode — missing file, unidentifiable bytes, a header lying
+	about how much data follows — into a single `ImageReadError(PasyansError, ValueError)` naming the
+	path, while `readable(path)` answers the same question with a bool, never raises, and seeks to the
+	**last** declared frame because callers like `backs._read_asset` go on to walk `n_frames`. Startup
+	calls `require_readable()` on slot art inside the existing argument block, so a bad path now exits
+	2 with `error: --slot-img-file: <path>: …` **before** `tk.Tk()`, and `imageio.readable` is what
+	`backs._read_asset` consults instead of trusting an extension. The shipped `pasyans/web/favicon.ico`
+	is the live regression — PIL opens it cheerfully, then dies on load — and stays in-tree as evidence
+	rather than an imagined fixture. L5 extended to admit `imageio.py`; `cli.py` stays headless and
+	decodes nothing itself. Covered by 14 tests in `utils/tests/test_imageio.py`.
 
 ## 🟠 Modular refactor (remaining)
 
@@ -73,7 +89,9 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 ## 🟡 Features / product backlog (open)
 
 - [ ] **Animated‑GIF playback on the Tk side** (faces **and** backs). Web‑side animation is
-	done; Tk still shows static frames. *Source: `PLAN-backs.md` remaining.*
+	done; Tk still shows static frames. Whatever admits files to that path should go through
+	`imageio.readable`, which already refuses a header whose declared frames are not all present.
+	*Source: `PLAN-backs.md` remaining.*
 - [ ] **Wedge geometry (four triangular wedges)** — `make_set.py:139`, **Deferred Until
 	Phase 4** (unconfirmed geometry).
 - [ ] **Async web server** (`aiohttp`) replacing the threaded stdlib server — *Future*.

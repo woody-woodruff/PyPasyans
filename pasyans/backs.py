@@ -17,6 +17,8 @@ from collections.abc import Iterable, Sequence
 
 from PIL import Image, ImageDraw, ImageFilter
 
+from pasyans.imageio import readable
+
 # --------------------------------------------------------------------------- #
 # Bundled defaults                                                             #
 # --------------------------------------------------------------------------- #
@@ -189,7 +191,7 @@ def discover_back_paths(roots: Iterable[str | pathlib.Path]) -> list[pathlib.Pat
 			rp = p.resolve()
 			if rp in seen:
 				continue
-			if not _usable_image(p):
+			if not readable(p):
 				continue
 			seen.add(rp)
 			found.append(p)
@@ -198,25 +200,6 @@ def discover_back_paths(roots: Iterable[str | pathlib.Path]) -> list[pathlib.Pat
 
 #: What goes on the back of a card.  See :func:`build_assets`.
 BACK_MODES = ("pattern", "gifs", "sources")
-
-
-def _usable_image(path: pathlib.Path) -> bool:
-	"""True if PIL can actually *decode* ``path``, not merely recognise its magic bytes.
-
-	Back discovery is best-effort decoration: a file that cannot be read should simply not
-	offer a back, never abort the launch.  PIL raises whatever it happens to raise for damaged
-	input -- ``UnidentifiedImageError``/``OSError`` for garbage, but also ``ValueError`` ("buffer
-	is not large enough") and ``IndexError`` when a header promises more data than the file
-	holds -- so this catches broadly instead of chasing an exception list that grows with each
-	PIL release.  The packaged ``favicon.ico`` is a live example of the ``ValueError`` case.
-	"""
-	try:
-		with Image.open(path) as im:
-			im.load()
-	except Exception:  # noqa: BLE001 - any decode failure means "not a usable back"
-		return False
-	else:
-		return True
 
 
 def _is_animated(path: pathlib.Path) -> bool:
@@ -259,7 +242,7 @@ def build_assets(
 		d = pathlib.Path(d)
 		if d.is_dir():
 			for p in sorted(d.iterdir()):
-				if p.is_file() and p not in paths and _usable_image(p):
+				if p.is_file() and p not in paths and readable(p):
 					paths.append(p)
 		elif d.is_file():
 			paths.append(d)
@@ -272,7 +255,14 @@ def build_assets(
 
 	# Re-check before reading: a header that overstates its body survives identification and only
 	# fails partway through _read_asset, so gate on an actual decode here too.
-	assets = [_read_asset(p) for p in pool if _usable_image(p)]
+	assets = []
+	for p in pool:
+		if not readable(p):
+			continue
+		try:
+			assets.append(_read_asset(p))
+		except Exception:  # noqa: BLE001 - a file that dies partway through its frames is simply not a back
+			continue
 	return assets or pattern  # nothing usable -> procedural, never empty
 
 

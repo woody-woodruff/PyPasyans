@@ -30,6 +30,9 @@ PRESENTATION_MODULES = {
 	"backs.py",
 	"compose.py",
 	"deck.py",
+	# Not a UI module, but the single Pillow seam those three cross: keeping the decode
+	# policy here is what stops PIL reaching into the callers around them.
+	"imageio.py",
 }
 
 #: Pure core: no toolkit import anywhere in the file, at any indentation.

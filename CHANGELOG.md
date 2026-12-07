@@ -5,8 +5,23 @@ All notable changes to PyPasyans are documented here. The format follows
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [Unreleased]
 
-## [0.9.0] - 2026-12-03
+### Fixed
+
+- **Corrupt image files no longer abort startup with a traceback.** PIL decides what a file
+  *is* from its magic bytes and only touches the pixel data afterwards, so a truncated or
+  mislabelled picture named by `--slot-img-file` passed argument handling and died partway
+  through building the board. Picture reading now goes through one seam, `pasyans/imageio.py`:
+  `open_rgb()` decodes fully and folds every failure mode — missing file, unidentifiable bytes,
+  a header that overstates how much data follows it — into a single `ImageReadError` naming the
+  path, raised while arguments are still being resolved, so the launch exits 2 with one line
+  before any window exists; `readable()` answers the same question with a bool, never raises,
+  and checks the last declared frame so a GIF missing its tail is refused up front. Image card
+  backs use the same check and fall back to procedural art when a file will not load. The
+  bundled `pasyans/web/favicon.ico`, which PIL opens but cannot load, is covered as a live
+  regression rather than a synthetic fixture.
+
 
 ### Added
 

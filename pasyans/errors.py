@@ -15,14 +15,17 @@ For backward compatibility each concrete error *also* inherits the stdlib
 exception it replaced, so pre-existing ``except ValueError`` / ``except
 RuntimeError`` call sites keep working unchanged::
 
-    DeckError    -> PasyansError, ValueError
-    ConfigError  -> PasyansError, ValueError
-    ComposeError -> PasyansError, RuntimeError
+    DeckError      -> PasyansError, ValueError
+    ConfigError    -> PasyansError, ValueError
+    ComposeError   -> PasyansError, RuntimeError
+    ImageReadError -> PasyansError, ValueError
     WebServerError -> PasyansError
 
 Truly stdlib-level failures raised by the runtime itself (e.g. ``open()``
 raising ``FileNotFoundError`` during real I/O) are left untouched -- these
-classes are for *domain* validation, not for wrapping every OS error.
+classes are for *domain* validation, not for wrapping every OS error.  The one
+deliberate exception is :class:`ImageReadError`, which stands for "this file is
+not usable artwork" however PIL found that out; see :mod:`pasyans.imageio`.
 """
 
 from __future__ import annotations
@@ -46,6 +49,15 @@ class ConfigError(PasyansError, ValueError):
 
 class DeckError(PasyansError, ValueError):
 	"""Invalid deck parameters or malformed card data."""
+
+
+class ImageReadError(PasyansError, ValueError):
+	"""A picture file that cannot be used: unidentifiable, truncated, or absent.
+
+	Stands for the *outcome* rather than one library's exception, because PIL
+	reports each of those its own way -- see :mod:`pasyans.imageio`.  Also a
+	``ValueError``, matching what callers already caught by accident.
+	"""
 
 
 class WebServerError(PasyansError):

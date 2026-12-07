@@ -186,6 +186,7 @@ from pasyans.deck import (
 from pasyans.faces import FaceStore
 from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.gui_dialogs import open_pairing_dialog
+from pasyans.imageio import require_readable
 from pasyans.log import configure_logging, level_from_name
 from pasyans.model import BoardModel, rotation_angle
 from pasyans.resources import bundled_sources_dir
@@ -1072,7 +1073,11 @@ def main() -> None:
 			_slot_raw = json.loads(args.slot_img_file.read_text(encoding="utf-8"))
 			if not isinstance(_slot_raw, list):
 				raise TypeError("expected a JSON list of [col, row, imgpath] entries")
-			slot_images.update(resolve_slot_images(_slot_raw, rows=GRID_ROWS, cols=GRID_COLS))
+			_slots = resolve_slot_images(_slot_raw, rows=GRID_ROWS, cols=GRID_COLS)
+			# Named art has to decode now: an unreadable path is reported by name through the
+			# ValueError arm below instead of surfacing as a PIL traceback when the board builds.
+			require_readable(_slots.values())
+			slot_images.update(_slots)
 		except OSError as exc:
 			_parser.error(f"--slot-img-file: {exc}")
 		except (TypeError, ValueError) as exc:

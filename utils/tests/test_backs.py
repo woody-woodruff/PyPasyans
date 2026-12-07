@@ -12,6 +12,7 @@ from PIL import Image
 
 from pasyans import backs as B
 from pasyans import cli as C
+from pasyans.imageio import readable
 
 
 def _png_bytes(color=(10, 20, 30), size=(64, 64)):
@@ -266,6 +267,6 @@ class TestUnreadableFiles:
 		fav = B.default_back_dir() / "favicon.ico"
 		if not fav.is_file():
 			pytest.skip(f"{fav} is not shipped in this checkout")
-		assert B._usable_image(fav) is False
+		assert readable(fav) is False
 		assets = B.build_assets(extra_dirs=[fav.parent], mode="sources")
 		assert all(a.frames for a in assets)

@@ -65,12 +65,14 @@ Scope caveats to know:
 | **L2** | Infrastructure (`cli.py`, `config.py`, `log.py`) may read files but never imports Tk/PIL. |
 | **L3** | Presentation (`pasyans4.py`, `gui_dialogs.py`, `webserver.py`) may import anything below it. |
 | **L4** | No upward imports — a domain module must never import a presentation module. |
-| **L5** | Toolkit imports stay inside the presentation shell: `tkinter`/`PIL` may be imported by `pasyans4.py`, `gui_dialogs.py`, `backs.py`, `compose.py`, `deck.py` and `pasyans/app.py`; nothing else under `pasyans/` touches them, at any nesting depth. Relaxed 2026-12-04 — the previous wording ("the **only** module") had already stopped being true, and increment 3 needs Tk in `app.py` to host `build_ui(controller)`. Enforced by `utils/tests/test_layering.py`, which additionally keeps `AppController`'s own methods free of Tk handles: rendering must arrive through the injected sinks, or the pump step stops being unit-testable. |
+| **L5** | Toolkit imports stay inside the presentation shell: `tkinter`/`PIL` may be imported by `pasyans4.py`, `gui_dialogs.py`, `backs.py`, `compose.py`, `deck.py`, `pasyans/app.py` and `pasyans/imageio.py`; no other module under `pasyans/` imports them itself, at any indentation. Headless code that needs a picture decoded asks `imageio.py` instead of reaching for PIL, so the toolkit never appears in a core module's own import list. Relaxed 2026-12-04 — the previous wording ("the **only** module") had already stopped being true, and increment 3 needs Tk in `app.py` to host `build_ui(controller)`. Extended 2026-12-06 to admit `imageio.py`, the decode-policy seam behind the corrupt-image fixes; the clause used to read "at any nesting depth", which described intent better than the test does — the guard is per-file, so the delegation above is what keeps the spirit. Enforced by `utils/tests/test_layering.py`, which additionally keeps `AppController`'s own methods free of Tk handles: rendering must arrive through the injected sinks, or the pump step stops being unit-testable. |
 
 ### Module map (`pasyans/`, Tk‑free unless noted)
 - `_version` · `errors` — version; exception hierarchy (canonical `DeckError` lives here).
 - `model` — pure board/card state. `deck` — card generation + sentinels (single source of truth).
 - `compose` — card‑face composition engine. `backs` — procedural + image card‑back provider.
+- `imageio` — the Pillow seam behind both: `open_rgb` raises one error type naming the file,
+	`readable` answers the same question with a bool and never raises (**imports PIL**, L5).
 - `events` — thread‑safe command/event bus (the single input funnel). `session_store` — payload codec.
 - `pump` — headless dispatch seam (`apply_command` / `dispatch` / `drain_pairing_clicks`). `app` —
 	`AppController`: one pump step (publish queued browser clicks → drain FIFO through the injected
