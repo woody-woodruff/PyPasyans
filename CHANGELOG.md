@@ -5,7 +5,10 @@ All notable changes to PyPasyans are documented here. The format follows
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-## [Unreleased]
+
+### Changed
+
+- **Composing a card face no longer blocks reading the others.** `FaceStore.ensure()` held its lock across the whole composite, so a browser revealing a card could hold up the Tk main thread for as long as PIL took to draw that face -- and every painted frame makes such a read. Composition now runs under a lock of its own, leaving lookups free; two callers still compose any one face exactly once. This removes a stall rather than changing behaviour: nothing is composed off the main thread yet, which is tracked in `docs/OUTSTANDING.md`.
 
 ### Fixed
 

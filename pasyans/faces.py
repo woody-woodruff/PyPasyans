@@ -45,12 +45,17 @@ class FaceStore:
 	        ``RGTCards/`` -- so this exists for tests and for embedding).
 
 	Locking rules, which every method below obeys:
-	    * Exactly one acquisition per call, never nested.  Composition happens under the
-	      lock, so a worker thread asking for a face the main thread is already building
-	      waits for that work rather than duplicating it.  That is the cheaper failure:
-	      composing twice costs the same as composing once and leaves two objects to
-	      choose between.
-	    * Nothing may call back into the store while holding its lock.  Compositors are
+	    * ``_lock`` covers the face list and the source map alone, and is held for the
+	      length of a list or dict lookup.  Nothing slow happens under it.
+	    * Composition happens with ``_lock`` released, holding ``_compose_lock`` instead.
+	      One composite takes long enough to be felt, and :meth:`get` is called on every
+	      painted frame, so the Tk main thread must not queue behind PIL work started by an
+	      HTTP worker.  ``_compose_lock`` still stops two callers from composing the same
+	      card twice: the loser re-checks the cache once it gets in and finds the face.
+	    * Lock order is always ``_compose_lock`` before ``_lock``, never the reverse, and no
+	      method takes ``_compose_lock`` while holding ``_lock``.  That single ordering is
+	      what makes the nesting inside :meth:`ensure` safe.
+	    * Nothing may call back into the store while either lock is held.  Compositors are
 	      pure with respect to this class; a compositor that queried the store would
 	      self-deadlock.
 	    * A face is immutable once composed.  :meth:`get` hands the object out under the
@@ -68,6 +73,8 @@ class FaceStore:
 			self._sources.update({i: PRESET for i, f in enumerate(initial[:upto]) if f is not None})
 		self._compositor = compositor
 		self._lock = threading.Lock()
+		# Composition runs under this instead of ``_lock``; see the locking rules above.
+		self._compose_lock = threading.Lock()
 
 	@property
 	def deck_size(self) -> int:
@@ -111,10 +118,19 @@ class FaceStore:
 			if self._faces[card] is not None:
 				return False
 			self._sources[card] = GENERATING
+		# The composition runs with the data lock released.  ``get`` and ``source_of`` are
+		# read-only looks made on every painted frame, so they must never queue behind
+		# CPU-bound PIL work.  ``_compose_lock`` keeps two callers from both paying for this
+		# card: whoever loses the race finds the face published when it gets in.
+		with self._compose_lock:
+			with self._lock:
+				if self._faces[card] is not None:
+					return False
 			face = self._compositor.generate_face(card)
-			self._faces[card] = face
-			self._sources[card] = GENERATED
-			return True
+			with self._lock:
+				self._faces[card] = face
+				self._sources[card] = GENERATED
+		return True
 
 	def source_of(self, card: int) -> str:
 		"""Return how *card* got its face -- for the debug panel."""

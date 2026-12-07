@@ -4,15 +4,12 @@ utils.tests.test_faces -- tests for :mod:`pasyans.faces`.
 Two properties are worth pinning down, because both were wrong before this module
 existed:
 
-* ``ensure()`` holds its lock across the check-and-generate step, so a browser HTTP
-  worker racing the Tk main thread composes an expensive face exactly once;
+* a face is composed exactly once even when a browser HTTP worker races the Tk main
+  thread for it -- composition is serialised against itself, but not against reads;
 * generating a face never means taking that lock twice from one caller.  The old GUI
   code acquired the image lock around its whole board scan and again inside the loop to
   build a missing face, which deadlocked permanently as soon as the browser revealed a
-  card Tk had not drawn yet -- see
-  :func:`test_repaint_after_remote_change_survives_a_missing_face`, and
-  ``build/old_repaint_hang.py`` for the same hang reproduced against the pre-refactor
-  implementation.
+  card Tk had not drawn yet -- see :func:`test_repaint_after_remote_change_survives_a_missing_face`.
 """
 
 from __future__ import annotations
