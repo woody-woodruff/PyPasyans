@@ -21,6 +21,10 @@ def _isolate_root_logger():
 	saved_level = root.level
 	saved_propagate = root.propagate
 	saved_configured = getattr(root, "_pasyans_configured", False)
+	# Clear the idempotence flag too: importing an entry point (or calling main())
+	# in another test configures logging process-wide, and without this reset
+	# configure_logging() below would silently short-circuit.
+	root._pasyans_configured = False  # type: ignore[attr-defined]
 	for handler in list(root.handlers):
 		root.removeHandler(handler)
 	yield

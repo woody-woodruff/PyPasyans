@@ -100,3 +100,75 @@ def test_shutdown_bridge_without_a_bridge_is_a_noop(monkeypatch):
 	monkeypatch.setattr(pasyans4, "_web_server", None)
 	pasyans4._shutdown_bridge()  # must not raise
 	assert pasyans4._web_server is None
+
+
+# ---------------------------------------------------------------------------
+# Pre-flight flags must exit from main() itself, before any Tk window exists.
+# These call main() IN-process (the flags return before build_shell), which
+# both pins the CLI contract and lifts entry-point coverage.
+
+
+def _run_main(monkeypatch, *argv):
+	import logging
+
+	import pytest
+
+	import pasyans4
+
+	# main()'s module import configures logging process-wide; hand the process back
+	# as we found it so later suites see their own handlers only.
+	root = logging.getLogger()
+	flagged = logging.getLogger("pasyans")
+	saved_handlers, saved_prop = root.handlers[:], flagged.handlers[:]
+	saved_flag = getattr(flagged, "_pasyans_configured", False)
+	monkeypatch.setattr("sys.argv", ["pasyans4", *argv])
+	try:
+		with pytest.raises(SystemExit) as excinfo:
+			pasyans4.main()
+	finally:
+		for handler in list(root.handlers):
+			if handler not in saved_handlers:
+				root.removeHandler(handler)
+				handler.close()
+		root.handlers[:] = saved_handlers
+		flagged.handlers[:] = saved_prop
+		flagged._pasyans_configured = saved_flag  # type: ignore[attr-defined]
+	return excinfo.value.code or 0
+
+
+def test_dry_run_exits_zero_before_any_window(capsys, monkeypatch):
+	code = _run_main(monkeypatch, "--dry-run", "--seed", "1")
+	out = capsys.readouterr().out
+	assert code == 0
+	assert "dry run:" in out
+
+
+def test_self_test_passes_on_a_fresh_boot(capsys, monkeypatch):
+	code = _run_main(monkeypatch, "--self-test")
+	out = capsys.readouterr().out
+	assert code == 0
+	assert "self-test:" in out and "FAILED" not in out
+
+
+def test_list_sources_without_sources_is_exit_two(capsys, monkeypatch):
+	code = _run_main(monkeypatch, "--list-sources")
+	err = capsys.readouterr().err
+	assert code == 2
+	assert "--list-sources needs --sources" in err
+
+
+def test_dump_cards_without_sources_is_exit_two(tmp_path, capsys, monkeypatch):
+	code = _run_main(monkeypatch, "--dump-cards", str(tmp_path / "faces"))
+	err = capsys.readouterr().err
+	assert code == 2
+	assert "--dump-cards needs --sources" in err
+
+
+def test_list_sources_counts_the_fixture_pool(capsys, monkeypatch):
+	from pathlib import Path as _Path
+
+	root = _Path(__file__).resolve().parents[2]
+	code = _run_main(monkeypatch, "--list-sources", "--sources", str(root / "LoremIpsoCards"))
+	out = capsys.readouterr().out
+	assert code == 0
+	assert "sources accepted" in out
