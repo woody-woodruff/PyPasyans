@@ -417,13 +417,7 @@ class BodyWidgets:
 	"""
 
 	card_buttons: list[Any]
-	separator: Any
-	reset: Any
-	zero: Any
-	matches: Any
 	details: Any
-	quit: Any
-	save: Any
 	friends: Any
 	control_row: int
 
@@ -518,13 +512,7 @@ def build_body(
 
 	return BodyWidgets(
 		card_buttons=buttons,
-		separator=separator,
-		reset=reset,
-		zero=zero,
-		matches=matches,
 		details=details,
-		quit=quit_button,
-		save=save,
 		friends=friends,
 		control_row=btn_row,
 	)
@@ -579,7 +567,6 @@ class StatusBar:
 	"""
 
 	frame: Any
-	rule: Any
 	revealed: tk.StringVar
 	matches: tk.StringVar
 	message: tk.StringVar
@@ -609,7 +596,7 @@ def build_status_bar(root: tk.Tk) -> StatusBar:
 
 	#: Indeterminate, shown only while a card image is being generated; never packed here.
 	progress = ttk.Progressbar(frame, mode="indeterminate", length=80, style="TProgressbar")
-	return StatusBar(frame=frame, rule=rule, revealed=revealed, matches=matches, message=message, progress=progress)
+	return StatusBar(frame=frame, revealed=revealed, matches=matches, message=message, progress=progress)
 
 
 def clear_labels(widget: tk.Misc) -> None:

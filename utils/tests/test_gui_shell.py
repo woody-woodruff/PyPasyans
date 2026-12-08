@@ -28,6 +28,7 @@ from pasyans.app import (
 	render_label_table,
 	show_busy,
 )
+from pasyans.deck import CLR_BORDER
 
 
 def _tk_reachable() -> bool:
@@ -37,6 +38,37 @@ def _tk_reachable() -> bool:
 		return False
 	probe.destroy()
 	return True
+
+
+def _content(body: BodyWidgets):
+	"""The content frame holding the grid, the rule and the control bar."""
+	return body.card_buttons[0].master
+
+
+def _control(body: BodyWidgets, label: str):
+	"""The control-bar button whose text contains ``label``.
+
+	Repeated :func:`~pasyans.app.build_body` calls share the shell's single content
+	frame, so when a test rebuilds, the newest build's widgets win -- ``winfo_children``
+	is in creation order.
+	"""
+	found = [widget for widget in _content(body).winfo_children() if isinstance(widget, ttk.Button) and label in str(widget.cget("text"))]
+	assert found, f"no control button labelled {label!r}"
+	return found[-1]
+
+
+def _separator(parent):
+	"""The horizontal separator among ``parent``'s children (newest build wins)."""
+	candidates = [widget for widget in parent.winfo_children() if isinstance(widget, ttk.Separator)]
+	assert candidates, f"no separator under {parent}"
+	return candidates[-1]
+
+
+def _rule(parent):
+	"""The thin border-coloured rule among ``parent``'s plain-frame children."""
+	candidates = [widget for widget in parent.winfo_children() if isinstance(widget, tk.Frame) and str(widget.cget("bg")).lower() == CLR_BORDER.lower()]
+	assert len(candidates) == 1, f"expected exactly one rule under {parent}, found {len(candidates)}"
+	return candidates[0]
 
 
 @unittest.skipUnless(_tk_reachable(), "no Tk display available")
@@ -170,8 +202,9 @@ class BuildBodyTest(unittest.TestCase):
 
 	def test_control_bar_sits_below_the_rule(self) -> None:
 		body = self._build()
-		rule_row = int(body.separator.grid_info()["row"])
-		control_rows = {int(widget.grid_info()["row"]) for widget in (body.reset, body.zero, body.matches, body.quit, body.save, body.friends)}
+		rule_row = int(_separator(_content(body)).grid_info()["row"])
+		control_widgets = [_control(body, name) for name in ("Reset", "Zero", "Matches", "Save", "Quit")] + [body.friends]
+		control_rows = {int(widget.grid_info()["row"]) for widget in control_widgets}
 		self.assertGreater(min(control_rows), rule_row, f"controls sit on or above the separator row {rule_row}: {sorted(control_rows)}")
 
 	def test_rule_and_controls_float_with_the_grid(self) -> None:
@@ -180,8 +213,9 @@ class BuildBodyTest(unittest.TestCase):
 			with self.subTest(rows=rows):
 				body = self._build(rows=rows)
 				card_rows = {int(button.grid_info()["row"]) for button in body.card_buttons}
-				rule_row = int(body.separator.grid_info()["row"])
-				control_rows = {int(widget.grid_info()["row"]) for widget in (body.reset, body.zero, body.matches, body.quit, body.save, body.friends)}
+				rule_row = int(_separator(_content(body)).grid_info()["row"])
+				control_widgets = [_control(body, name) for name in ("Reset", "Zero", "Matches", "Save", "Quit")] + [body.details, body.friends]
+				control_rows = {int(widget.grid_info()["row"]) for widget in control_widgets}
 				self.assertEqual(max(card_rows), rows - 1, "cards should fill exactly the rows requested")
 				self.assertEqual(rule_row, rows, "the rule belongs directly under the last card row")
 				self.assertEqual(body.control_row, rows + 1)
@@ -192,7 +226,7 @@ class BuildBodyTest(unittest.TestCase):
 		body = self._build()
 		for widget in (body.details, body.friends):
 			self.assertIn("disabled", widget.state(), "a feature-less button should be greyed out, not hidden")
-		self.assertNotIn("disabled", body.matches.state())
+		self.assertNotIn("disabled", _control(body, "Matches").state())
 
 	def test_content_is_outside_the_canvas_until_attached(self) -> None:
 		self.assertEqual(self.shell.canvas.find_all(), ())
@@ -261,8 +295,9 @@ class StatusBarTest(unittest.TestCase):
 
 	def test_rule_is_a_sibling_of_the_strip(self) -> None:
 		"""The hairline hangs off the root, not the strip -- quirk preserved from the original."""
-		self.assertIs(self.bar.rule.master, self.shell.root)
-		self.assertNotIn(self.bar.rule, self.bar.frame.winfo_children())
+		rule = _rule(self.shell.root)
+		self.assertIsNot(rule, self.bar.frame)
+		self.assertNotIn(rule, self.bar.frame.winfo_children())
 
 	def test_progress_bar_exists_but_is_unmanaged(self) -> None:
 		"""Built here so _show_loading() can pack it later; packing it now would show it."""
