@@ -52,7 +52,13 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 	`backs._read_asset` consults instead of trusting an extension. The shipped `pasyans/web/favicon.ico`
 	is the live regression — PIL opens it cheerfully, then dies on load — and stays in-tree as evidence
 	rather than an imagined fixture. L5 extended to admit `imageio.py`; `cli.py` stays headless and
-	decodes nothing itself. Covered by 14 tests in `utils/tests/test_imageio.py`.
+	decodes nothing itself. **Follow-up 2026-12-08:** added `iter_frames(path, mode="RGB")`, which decodes **every** frame
+	together with its duration, where `open_rgb` reads only frame 0. Both share one private reader and
+	both raise `ImageReadError`; they differ because a file being *checked* should fail wide and quiet
+	(`readable` still seeks to the last declared frame and swallows whatever PIL invents), while a file
+	whose artwork the player chose must yield its whole animation or say so loudly. `backs._read_asset`
+	now goes through `iter_frames`, so an animated back arrives fully decoded rather than as a first
+	frame plus a promise. Covered by 17 tests in `utils/tests/test_imageio.py`.
 
 ## 🟠 Modular refactor (remaining)
 
@@ -96,6 +102,29 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 - [ ] **Animated‑GIF playback on the Tk side** (faces **and** backs). Web‑side animation is
 	done; Tk still shows static frames. Whatever admits files to that path should go through
 	`imageio.readable`, which already refuses a header whose declared frames are not all present.
+	**Status 2026-12-08: loader and clock done, playback not.** Decoding was the blocker and it has gone
+	(`iter_frames`), and `backs.BackAsset` now answers timing questions directly -- `frame_durations_ms`,
+	`total_duration_ms` and `frame_index_at(elapsed_ms)` are pure functions over frames already in memory,
+	so timing is testable without a display.
+	A still reports `total_duration_ms` of `0`, which is the single test a caller needs to skip it entirely,
+	while `frame_index_at` deliberately answers `0` for a still instead of refusing -- that lets one timer
+	drive every slot on the table through one call rather than special-casing stills at each draw site.
+	**What remains is ownership, not timing.** Each slot's back is baked into a mutable
+	`ImageTk.PhotoImage` by `app.build_base_images`, and three sites later paste *over that same object*:
+	the loading overlay (`pasyans4.py:252`), a rotated face (`:392`) and a composed match (`:479`). So a
+	tick that repaints a back unconditionally would scribble across any card already shown there; it must
+	repaint only slots nothing has covered, which means those paint sites have to record coverage first.
+	Suggested shape: a module-level animator in `app.py` -- **not** an `AppController` method, since L5/L6
+	forbid the controller touching Tk -- holding a start instant from `time.monotonic()`, a set of covered
+	slots fed by those three sites, and a `root.after()` rescheduled to the next boundary derived from
+	`frame_durations_ms`, skipping assets whose `total_duration_ms` is `0`. It also wants the per-slot
+	composition factored out of `build_base_images` so an animated frame is assembled exactly as a static
+	back is. Needs eyes on a real window; no headless gate can confirm it.
+- [ ] **(Low priority) Restore `run_gate.sh` or stop citing it.** AGENTS.md tells every session to run
+	`./run_gate.sh`, but the file is untracked and absent from disk, so the documented command fails;
+	`make check` performs the identical four steps and is what recent sessions actually ran. Either add
+	the wrapper back or amend AGENTS.md, which needs explicit instruction.
+	*Prior:* 2026-12-08 -- noticed while reporting project status.
 	*Source: `PLAN-backs.md` remaining.*
 - [ ] **Wedge geometry (four triangular wedges)** — `make_set.py:139`, **Deferred Until
 	Phase 4** (unconfirmed geometry).
