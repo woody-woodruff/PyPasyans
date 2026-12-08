@@ -270,3 +270,60 @@ class TestUnreadableFiles:
 		assert readable(fav) is False
 		assets = B.build_assets(extra_dirs=[fav.parent], mode="sources")
 		assert all(a.frames for a in assets)
+
+
+def _animated_asset(n_frames, durations):
+	"""An in-memory animation, so the clock can be tested without a file or a timer."""
+	return B.BackAsset(
+		kind="animated",
+		mime="image/gif",
+		raw=b"",
+		frames=[Image.new("RGB", (4, 4)) for _ in range(n_frames)],
+		durations=list(durations),
+	)
+
+
+class TestAnimationClock:
+	"""Which frame shows at a given moment -- pure arithmetic, no Tk timer involved."""
+
+	def test_still_answers_zero_however_long_the_clock_runs(self):
+		still = B.BackAsset.procedural()
+		assert B.frame_index_at(still, 0) == 0
+		assert B.frame_index_at(still, 10_000_000) == 0
+
+	def test_each_frame_shows_for_its_own_duration(self, tmp_path):
+		p = tmp_path / "anim.gif"
+		p.write_bytes(_gif_bytes(durations=(80, 120)))
+		asset = B.BackAsset.from_file(p)
+		assert B.total_duration_ms(asset) == 200
+		assert B.frame_index_at(asset, 0) == 0
+		assert B.frame_index_at(asset, 79) == 0  # last instant of frame 0
+		assert B.frame_index_at(asset, 80) == 1  # frame 1 starts exactly on its time
+		assert B.frame_index_at(asset, 199) == 1
+
+	def test_time_past_the_end_folds_back_instead_of_freezing(self, tmp_path):
+		p = tmp_path / "anim.gif"
+		p.write_bytes(_gif_bytes(durations=(80, 120)))
+		asset = B.BackAsset.from_file(p)
+		assert B.frame_index_at(asset, 200) == 0  # one whole turn later, back to the start
+		assert B.frame_index_at(asset, 279) == 0  # ... and still cycling, not parked
+		assert B.frame_index_at(asset, 280) == 1
+
+	def test_a_still_never_schedules_a_tick(self, tmp_path):
+		"""total_duration_ms == 0 is how the GUI is told 'do not arm a timer for this'."""
+		static_png = tmp_path / "b.png"
+		static_png.write_bytes(_png_bytes())
+		assert B.total_duration_ms(B.BackAsset.from_file(static_png)) == 0
+
+	def test_hand_built_asset_with_too_few_timings_still_draws(self):
+		"""Frames and timings can disagree when an asset is assembled by hand."""
+		asset = _animated_asset(3, [50])
+		durations = B.frame_durations_ms(asset)
+		assert len(durations) == 3  # one timing per frame, whatever the asset claimed
+		assert B.frame_index_at(asset, sum(durations) - 1) == 2
+
+	def test_a_zero_duration_frame_is_still_showable(self):
+		"""A frame claiming no time would otherwise be skipped by a timer asked to wait 0 ms."""
+		asset = _animated_asset(2, [0, 0])
+		assert all(d > 0 for d in B.frame_durations_ms(asset))
+		assert B.total_duration_ms(asset) > 0

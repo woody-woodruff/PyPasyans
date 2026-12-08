@@ -17,7 +17,7 @@ from collections.abc import Iterable, Sequence
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from pasyans.imageio import readable
+from pasyans.imageio import DEFAULT_FRAME_MS, MIN_FRAME_MS, iter_frames, readable
 
 # --------------------------------------------------------------------------- #
 # Bundled defaults                                                             #
@@ -109,15 +109,12 @@ def _mime_for(path: pathlib.Path) -> str:
 
 def _read_asset(path: pathlib.Path) -> "BackAsset":
 	raw = path.read_bytes()
-	with Image.open(path) as im:
-		n = getattr(im, "n_frames", 1)
-		frames, durations = [], []
-		for i in range(n):
-			im.seek(i)
-			frames.append(im.convert("RGBA").copy())
-			durations.append(int(im.info.get("duration", 100) or 100))
+	frames, durations = [], []
+	for frame, duration in iter_frames(path, mode="RGBA"):
+		frames.append(frame)
+		durations.append(duration)
 	mime = _mime_for(path)
-	if n > 1:
+	if len(frames) > 1:
 		# Animated: keep original bytes so the browser animates without re-encoding.
 		return BackAsset(kind="animated", mime=mime, raw=raw, frames=frames, durations=durations)
 	return BackAsset(kind="static", mime=mime, raw=raw, frames=frames[:1], durations=durations[:1])
@@ -169,6 +166,48 @@ class BackAsset:
 	def fingerprint(self) -> str:
 		src = self.raw if self.raw is not None else self.png_bytes()
 		return hashlib.sha256(src).hexdigest()[:16]
+
+
+# --------------------------------------------------------------------------- #
+# Animation clock                                                              #
+# --------------------------------------------------------------------------- #
+def frame_durations_ms(asset: BackAsset) -> list[int]:
+	"""One millisecond duration per frame of *asset*.
+
+	An asset can be assembled by hand from anything -- :meth:`BackAsset.procedural` hands
+	back a lone zero -- so its two lists are not promised to each other.  Drawing needs
+	exactly one timing per frame, so a missing timing takes the default and a spare is
+	dropped rather than animating a frame that is not there.
+	"""
+	durations = [max(MIN_FRAME_MS, int(d)) for d in asset.durations[: len(asset.frames)]]
+	durations += [DEFAULT_FRAME_MS] * (len(asset.frames) - len(durations))
+	return durations
+
+
+def total_duration_ms(asset: BackAsset) -> int:
+	"""Milliseconds for one whole turn of *asset*; a still takes none, so nothing ticks."""
+	if len(asset.frames) <= 1:
+		return 0
+	return sum(frame_durations_ms(asset))
+
+
+def frame_index_at(asset: BackAsset, elapsed_ms: int) -> int:
+	"""Which frame of *asset* shows *elapsed_ms* after the animation began.
+
+	Elapsed time is folded into a single cycle, because the loop repeats forever and
+	sticking on the last frame would freeze the animation instead.  A still answers ``0``
+	no matter what the clock says, which is what lets one timer drive every slot on the
+	table through this one call rather than special-casing stills at each draw site.
+	"""
+	durations = frame_durations_ms(asset)
+	if len(durations) <= 1:
+		return 0
+	offset = elapsed_ms % sum(durations)
+	index = 0
+	while index < len(durations) - 1 and offset >= durations[index]:
+		offset -= durations[index]
+		index += 1
+	return index
 
 
 # --------------------------------------------------------------------------- #

@@ -22,7 +22,7 @@ import pytest
 from PIL import Image
 
 from pasyans.errors import ImageReadError
-from pasyans.imageio import open_rgb, readable, require_readable
+from pasyans.imageio import DEFAULT_FRAME_MS, iter_frames, open_rgb, readable, require_readable
 
 
 def _png(tmp_path, name="a.png"):
@@ -147,3 +147,85 @@ class TestExceptionCompatibility:
 		# without every call site learning a new exception type.
 		with pytest.raises(ValueError):
 			open_rgb(bad)
+
+
+def _gif(tmp_path, colors, durations, name="a.gif"):
+	"""Write an animation whose frames are flat colours, each held for its own time."""
+	p = tmp_path / name
+	pics = [Image.new("RGB", (8, 8), c) for c in colors]
+	buf = io.BytesIO()
+	pics[0].save(buf, format="GIF", save_all=True, append_images=pics[1:], duration=list(durations), loop=0)
+	p.write_bytes(buf.getvalue())
+	return p
+
+
+class TestIterFrames:
+	def test_a_still_yields_exactly_one_frame(self, tmp_path):
+		"""Callers should not need a special case for artwork that does not move."""
+		frames = list(iter_frames(_png(tmp_path)))
+		assert len(frames) == 1
+		assert frames[0][0].size == (8, 6)
+		assert frames[0][1] == DEFAULT_FRAME_MS  # nothing in the file said how long
+
+	def test_every_frame_of_an_animation_arrives(self, tmp_path):
+		path = tmp_path / "many.gif"
+		path.write_bytes(_gif_bytes(5))
+		frames = list(iter_frames(path))
+		assert len(frames) == 5
+		assert [d for _, d in frames] == [40] * 5
+
+	def test_each_frame_keeps_its_own_timing(self, tmp_path):
+		"""Uniform timing everywhere would make a GIF with per-frame delays run wrong."""
+		path = _gif(tmp_path, [(255, 0, 0), (0, 255, 0), (0, 0, 255)], (40, 70, 90))
+		assert [d for _, d in iter_frames(path)] == [40, 70, 90]
+
+	def test_a_partial_later_frame_still_yields_a_whole_picture(self, tmp_path):
+		"""GIF stores only what changed between frames; a frame must still be complete.
+
+		Frame 1 repaints one corner over frame 0, so reading it on its own would hand
+		back a bare patch instead of a card back.
+		"""
+		first = Image.new("RGB", (8, 8), (255, 0, 0))
+		second = first.copy()
+		second.paste((0, 255, 0), (0, 0, 3, 3))
+		buf = io.BytesIO()
+		first.save(buf, format="GIF", save_all=True, append_images=[second], duration=40, loop=0)
+		path = tmp_path / "partial.gif"
+		path.write_bytes(buf.getvalue())
+		frames = [im for im, _ in iter_frames(path)]
+		assert frames[1].getpixel((0, 0)) == (0, 255, 0)  # the part that changed
+		assert frames[1].getpixel((7, 7)) == (255, 0, 0)  # ... on top of the part that did not
+
+	def test_a_frame_that_claims_no_time_is_still_showable(self, tmp_path):
+		"""A timer told to wait 0 ms reschedules without drawing, so such a frame never appears."""
+		path = _gif(tmp_path, [(255, 0, 0), (0, 255, 0)], (0, 5))
+		assert all(d > 0 for _, d in iter_frames(path))
+
+	def test_rgba_mode_keeps_transparency(self, tmp_path):
+		"""Compositing needs the alpha channel; RGB bakes transparent pixels to black."""
+		im = Image.new("RGBA", (4, 4), (10, 20, 30, 255))
+		im.putpixel((0, 0), (0, 0, 0, 0))
+		path = tmp_path / "alpha.png"
+		im.save(path)
+		rgb = next(iter(iter_frames(path)))[0]
+		rgba = next(iter(iter_frames(path, mode="RGBA")))[0]
+		assert rgb.mode == "RGB" and rgba.mode == "RGBA"
+		assert rgba.getpixel((0, 0))[3] == 0  # still see-through
+		assert rgb.getpixel((0, 0)) == (0, 0, 0)  # opaque black where nothing was drawn
+
+	def test_frames_are_usable_after_the_file_is_gone(self, tmp_path):
+		"""Frames decode while the handle is open, so nothing downstream reads a closed file."""
+		path = tmp_path / "three.gif"
+		path.write_bytes(_gif_bytes(3))
+		frames = list(iter_frames(path))
+		path.unlink()
+		assert [im.size for im, _ in frames] == [(16, 16)] * 3
+
+	def test_corrupt_animation_names_the_file(self, tmp_path):
+		"""Half a GIF is not a playable animation, and 'which one?' has to be answered."""
+		good = _gif_bytes(6)
+		bad = tmp_path / "broken.gif"
+		bad.write_bytes(good[: int(len(good) * 0.6)])
+		with pytest.raises(ImageReadError) as excinfo:
+			list(iter_frames(bad))
+		assert str(bad) in str(excinfo.value)

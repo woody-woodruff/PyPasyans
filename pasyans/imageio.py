@@ -10,13 +10,16 @@ happens to throw in that release: ``UnidentifiedImageError``, plain ``OSError``,
 points past the end.  Callers should not have to know that list, and card-back
 discovery cannot afford to crash on any of it, so both questions live here:
 
-``open_rgb(path)``   read it, or raise :class:`~pasyans.errors.ImageReadError`
-``readable(path)``   ask first, get a bool, never raise
+``open_rgb(path)``     read frame 0, or raise :class:`~pasyans.errors.ImageReadError`
+``iter_frames(path)``  decode *every* frame with its duration, for animated artwork
+``readable(path)``     ask first, get a bool, never raise
 
 Two policies sit on top of the same question, which is why they are separate
 functions rather than one function with a flag: artwork found by hunting is skipped
 when it will not load, while art named explicitly by the player is reported back by
-name.  The shipped ``pasyans/web/favicon.ico`` is the regression that motivated this
+name.  ``iter_frames`` follows the second policy -- an animation the player chose has
+to say so if a late frame will not decode -- and shares its error handling with
+``open_rgb`` rather than restating it.  The shipped ``pasyans/web/favicon.ico`` is the regression that motivated this
 module -- PIL opens it cheerfully and then dies on load -- and it stays in-tree as
 real evidence rather than a fixture someone has to imagine.
 """
@@ -24,31 +27,34 @@ real evidence rather than a fixture someone has to imagine.
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from typing import cast
 
 from PIL import Image
 
 from pasyans.errors import ImageReadError
 
+#: Duration credited to a frame whose file does not say how long it lasts, matching what
+#: GIF encoders conventionally write.
+DEFAULT_FRAME_MS = 100
 
-def open_rgb(path: str | pathlib.Path) -> Image.Image:
-	"""Open *path* as an 8-bit RGB image, or raise :class:`ImageReadError`.
+#: Floor for a frame that claims no time at all.  A Tk ``after()`` timer told to wait
+#: 0 ms reschedules itself without ever drawing, so such a frame would never be seen.
+MIN_FRAME_MS = 20
 
-	The pixels are decoded here rather than left lazy -- ``convert`` forces the
-	load -- so an image returned successfully is safe to draw from later without a
-	second surprise.  An animated file yields frame 0, where PIL parks it after
-	opening; promising that *every* frame decodes is :func:`readable`'s job, because
-	only callers that walk frames need that, and decoding a whole GIF to find out
-	does not come free at startup.  Any failure becomes ``ImageReadError`` naming the
-	file -- including a missing file, which is a perfectly reasonable thing for a
-	caller to mean by 'unreadable'.
+
+def _read[T](path: str | pathlib.Path, action: Callable[[Image.Image], T]) -> T:
+	"""Open *path*, hand the handle to *action*, and name the file if PIL complains.
+
+	The one place this module converts a PIL failure into :class:`ImageReadError`, so
+	that error's promise holds for every way of reading a picture here instead of being
+	re-typed per entry point.  The handle is closed before returning, which is why
+	*action* returns what the caller wants rather than the handle itself.
 	"""
 	path = pathlib.Path(path)
 	try:
 		with Image.open(path) as im:
-			# Pillow's stubs type convert() loosely; an RGB conversion is an RGB image.
-			return cast("Image.Image", im.convert("RGB"))
+			return action(im)
 	except (OSError, ValueError, IndexError) as exc:
 		# The three shapes a bad picture actually arrives as.  ``UnidentifiedImageError``
 		# subclasses OSError and covers garbage or truncated headers; ``ValueError`` is
@@ -57,6 +63,61 @@ def open_rgb(path: str | pathlib.Path) -> Image.Image:
 		# end.  Naming them keeps genuine programming errors loud -- :func:`readable`
 		# carries the wide net for callers that cannot afford one.
 		raise ImageReadError(f"{path}: {exc}") from exc
+
+
+def open_rgb(path: str | pathlib.Path) -> Image.Image:
+	"""Open *path* as an 8-bit RGB image, or raise :class:`ImageReadError`.
+
+	The pixels are decoded here rather than left lazy -- ``convert`` forces the
+	load -- so an image returned successfully is safe to draw from later without a
+	second surprise.  An animated file yields frame 0, where PIL parks it after
+	opening; promising that *every* frame decodes is :func:`iter_frames`'s and
+	:func:`readable`'s job, because only callers that walk frames need that, and
+	decoding a whole GIF to find out does not come free at startup.
+	"""
+	return _read(path, lambda im: cast("Image.Image", im.convert("RGB")))
+
+
+def _collect_frames(im: Image.Image, mode: str) -> list[tuple[Image.Image, int]]:
+	"""Decode every frame of an already-open *im* into *mode*, oldest first."""
+	n_frames = int(getattr(im, "n_frames", 1))
+	frames: list[tuple[Image.Image, int]] = []
+	for index in range(n_frames):
+		if n_frames > 1:
+			# Seeking also makes PIL composite this frame over the ones before it, which
+			# is how a GIF storing only the changed rectangle still yields a whole picture.
+			im.seek(index)
+		duration = _frame_duration_ms(im)
+		frames.append((cast("Image.Image", im.convert(mode)), duration))
+	return frames
+
+
+def _frame_duration_ms(im: Image.Image) -> int:
+	"""How long *im*'s current frame lasts, floored so a timer can actually show it."""
+	try:
+		duration = int(im.info.get("duration", DEFAULT_FRAME_MS))
+	except (TypeError, ValueError):
+		duration = DEFAULT_FRAME_MS
+	return max(MIN_FRAME_MS, duration)
+
+
+def iter_frames(path: str | pathlib.Path, mode: str = "RGB") -> Iterator[tuple[Image.Image, int]]:
+	"""Yield ``(frame, duration_ms)`` for every frame of *path*; a still yields one pair.
+
+	*mode* is the colour space the frames come back in.  ``"RGBA"`` matters to anything
+	that will composite an animation onto other artwork: converted to RGB on the way in,
+	a transparent GIF frame arrives as a black rectangle.
+
+	Frames are decoded eagerly, while the file is open, for two reasons: each GIF frame
+	is composited over the previous one, so handing back half-drawn frames the moment a
+	caller stopped iterating early would be wrong, and the handle cannot stay open across
+	a suspension whose end nobody can predict.  Callers want all the frames anyway --
+	:class:`~pasyans.backs.BackAsset` keeps them for the life of the session.
+
+	Durations come from the file itself; see :data:`DEFAULT_FRAME_MS` and
+	:data:`MIN_FRAME_MS` for the two cases where it does not answer sensibly.
+	"""
+	return iter(_read(path, lambda im: _collect_frames(im, mode)))
 
 
 def require_readable(paths: Iterable[str | pathlib.Path]) -> None:
