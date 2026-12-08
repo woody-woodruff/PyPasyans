@@ -139,7 +139,7 @@ from tkinter import filedialog
 # Third-party
 # ---------------------------------------------------------------------------
 import numpy as np
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageDraw
 
 from pasyans import backs as _backs
 from pasyans.app import (
@@ -148,12 +148,15 @@ from pasyans.app import (
 	Bridge,
 	StatusBar,
 	attach_content_to_canvas,
+	build_base_images,
 	build_body,
 	build_debug_panel,
 	build_shell,
 	build_status_bar,
 	clear_busy,
 	clear_labels,
+	compose_match_face,
+	paint_rotation,
 	render_label_table,
 	show_busy,
 	start_bridge,
@@ -189,7 +192,7 @@ from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_car
 from pasyans.gui_dialogs import open_pairing_dialog
 from pasyans.imageio import require_readable
 from pasyans.log import configure_logging, level_from_name
-from pasyans.model import BoardModel, rotation_angle
+from pasyans.model import BoardModel
 from pasyans.resources import bundled_sources_dir
 from pasyans.session_store import build_payload, parse_session
 from pasyans.webserver import PairingStore
@@ -520,8 +523,7 @@ def show_card_rot(x: int, y: int, r: int) -> None:
 	face = _faces.get(card)
 	if face is None:
 		return
-	imgobj = face.rotate(rotation_angle(r))
-	pimages[(y * GRID_COLS) + x].paste(imgobj)
+	paint_rotation(pimages[(y * GRID_COLS) + x], face, r)
 
 
 def reset_cards() -> None:
@@ -578,17 +580,13 @@ def set_bttn_clrs() -> None:
 	"free" card, locked rotation 0 is stored as -4 (negating 0 would give 0,
 	which is positive and indistinguishable from free).
 
-	For each cell where ``match_count[x, y] > 0``:
-
-	* Locks the card's rotation into ``match_rotations[x, y]`` by storing it as
-	  a negative value in ``rots``.  Rotation ``0`` is stored as ``-4``
-	  to avoid ``-0 == 0`` (which would be indistinguishable from "free").
-	* Shrinks the card image by ``mat_border`` pixels on each side.
-	* Composites a solid-colour border using :data:`MATCH_COLORS`.
+	The visual composite -- shrink, rotation-aware resize, border ring -- lives in
+	:func:`pasyans.app.compose_match_face`; this function only keeps the sign-encoding
+	bookkeeping and pastes the result onto each slot's PhotoImage.
 
 	.. todo::
-	    When the compositor is active, verify that the composite seam stays
-	    visually centred after the ``(inner × inner)`` shrink.
+	    When compositor is active, verify that the composite seam stays visually centred
+	    after the ``(inner × inner)`` resize.
 	"""
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
@@ -599,36 +597,19 @@ def set_bttn_clrs() -> None:
 					continue
 				r = model.match_rotations[x, y]
 				if r == 0:
-					r = 4  # -0 == 0 would be "free"; store as -4 instead
+					r = 4  # Negative zero is still zero; encode locked-zero rotations distinctly
 				model.rots[x, y] = -r
-
-				inner = card_size - (2 * mat_border)
-				imgobj = native.resize((inner, inner))
-				imgobj = imgobj.rotate(rotation_angle(abs(int(model.rots[x, y]))))
-
 				color = MATCH_COLORS.get(int(model.match_count[x, y]), (200, 200, 200))
-				timg = Image.new("RGB", (card_size, card_size), color)
-				if model.natural_matches[x, y]:
-					# Natural match: a purple inset ring just inside the match
-					# border.  The card face is inset one ``nat_border`` further
-					# so both rings stay visible.
-					ImageDraw.Draw(timg).rectangle(
-						[
-							mat_border,
-							mat_border,
-							card_size - 1 - mat_border,
-							card_size - 1 - mat_border,
-						],
-						outline=NATURAL_COLOR,
-						width=nat_border,
-					)
-					face = inner - (2 * nat_border)
-					imgobj = native.resize((face, face))
-					imgobj = imgobj.rotate(rotation_angle(abs(int(model.rots[x, y]))))
-
-					timg.paste(imgobj, (mat_border + nat_border, mat_border + nat_border))
-				else:
-					timg.paste(imgobj, (mat_border, mat_border))
+				timg = compose_match_face(
+					native,
+					abs(int(model.rots[x, y])),
+					card_size=card_size,
+					mat_border=mat_border,
+					nat_border=nat_border,
+					natural=model.natural_matches[x, y],
+					color=color,
+					natural_color=NATURAL_COLOR,
+				)
 				pimages[(y * GRID_COLS) + x].paste(timg)
 
 
@@ -1060,15 +1041,10 @@ def main() -> None:
 	global \
 		_app, \
 		_bridge, \
-		_card_back_pil, \
 		_debug_text, \
 		_details_btn, \
 		_face_worker, \
 		_faces, \
-		_ld_cx, \
-		_ld_cy, \
-		_ld_drw, \
-		_ld_r, \
 		_loading_overlay, \
 		_parser, \
 		_pairing_store, \
@@ -1409,43 +1385,11 @@ def main() -> None:
 		sz=card_size,
 	)
 	print(f"[gui] card backs: {_back_mode}; {len(_back_assigner)} asset(s); seed={_back_seed}", file=sys.stderr)
-	#: Tk photo images for every slot, filled below (module global: reveal paths paste into them).
-	pimages = []
-	#: One back image at card size, used as the base of the "loading" overlay.
-	_card_back_pil = _back_assigner.assign(0, 0).frames[0].convert("RGBA")
-
-	############################################################################################################################
-	# Image initialisation — card backs for all slots
-	############################################################################################################################
-
-	# All slots start showing the card-back pattern.  The actual face is pasted in
-	# lazily when the player first reveals that slot.
-	for _y in range(GRID_ROWS):
-		for _x in range(GRID_COLS):
-			if (_x, _y) in slot_images:
-				# Custom slot background, scaled to fit (deck/grid independent).
-				_base = Image.open(slot_images[(_x, _y)]).convert("RGB").resize((card_size, card_size))
-			else:
-				_base = _back_assigner.assign(_x, _y).frames[0].convert("RGB").resize((card_size, card_size))
-			pimages.append(ImageTk.PhotoImage(_base.copy()))
-
-	############################################################################################################################
-	# Loading indicator helpers
-	############################################################################################################################
-
-	#: Loading overlay PIL image — card back with a semi-transparent "..." centre.
-	_loading_overlay = _card_back_pil.copy()
-	_ld_drw = ImageDraw.Draw(_loading_overlay)
-	_ld_cx = card_size // 2
-	_ld_cy = card_size // 2
-	_ld_r = card_size // 6
-	_ld_drw.ellipse(
-		[_ld_cx - _ld_r, _ld_cy - _ld_r, _ld_cx + _ld_r, _ld_cy + _ld_r],
-		fill=(30, 22, 60, 200),
-		outline=(180, 145, 60),
-		width=2,
-	)
-	_ld_drw.text((_ld_cx - 10, _ld_cy - 8), "...", fill=(180, 145, 60))
+	# ------------------------------------------------------------------
+	#  Base images for every slot + the "composing" overlay (app.build_base_images).
+	#  Both stay module globals: the reveal paths paste into them.
+	# ------------------------------------------------------------------
+	pimages, _loading_overlay = build_base_images(slot_images=slot_images, back_assigner=_back_assigner, size=card_size, rows=GRID_ROWS, cols=GRID_COLS)
 
 	############################################################################################################################
 	# Widget construction

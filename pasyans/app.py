@@ -28,11 +28,12 @@ from tkinter import ttk
 from typing import Any, NamedTuple
 
 import numpy as np
+from PIL import Image, ImageDraw, ImageTk
 
 from pasyans.backs import BackAssigner
 from pasyans.deck import CLR_BG, CLR_BORDER, CLR_GOLD, CLR_MUTED, CLR_SURFACE, CLR_TEXT
 from pasyans.events import EventBus, RemoteClick
-from pasyans.model import BoardModel
+from pasyans.model import BoardModel, rotation_angle
 from pasyans.pump import ClickSink, ClickSource, ResetSink, dispatch
 from pasyans.webserver import PairingStore, start_server
 
@@ -647,3 +648,99 @@ def clear_busy(status: StatusBar | None) -> None:
 		return
 	status.progress.stop()
 	status.progress.pack_forget()
+
+
+def build_base_images(*, slot_images: Mapping[tuple[int, int], str], back_assigner: BackAssigner, size: int, rows: int, cols: int) -> tuple[list[Any], Any]:
+	"""A base :class:`~PIL.ImageTk.PhotoImage` per slot, plus the composing overlay.
+
+	Each cell's base is its custom ``--slot-img`` picture when one covers it and that
+	cell's deal back otherwise, both scaled to *size*.  The second return value is a
+	copy of the back marked with a dark centre ellipse and gold ``...``, which
+	``pasyans4._show_loading`` pastes over a slot whose face is still being composed;
+	the finished face replaces it when the worker delivers one.
+
+	Args:
+	    slot_images: ``(x, y) -> file path`` for cells with a custom base (voids included).
+	    back_assigner: source of each cell's deal back.
+	    size: edge length in pixels every base is resized to.
+	    rows: grid height.
+	    cols: grid width.
+
+	Returns:
+	    ``(pimages, loading_overlay)`` -- row-major PhotoImages, then the RGBA overlay.
+	"""
+	back = back_assigner.assign(0, 0).frames[0].resize((size, size)).convert("RGBA")
+	pimages = []
+	for y in range(rows):
+		for x in range(cols):
+			source = slot_images.get((x, y))
+			if source is not None:
+				base = Image.open(source).convert("RGB").resize((size, size))
+			else:
+				base = back_assigner.assign(x, y).frames[0].convert("RGB").resize((size, size))
+			pimages.append(ImageTk.PhotoImage(base.copy()))
+	overlay = back.copy()
+	dr = ImageDraw.Draw(overlay)
+	cx = size // 2
+	cy = size // 2
+	radius = max(size // 6, 4)
+	dr.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill=(30, 22, 60, 200), outline=(180, 145, 60), width=2)
+	dr.text((cx - 10, cy - 8), "...", fill=(180, 145, 60))
+	return pimages, ImageTk.PhotoImage(overlay)
+
+
+def paint_rotation(pimage: Any, face: Any, rot: int) -> None:
+	"""Paste *face* rotated by *rot* onto *pimage*, mutating it in place.
+
+	The :class:`~PIL.ImageTk.PhotoImage` is mutated rather than replaced so the
+	:class:`tk.Button` referencing it updates without an explicit ``configure(image=…)``
+	call.  *rot* follows the model convention (see :func:`~pasyans.model.rotation_angle`).
+	"""
+	pimage.paste(face.rotate(rotation_angle(rot)))
+
+
+def compose_match_face(
+	native: Any,
+	rot: int,
+	*,
+	card_size: int,
+	mat_border: int,
+	nat_border: int,
+	natural: Any,
+	color: tuple[int, int, int],
+	natural_color: tuple[int, int, int],
+) -> Any:
+	"""Compose one matched cell's highlight bitmap -- a verbatim port of ``set_bttn_clrs``' recipe.
+
+	The native face is resized into the mat border, turned to *rot*'s angle, and pasted onto a
+	canvas filled with *color*.  Natural matches get their face pulled in by another *nat_border*
+	and framed by a *natural_color* ring drawn just inside the mat border.  Pure PIL -- no Tk
+	anywhere, so tests can drive it headlessly.
+
+	Args:
+		native: The card's unrotated native face (PIL image).
+		rot: Rotation steps already reduced to a positive count by the caller.
+		card_size: Edge length of the composed bitmap.
+		mat_border: Inset of the face from the card edge.
+		nat_border: Thickness of the natural ring and its extra face inset.
+		natural: Truthy draws the ring around the face.
+		color: Canvas fill colour, keyed by how many matches cover the cell.
+		natural_color: Ring colour for natural matches.
+
+	Returns:
+	   The composed RGB image, ready to paste onto the slot's PhotoImage.
+	"""
+	timg = Image.new("RGB", (card_size, card_size), color)
+	angle = rotation_angle(rot)
+	if natural:
+		ImageDraw.Draw(timg).rectangle(
+			[mat_border, mat_border, card_size - 1 - mat_border, card_size - 1 - mat_border],
+			outline=natural_color,
+			width=nat_border,
+		)
+		face = card_size - 2 * mat_border - 2 * nat_border
+		timg.paste(native.resize((face, face)).rotate(angle), (mat_border + nat_border, mat_border + nat_border))
+	else:
+		inner = card_size - 2 * mat_border
+		timg.paste(native.resize((inner, inner)).rotate(angle), (mat_border, mat_border))
+	return timg
