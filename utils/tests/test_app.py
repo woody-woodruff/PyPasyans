@@ -11,14 +11,19 @@ covered here too, with the HTTP server swapped for a recorder so no port is ever
 
 from __future__ import annotations
 
+import contextlib
+import io
 import unittest
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 
-from pasyans.app import AppController, start_bridge
+from pasyans.app import AppController, format_dry_run_lines, run_self_test, start_bridge
 from pasyans.backs import BackAssigner
+from pasyans.deck import DECK_SIZE, GRID_SIZE, WedgeCompositor
 from pasyans.events import EventBus, LocalClick, RemoteClick, Reset
+from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.model import BoardModel
 
 
@@ -291,6 +296,50 @@ class TestStartBridge(unittest.TestCase):
 		result = self.bridge.controller.step()
 		self.assertEqual(result.applied, 1)
 		self.assertEqual(self.paint.names(), ["click"])
+
+
+# ---------------------------------------------------------------------------
+# Pre-flight diagnostics -- moved out of main() so they run headless.
+
+
+class DryRunLinesTests(unittest.TestCase):
+	def test_no_plan_reports_placeholders(self) -> None:
+		lines = format_dry_run_lines(None, 7)
+		self.assertEqual(len(lines), 1)
+		self.assertIn("no in-memory deck", lines[0])
+
+	def test_plan_summary_and_face_rows(self) -> None:
+		plan = [[1, 2, 3, 4], [-5, 6, -7, 8]]
+		lines = format_dry_run_lines(plan, 3)
+		self.assertIn("2 faces, 8 wedge slots, 8 distinct wedges   seed=3", lines[0])
+		self.assertIn("wedge-once   : True", lines[1])
+		self.assertIn("sibling-free : True", lines[2])
+		self.assertEqual(lines[-1], "  face  1   T  -5  R  +6  B  -7  L  +8")
+
+
+class SelfTestTests(unittest.TestCase):
+	FIXTURES = Path(__file__).resolve().parents[2] / "LoremIpsoCards"
+
+	def test_missing_state_fails_loudly(self) -> None:
+		with contextlib.redirect_stdout(io.StringIO()) as buf:
+			rc = run_self_test(plan=None, card_list=None, card_defs=None, deck_size=DECK_SIZE, grid_size=GRID_SIZE)
+		self.assertGreater(rc, 0)
+		self.assertIn("[FAIL] edge matrix", buf.getvalue())
+
+	def test_full_deck_passes_every_check(self) -> None:
+		compositor = WedgeCompositor(self.FIXTURES, 96, seed=1)
+		card_list = load_or_generate_card_list(50, True, False, deck_size=DECK_SIZE)
+		card_defs = load_card_defs(find_defs_csv(self.FIXTURES))
+		with contextlib.redirect_stdout(io.StringIO()) as buf:
+			rc = run_self_test(
+				plan=compositor.plan,
+				card_list=card_list,
+				card_defs=card_defs,
+				deck_size=DECK_SIZE,
+				grid_size=GRID_SIZE,
+			)
+		self.assertEqual(rc, 0)
+		self.assertIn("self-test:", buf.getvalue())
 
 
 if __name__ == "__main__":

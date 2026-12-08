@@ -744,3 +744,162 @@ def compose_match_face(
 		inner = card_size - 2 * mat_border
 		timg.paste(native.resize((inner, inner)).rotate(angle), (mat_border, mat_border))
 	return timg
+
+
+def run_self_test(*, plan: Any, card_list: Any, card_defs: Any, deck_size: int, grid_size: int) -> int:
+	"""Verify the invariants that, if broken, silently produce bad cards.
+
+	Moved verbatim from ``pasyans4._diag_self_test``; the module globals it read
+	(``compositor.plan``, ``card_list``, ``card_defs``, ``DECK_SIZE``,
+	``GRID_SIZE``) arrive as keyword arguments instead.
+
+	Returns the number of failures (nothing here raises, so one run reports all
+	of them instead of stopping at the first).
+	"""
+	import itertools
+
+	from pasyans import compose as _cs
+
+	checks = []
+
+	# T1: the four slot polygons must tile the square exactly.
+	cover = Image.new("L", (_cs.S, _cs.S), 0)
+	_d = ImageDraw.Draw(cover)
+	for slot in _cs.SLOTS:
+		_d.polygon([tuple(map(int, p)) for p in _cs.WEDGE[slot]], fill=1)
+	carr = np.asarray(cover)
+	gaps, over = int((carr == 0).sum()), int((carr > 1).sum())
+	checks.append(
+		(
+			"wedge tiling exact",
+			gaps == 0 and over == 0,
+			f"{gaps} uncovered px, {over} overlapped px",
+		)
+	)
+
+	# T2: each (side, slot) pairing must be a PURE rotation in 90-deg steps.
+	# |det| == 1 alone is not enough -- it also admits shears, which tilt a wedge
+	# out of the engine's 90-degree rotation scheme.  This broke once already.
+	bad = []
+	for sign in (-1, 1):
+		for slot in _cs.SLOTS:
+			base = _cs.half_triangle(sign)
+			wedge = list(_cs.WEDGE[slot])
+			if not any(_cs.solve_rotation(base, [wedge[i] for i in perm])[2] for perm in itertools.permutations(range(3))):
+				bad.append(f"{'LEFT' if sign < 0 else 'RIGHT'}/{slot}")
+	checks.append(
+		(
+			"half->wedge maps are pure 90-deg rotations",
+			not bad,
+			", ".join(bad) if bad else "8/8 pairings OK",
+		)
+	)
+
+	# T3: deck disciplines, on the deck that was actually built.
+	if plan is None:
+		checks.append(("deck disciplines", True, "skipped (no --sources given)"))
+	else:
+		flat = [w for card in plan for w in card]
+		checks.append(
+			(
+				"every wedge used exactly once",
+				len(set(flat)) == len(flat),
+				f"{len(set(flat))} distinct / {len(flat)} slots",
+			)
+		)
+		checks.append(
+			(
+				"no card carries both halves of one source",
+				all(len({abs(w) for w in c}) == 4 for c in plan),
+				f"{len(plan)} cards checked",
+			)
+		)
+		probs = _cs.validate_plan(plan)
+		checks.append(
+			(
+				"validate_plan agrees",
+				not probs,
+				"; ".join(probs[:3]) if probs else "no problems",
+			)
+		)
+
+	# T4: the edge matrix the engine will play with.
+	# NB deliberately NOT indexed by slot column.  find_matches() reaches a match
+	# by ROTATING cards (mp00/mp10/mp01/mp11 orient them), so counting complements
+	# in one fixed orientation undercounts -- it reported "0 pairs" on a perfectly
+	# playable shipped board.  An adjacency is matchable if SOME edge of one card
+	# is the negative of SOME edge of its neighbour; that needs no assumption about
+	# which column holds which edge.
+	if card_list is not None:
+		zeros = int((card_list == 0).sum())
+		g = grid_size
+		potential = 0
+		for y in range(g):
+			for x in range(g):
+				i = y * g + x
+				for nb in (
+					(y * g + x + 1) if x + 1 < g else None,
+					((y + 1) * g + x) if y + 1 < g else None,
+				):
+					if nb is None:
+						continue
+					a = {int(v) for v in card_list[i]}
+					b = {int(v) for v in card_list[nb]}
+					if a & ({-v for v in b}):
+						potential += 1
+		checks.append(("edge values nonzero", zeros == 0, f"{zeros} zeros"))
+		checks.append(
+			(
+				"board has matchable adjacencies",
+				potential > 0,
+				(f"{potential} of {4 * g * (g - 1)} adjacencies completable by rotation"),
+			)
+		)
+		checks.append(
+			(
+				"edge matrix shape/dtype",
+				card_list.shape == (deck_size, 4) and card_list.dtype == np.byte,
+				f"{card_list.shape} {card_list.dtype}",
+			)
+		)
+	else:
+		checks.append(("edge matrix", False, "card_list is None"))
+
+	# T5: interpretation text must carry the columns the engine indexes.
+	if card_defs is not None:
+		cols = card_defs.shape[1] if card_defs.ndim > 1 else 1
+		checks.append(
+			(
+				"RGTCards.csv has >= 7 columns",
+				cols >= 7,
+				f"{cols} columns (engine indexes column 6)",
+			)
+		)
+	else:
+		checks.append(("RGTCards.csv", True, "not loaded (dynamic text in use)"))
+
+	fails = [n for n, ok, _ in checks if not ok]
+	for name, ok, detail in checks:
+		print(f"  [{'PASS' if ok else 'FAIL'}] {name}: {detail}")
+	print(f"self-test: {len(checks) - len(fails)}/{len(checks)} passed" + (f" -- FAILED: {', '.join(fails)}" if fails else ""))
+	return len(fails)
+
+
+def format_dry_run_lines(plan: Sequence[Any] | None, seed: int | None) -> list[str]:
+	"""The ``--dry-run`` report for an in-memory deck plan, as printable lines.
+
+	Moved verbatim from the ``main()`` pre-flight block so it can be tested
+	without a process.  ``plan`` is the compositor's card plan or ``None`` when
+	no ``--sources`` were given; the caller prints the lines and exits.
+	"""
+	if plan is None:
+		return ["dry run: no in-memory deck (--sources not given); faces come from procedural placeholders."]
+	flat = [w for card in plan for w in card]
+	lines = [
+		f"dry run: {len(plan)} faces, {len(flat)} wedge slots, {len(set(flat))} distinct wedges   seed={seed}",
+		f"  wedge-once   : {len(set(flat)) == len(flat)}",
+		f"  sibling-free : {all(len({abs(w) for w in c}) == 4 for c in plan)}",
+	]
+	for i, ids in enumerate(plan):
+		lines.append(f"  face {i:2d}   T{ids[0]:+4d}  R{ids[1]:+4d}  B{ids[2]:+4d}  L{ids[3]:+4d}")
+	return lines
