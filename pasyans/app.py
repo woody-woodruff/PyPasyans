@@ -686,7 +686,10 @@ def build_base_images(*, slot_images: Mapping[tuple[int, int], str], back_assign
 	radius = max(size // 6, 4)
 	dr.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill=(30, 22, 60, 200), outline=(180, 145, 60), width=2)
 	dr.text((cx - 10, cy - 8), "...", fill=(180, 145, 60))
-	return pimages, ImageTk.PhotoImage(overlay)
+	# NB deliberately a plain PIL image, not a PhotoImage: _show_loading pastes it
+	# *into* slot PhotoImages via ImageTk.PhotoImage.paste(), which takes a PIL
+	# image and converts modes itself.
+	return pimages, overlay
 
 
 def paint_rotation(pimage: Any, face: Any, rot: int) -> None:

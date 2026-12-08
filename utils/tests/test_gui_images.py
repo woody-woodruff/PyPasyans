@@ -94,10 +94,17 @@ class BaseImagesAndRotationTest(unittest.TestCase):
 		self.assertEqual((pimages[0].width(), pimages[0].height()), (48, 48))
 		self.assertEqual(_px(self.root, pimages[3], 2, 2), (0, 0, 255))  # row-major: y * cols + x == 1 * 3 + 0
 		self.assertEqual(_px(self.root, pimages[0], 2, 2), (200, 30, 30))
-		self.assertIsInstance(overlay, ImageTk.PhotoImage)
-		self.assertEqual((overlay.width(), overlay.height()), (48, 48))
-		self.assertEqual(_px(self.root, overlay, 0, 0), (200, 30, 30))  # corner untouched by the mark
-		self.assertEqual(_px(self.root, overlay, 24, 29), (30, 22, 60))  # ellipse fill disc: inside the outline ring, below the dots
+		self.assertIsInstance(overlay, Image.Image)  # plain PIL: pasted INTO the slot PhotoImages, never displayed directly
+		self.assertEqual(overlay.size, (48, 48))
+		self.assertEqual(overlay.getpixel((0, 0)), (200, 30, 30, 255))  # corner untouched by the mark
+		self.assertEqual(overlay.getpixel((24, 29)), (30, 22, 60, 200))  # ellipse fill disc: inside the outline ring, below the dots
+
+	def test_overlay_pastes_into_a_slot_photo_image(self) -> None:
+		# The runtime contract from _show_loading: ImageTk.PhotoImage.paste takes a PIL image.
+		_stub: Any = _StubAssigner()
+		pimages, overlay = build_base_images(slot_images={}, back_assigner=_stub, size=48, rows=1, cols=1)
+		pimages[0].paste(overlay)
+		self.assertEqual(_px(self.root, pimages[0], 24, 29), (30, 22, 60))
 
 	def test_paint_rotation_mutates_the_photo_image_in_place(self) -> None:
 		base = ImageTk.PhotoImage(Image.new("RGB", (16, 16), (200, 0, 0)))
