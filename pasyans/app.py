@@ -146,12 +146,8 @@ class AppController:
 		"""
 		self.publish_queued_remote_clicks()
 		applied = dispatch(self._bus, click=self._click_sink, reset=self._reset_sink)
-            repainted = self.reconcile_remote()
-
-            # Placeholder for updating frames
-            if path:
-                self.update_frame(path)
-
+		repainted = self.reconcile_remote()
+		return PumpResult(applied=applied, repainted=repainted)
 
 
 # ---------------------------------------------------------------------------
