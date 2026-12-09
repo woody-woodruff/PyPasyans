@@ -187,3 +187,40 @@ class TestBackDir(unittest.TestCase):
 
 	def test_abandoned_other_prompt_is_not_emitted(self) -> None:
 		self.assertNotIn("--back-dir", _argv({"mode": "play", "back_dir": wizard._OTHER}))
+
+
+class TestBackArtwork(unittest.TestCase):
+	"""--card-backs: choosing shipped art instead of the drawn pattern."""
+
+	def test_pattern_sends_no_flag(self) -> None:
+		self.assertNotIn("--card-backs", _argv({"mode": "play"}))
+		self.assertNotIn("--card-backs", _argv({"mode": "play", "back_mode": "pattern"}))
+
+	def test_bundled_images_ask_for_the_animated_set(self) -> None:
+		argv = _argv({"mode": "play", "back_mode": "gifs"})
+		self.assertEqual(argv[argv.index("--card-backs") + 1], "gifs")
+
+	def test_own_art_mode_carries_its_folder(self) -> None:
+		with tempfile.TemporaryDirectory() as d:
+			argv = _argv({"mode": "play", "back_mode": "sources", "back_dir": d})
+			self.assertEqual(argv[argv.index("--card-backs") + 1], "sources")
+			self.assertEqual(argv[argv.index("--back-dir") + 1], d)
+
+	def test_a_folder_alone_does_not_claim_to_use_it(self) -> None:
+		# The trap this control removes: a chosen folder of art used to be passed to an
+		# engine that ignores every image source in pattern mode, so it silently went
+		# nowhere.  The flag is still sent -- the wizard does not second-guess the
+		# engine -- but the artwork choice is what gives it meaning.
+		with tempfile.TemporaryDirectory() as d:
+			argv = _argv({"mode": "play", "back_dir": d})
+			self.assertIn("--back-dir", argv)
+			self.assertNotIn("--card-backs", argv)
+
+	def test_unknown_artwork_is_refused_before_launch(self) -> None:
+		with self.assertRaises(wizard.ConfigError):
+			_argv({"mode": "play", "back_mode": "hand-drawn"})
+
+	def test_offered_choices_are_the_ones_the_engine_knows(self) -> None:
+		from pasyans.backs import BACK_MODES as engine_modes
+
+		self.assertEqual(list(engine_modes), wizard.BACK_MODES)

@@ -53,6 +53,11 @@ GRID_DIM_PRESETS = [2, 3, 4, 5, 6, 7, 8]
 CARDS_AUTO = "auto"
 CARDS_PRESETS: list[int | str] = [CARDS_AUTO, 25, 36, 49, 64]
 SPLIT_AXES = ["random", "h", "v"]
+# Card-back artwork, verbatim the engine's --card-backs choices (see pasyans/backs.py
+# BACK_MODES): a drawn lattice, the bundled animated set that ships with the web assets,
+# or the player's own art found through --sources / --back-dir.  First entry doubles as
+# "leave the flag off".
+BACK_MODES = ["pattern", "gifs", "sources"]
 
 # Run modes are mutually exclusive in the engine (they are checked in precedence
 # order and each exits before the game window opens), so the wizard exposes them
@@ -126,7 +131,8 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 	        ``mode`` (str, required, one of :data:`MODES`), ``size``, ``border``,
 	        ``edge_range`` (int), ``seed`` (int or None), ``split_axis`` (str),
 	        ``no_duplicates`` (bool), ``sources``
-	        (str path or None), ``dump_cards`` (str path or None).
+	        (str path or None), ``dump_cards`` (str path or None), ``back_mode``
+	        (str, one of :data:`BACK_MODES`; the first sends no flag at all).
 	    cwd: Current working directory, used to resolve relative directory
 	        values and to validate them.
 
@@ -239,6 +245,17 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 		if not bdir.is_dir():
 			raise ConfigError(f"Card backs directory does not exist: {bdir}")
 		argv += ["--back-dir", str(bdir)]
+
+	# --- which artwork fills an undealt cell ---------------------------
+	# 'pattern' is the engine's own default, so it sends nothing and the preview keeps
+	# showing only what differs from a plain launch.  It also decides what the two
+	# directories above are allowed to do: pattern ignores every image source, so
+	# --back-dir would contribute nothing at all and --sources would reach faces only.
+	back_mode = cfg.get("back_mode") or BACK_MODES[0]
+	if back_mode not in BACK_MODES:
+		raise ConfigError(f"Invalid card-back artwork: {back_mode!r}")
+	if back_mode != BACK_MODES[0]:
+		argv += ["--card-backs", back_mode]
 
 	# --- deck size -------------------------------------------------------
 	# The engine defaults the deck to the grid's cell count, so "auto" only
@@ -387,6 +404,10 @@ class WizardApp(tk.Tk):
 		self.var_port = tk.StringVar(value="")
 		self.var_sources = self._dir_choice(find_source_dirs(cwd), "sources")
 		self.var_back_dir = self._dir_choice(find_output_dirs(cwd), "back_dir")
+		#: Which artwork fills an undealt cell: the drawn lattice, the bundled animated
+		#: set, or the player's own art.  Mirrors ``--card-backs``; default matches the
+		#: engine's so leaving it alone sends no flag at all.
+		self.var_back_mode = tk.StringVar(value=BACK_MODES[0])
 		self.var_dump = self._dir_choice(find_output_dirs(cwd), "dump")
 		self.var_void_file = self._file_choice("void slot list")
 		self.var_slot_img = self._file_choice("slot image file")
@@ -468,7 +489,17 @@ class WizardApp(tk.Tk):
 		self._dir_row(frm, 1, "Dump target (--dump-cards)", self.var_dump)
 		self._dir_row(frm, 2, "Void file (--void-file)", self.var_void_file)
 		self._dir_row(frm, 3, "Slot images (--slot-img-file)", self.var_slot_img)
-		self._dir_row(frm, 4, "Card backs (--back-dir)", self.var_back_dir)
+		row += 1
+
+		# Card backs: which artwork fills an undealt cell, and where to find it
+		frm = ttk.LabelFrame(self, text="Card backs")
+		frm.grid(row=row, column=0, sticky="we", **pad)
+		self._combo_row(frm, 0, "Artwork", self.var_back_mode, BACK_MODES)
+		ttk.Label(
+			frm,
+			text="pattern = drawn lattice · gifs = shipped artwork · sources = your own",
+		).grid(row=1, column=0, columnspan=2, sticky="w", padx=6)
+		self._dir_row(frm, 2, "Own art folder (--back-dir)", self.var_back_dir)
 		row += 1
 
 		# Deck options
@@ -584,6 +615,7 @@ class WizardApp(tk.Tk):
 			"slot_img_file": self.var_slot_img.value(),
 			"cards": self.var_cards.value(),
 			"back_dir": self.var_back_dir.value(),
+			"back_mode": self.var_back_mode.get(),
 			"idle_safe": bool(self.var_idle_safe.get()),
 			"port": self.var_port.get().strip(),
 		}
