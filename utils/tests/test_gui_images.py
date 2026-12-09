@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import tkinter as tk
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -16,7 +17,15 @@ from typing import Any
 
 from PIL import Image, ImageTk
 
-from pasyans.app import build_base_images, compose_match_face, paint_rotation
+from pasyans.app import (
+	BackAnimator,
+	SlotBackAnimation,
+	build_base_images,
+	compose_match_face,
+	paint_rotation,
+	start_back_animation,
+)
+from pasyans.backs import BackAsset, BackAssigner
 
 
 def _tk_reachable() -> bool:
@@ -113,6 +122,164 @@ class BaseImagesAndRotationTest(unittest.TestCase):
 		self.assertEqual(_px(self.root, base, 8, 8), (0, 0, 255))
 		paint_rotation(base, face, -4)  # locked rotation encodes as negative multiples of four
 		self.assertEqual(_px(self.root, base, 8, 8), (0, 0, 255))
+
+
+def _animation(colors: tuple[tuple[int, int, int], ...] = ((255, 0, 0), (0, 0, 255)), durations: tuple[int, ...] = (80, 120)) -> BackAsset:
+	"""An in-memory animation whose frames are distinguishable by colour alone."""
+	return BackAsset(
+		kind="animated",
+		mime="image/gif",
+		raw=b"",
+		frames=[Image.new("RGB", (8, 8), color) for color in colors],
+		durations=list(durations),
+	)
+
+
+class _CountingPhotoImage(ImageTk.PhotoImage):
+	"""A real ``PhotoImage`` that also remembers how often something was pasted into it."""
+
+	paste_count: int = 0  # class default, because Pillow pastes once inside PhotoImage.__init__
+
+	def __init__(self, image: Image.Image) -> None:
+		super().__init__(image)
+		self.paste_count = 0  # count only what happens afterwards
+
+	def paste(self, *args: Any, **kwargs: Any) -> Any:
+		self.paste_count += 1
+		return super().paste(*args, **kwargs)
+
+
+@unittest.skipUnless(_tk_reachable(), "needs a reachable Tk display")
+class BackAnimatorTest(unittest.TestCase):
+	"""The animator writes real pixels, so it is checked against real ``PhotoImage`` objects."""
+
+	def setUp(self) -> None:
+		self.root = tk.Tk()
+		self.root.withdraw()
+
+	def tearDown(self) -> None:
+		self.root.destroy()
+
+	def _slot(self, index: int = 0, x: int = 0, y: int = 0, *, asset: BackAsset | None = None, size: int = 8) -> SlotBackAnimation:
+		chosen = asset if asset is not None else _animation()
+		return SlotBackAnimation(slot_index=index, x=x, y=y, asset=chosen, frames=chosen.sized_frames(size))
+
+	def test_the_frame_due_at_that_moment_is_the_one_painted(self) -> None:
+		slot = self._slot()
+		target = ImageTk.PhotoImage(Image.new("RGB", (8, 8), (0, 255, 0)))  # green: whatever the base back looked like
+		animator = BackAnimator(pimages=[target], slots=[slot], showing_back=lambda x, y: True)
+		animator.tick(0)
+		self.assertEqual(_px(self.root, target, 4, 4), (255, 0, 0))  # first frame covers 0..79 ms
+		animator.tick(90)
+		self.assertEqual(_px(self.root, target, 4, 4), (0, 0, 255))  # second frame covers 80..199 ms
+		animator.tick(210)
+		self.assertEqual(_px(self.root, target, 4, 4), (255, 0, 0))  # folded back into the cycle, never stuck on the last frame
+
+	def test_a_slot_showing_a_card_is_left_alone(self) -> None:
+		slot = self._slot()
+		target = ImageTk.PhotoImage(Image.new("RGB", (8, 8), (0, 255, 0)))
+		revealed = {"at": False}
+		animator = BackAnimator(pimages=[target], slots=[slot], showing_back=lambda x, y: not revealed["at"])
+		animator.tick(0)
+		self.assertEqual(_px(self.root, target, 4, 4), (255, 0, 0))
+		revealed["at"] = True  # a card lands here
+		for elapsed in (90, 210, 330):
+			animator.tick(elapsed)
+		self.assertEqual(_px(self.root, target, 4, 4), (255, 0, 0))  # the face survives every later tick
+
+	def test_the_back_returns_when_the_slot_empties_again(self) -> None:
+		slot = self._slot()
+		target = ImageTk.PhotoImage(Image.new("RGB", (8, 8), (0, 255, 0)))
+		has_card = {"at": True}
+		animator = BackAnimator(pimages=[target], slots=[slot], showing_back=lambda x, y: not has_card["at"])
+		animator.tick(90)
+		self.assertEqual(_px(self.root, target, 4, 4), (0, 255, 0))  # untouched while covered
+		has_card["at"] = False
+		animator.tick(90)
+		self.assertEqual(_px(self.root, target, 4, 4), (0, 0, 255))  # resumes at the frame the clock says is due
+
+	def test_a_frame_already_shown_is_not_painted_twice(self) -> None:
+		slot = self._slot()
+		target = _CountingPhotoImage(Image.new("RGB", (8, 8), (0, 255, 0)))
+		animator = BackAnimator(pimages=[target], slots=[slot], showing_back=lambda x, y: True)
+		animator.tick(0)
+		animator.tick(10)  # still inside the first frame's window
+		self.assertEqual(target.paste_count, 1)
+		animator.tick(90)
+		self.assertEqual(target.paste_count, 2)
+
+	def test_it_reports_how_long_until_the_next_frame_changes(self) -> None:
+		slot = self._slot()
+		target = ImageTk.PhotoImage(Image.new("RGB", (8, 8), (0, 255, 0)))
+		animator = BackAnimator(pimages=[target], slots=[slot], showing_back=lambda x, y: True)
+		self.assertEqual(animator.tick(0), 80)  # first frame holds until 80 ms
+		self.assertEqual(animator.tick(90), 110)  # second frame holds until 200 ms
+
+	def test_a_covered_slot_does_not_keep_the_timer_busy(self) -> None:
+		slot = self._slot()
+		target = ImageTk.PhotoImage(Image.new("RGB", (8, 8), (0, 255, 0)))
+		animator = BackAnimator(pimages=[target], slots=[slot], showing_back=lambda x, y: False)
+		self.assertEqual(animator.tick(0), 0)  # nothing left to animate, so nothing to wait for
+
+
+class _RecordingRoot:
+	"""Stands in for a Tk widget, capturing what would have been scheduled."""
+
+	def __init__(self) -> None:
+		self.scheduled: list[tuple[int, Any]] = []
+
+	def after(self, ms: int, func: Callable[..., object]) -> str:  # matches tkinter.Misc.after, names included
+		self.scheduled.append((ms, func))
+		return "job"
+
+
+class StartBackAnimationTest(unittest.TestCase):
+	"""Scheduling is decided before any pixel moves, so these cases need no display."""
+
+	def test_a_board_of_still_backs_schedules_nothing(self) -> None:
+		root = _RecordingRoot()
+		still = BackAsset.procedural()
+		start_back_animation(root=root, pimages=[], back_assigner=BackAssigner([still], seed=0), showing_back=lambda x, y: True, size=8, rows=2, cols=2)
+		self.assertEqual(root.scheduled, [])
+
+	def test_an_animated_back_starts_immediately_and_keeps_its_own_time(self) -> None:
+		root = _RecordingRoot()
+		painted: list[Image.Image] = []
+
+		class _Slot:
+			def paste(self, image: Image.Image) -> None:
+				painted.append(image)
+
+		start_back_animation(
+			root=root,
+			pimages=[_Slot()],
+			back_assigner=BackAssigner([_animation()], seed=0),
+			showing_back=lambda x, y: True,
+			size=8,
+			rows=1,
+			cols=1,
+		)
+		self.assertEqual(len(root.scheduled), 1)
+		delay_ms, callback = root.scheduled[0]
+		self.assertGreaterEqual(delay_ms, 1)  # never zero, which would spin the mainloop instead of waiting
+		callback()  # fire the timer as Tk would
+		self.assertEqual(len(painted), 1)
+		self.assertEqual(len(root.scheduled), 2)  # and it asked to be called again
+		self.assertEqual(root.scheduled[1][0], 80)  # exactly when the first frame expires
+
+	def test_a_fully_covered_board_waits_instead_of_spinning(self) -> None:
+		"""With every animation hidden behind a card, the timer must idle rather than fire continuously."""
+		root = _RecordingRoot()
+
+		class _Slot:
+			def paste(self, image: Image.Image) -> None:
+				raise AssertionError("a covered slot must never be painted")
+
+		start_back_animation(root=root, pimages=[_Slot()], back_assigner=BackAssigner([_animation()], seed=0), showing_back=lambda x, y: False, size=8, rows=1, cols=1)
+		_delay, callback = root.scheduled[0]
+		callback()
+		idle_ms = root.scheduled[-1][0]
+		self.assertGreater(idle_ms, 1)  # not a hot loop
 
 
 if __name__ == "__main__":

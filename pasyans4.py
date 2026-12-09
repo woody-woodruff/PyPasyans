@@ -161,6 +161,7 @@ from pasyans.app import (
 	render_label_table,
 	run_self_test,
 	show_busy,
+	start_back_animation,
 	start_bridge,
 )
 
@@ -1238,6 +1239,19 @@ def main() -> None:
 	#  Both stay module globals: the reveal paths paste into them.
 	# ------------------------------------------------------------------
 	pimages, _loading_overlay = build_base_images(slot_images=slot_images, back_assigner=_back_assigner, size=card_size, rows=GRID_ROWS, cols=GRID_COLS)
+
+	# Animated backs cycle on slots that are still showing one.  A slot stops being eligible the moment
+	# a card lands on it, which is exactly what spread says -- see BackAnimator for why painting anyway
+	# would scribble over the revealed face.
+	start_back_animation(
+		root=root,
+		pimages=pimages,
+		back_assigner=_back_assigner,
+		showing_back=lambda x, y: int(model.spread[x, y]) == UNSET_CARD,
+		size=card_size,
+		rows=GRID_ROWS,
+		cols=GRID_COLS,
+	)
 
 	############################################################################################################################
 	# Widget construction

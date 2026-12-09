@@ -20,17 +20,24 @@ sites call :meth:`stamp_version` to record "Tk has accounted for state up to her
 from __future__ import annotations
 
 import logging
+import time
 import tkinter as tk
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from tkinter import ttk
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
-from pasyans.backs import BackAssigner
+from pasyans.backs import (
+	BackAsset,
+	BackAssigner,
+	frame_index_at,
+	next_frame_delay_ms,
+	total_duration_ms,
+)
 from pasyans.deck import CLR_BG, CLR_BORDER, CLR_GOLD, CLR_MUTED, CLR_SURFACE, CLR_TEXT
 from pasyans.events import EventBus, RemoteClick
 from pasyans.model import BoardModel, rotation_angle
@@ -690,6 +697,123 @@ def build_base_images(*, slot_images: Mapping[tuple[int, int], str], back_assign
 	# *into* slot PhotoImages via ImageTk.PhotoImage.paste(), which takes a PIL
 	# image and converts modes itself.
 	return pimages, overlay
+
+
+#: How long the back timer idles when nothing on the board needs a new frame -- every animated
+#: slot is hidden behind a card face.  Long enough not to churn, short enough that a card moving
+#: away brings its animation back without the player noticing the wait.
+_IDLE_TICK_MS = 250
+
+
+class TickScheduler(Protocol):
+	"""The slice of :class:`tkinter.Misc` that a repeating timer actually needs.
+
+	Typed this narrowly so the loop can be driven -- and asserted -- without ever opening a window.
+	The parameter names mirror Tk's own, because that is what makes a real widget satisfy it.
+	"""
+
+	def after(self, ms: int, func: Callable[..., object]) -> object: ...
+
+
+class SlotBackAnimation(NamedTuple):
+	"""One slot whose back animates, with its frames already sized for the board."""
+
+	slot_index: int  # position in ``pimages`` -- not ``index``, which would shadow ``tuple.index``
+	x: int
+	y: int
+	asset: BackAsset
+	frames: Sequence[Image.Image]
+
+
+class BackAnimator:
+	"""Paints animated backs into the board's mutable images, leaving covered slots alone.
+
+	Deliberately separate from :class:`AppController`: the controller moves model state and must never
+	touch Tk (see L5/L6), whereas this exists only to push pixels into ``ImageTk.PhotoImage`` objects.
+	It holds no clock of its own -- every call is told what time it is -- which is what lets the whole
+	loop be driven from a test without a display.
+
+	Which slots may be repainted is decided by whoever constructs it, through *showing_back*.  That is
+	the load-bearing question here: a slot's back lives in the same ``PhotoImage`` that later receives a
+	card face, so painting a back frame over a revealed card would scribble across it.
+	"""
+
+	def __init__(
+		self,
+		*,
+		pimages: Sequence[Any],
+		slots: Sequence[SlotBackAnimation],
+		showing_back: Callable[[int, int], bool],
+	) -> None:
+		self._pimages = pimages
+		self._slots = tuple(slots)
+		self._showing_back = showing_back
+		self._shown: dict[int, int] = {}  # pimages index -> frame last painted there
+
+	def tick(self, elapsed_ms: int) -> int:
+		"""Show the frame due at *elapsed_ms*; return the milliseconds until the next frame change.
+
+		A slot already showing something else is skipped outright, and a slot whose frame has not
+		changed is not repainted, so a steady board costs nothing beyond this arithmetic.
+		"""
+		delays: list[int] = []
+		for slot in self._slots:
+			if not self._showing_back(slot.x, slot.y):
+				continue
+			delay = next_frame_delay_ms(slot.asset, elapsed_ms)
+			if delay > 0:
+				delays.append(delay)
+			frame = frame_index_at(slot.asset, elapsed_ms)
+			if self._shown.get(slot.slot_index) == frame:
+				continue
+			self._pimages[slot.slot_index].paste(slot.frames[frame])
+			self._shown[slot.slot_index] = frame
+		return min(delays) if delays else 0
+
+
+def start_back_animation(
+	*,
+	root: TickScheduler,
+	pimages: Sequence[Any],
+	back_assigner: BackAssigner,
+	showing_back: Callable[[int, int], bool],
+	size: int,
+	rows: int,
+	cols: int,
+) -> None:
+	"""Start cycling animated card backs on the Tk grid; returns immediately.
+
+	Slots holding a still back are never scheduled, because there is nothing to advance.  The timer
+	lives exactly as long as the mainloop: quitting destroys the root and exits the process in the same
+	breath (`quit_clicked`), so nothing is left to reschedule, and touching a destroyed interpreter would
+	crash the process outright rather than raise something worth catching.
+
+	Args:
+	    root: The Tk interpreter owning *pimages*, used to schedule the work.
+	    pimages: Row-major slot images, as returned by :func:`build_base_images`.
+	    back_assigner: Same assigner that produced those base images, so each slot animates the back it shows.
+	    showing_back: Answers whether the slot at *(x, y)* currently displays its back.
+	    size: Card edge length in pixels, matching the base images.
+	    rows: Board height in slots.
+	    cols: Board width in slots.
+	"""
+	slots: list[SlotBackAnimation] = []
+	for y in range(rows):
+		for x in range(cols):
+			asset = back_assigner.assign(x, y)
+			if total_duration_ms(asset) <= 0:
+				continue  # a still back: the base image already shows everything it will ever show
+			slots.append(SlotBackAnimation(slot_index=y * cols + x, x=x, y=y, asset=asset, frames=asset.sized_frames(size)))
+	if not slots:
+		return
+	animator = BackAnimator(pimages=pimages, slots=slots, showing_back=showing_back)
+	started = time.monotonic()
+
+	def _tick() -> None:
+		delay_ms = animator.tick(int((time.monotonic() - started) * 1000))
+		root.after(delay_ms if delay_ms > 0 else _IDLE_TICK_MS, _tick)
+
+	root.after(1, _tick)
 
 
 def paint_rotation(pimage: Any, face: Any, rot: int) -> None:
