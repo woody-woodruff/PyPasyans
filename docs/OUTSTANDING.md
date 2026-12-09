@@ -99,27 +99,27 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 
 ## 🟡 Features / product backlog (open)
 
-- [ ] **Animated‑GIF playback on the Tk side** (faces **and** backs). Web‑side animation is
-	done; Tk still shows static frames. Whatever admits files to that path should go through
-	`imageio.readable`, which already refuses a header whose declared frames are not all present.
-	**Status 2026-12-08: loader and clock done, playback not.** Decoding was the blocker and it has gone
-	(`iter_frames`), and `backs.BackAsset` now answers timing questions directly -- `frame_durations_ms`,
-	`total_duration_ms` and `frame_index_at(elapsed_ms)` are pure functions over frames already in memory,
-	so timing is testable without a display.
-	A still reports `total_duration_ms` of `0`, which is the single test a caller needs to skip it entirely,
-	while `frame_index_at` deliberately answers `0` for a still instead of refusing -- that lets one timer
-	drive every slot on the table through one call rather than special-casing stills at each draw site.
-	**What remains is ownership, not timing.** Each slot's back is baked into a mutable
-	`ImageTk.PhotoImage` by `app.build_base_images`, and three sites later paste *over that same object*:
-	the loading overlay (`pasyans4.py:252`), a rotated face (`:392`) and a composed match (`:479`). So a
-	tick that repaints a back unconditionally would scribble across any card already shown there; it must
-	repaint only slots nothing has covered, which means those paint sites have to record coverage first.
-	Suggested shape: a module-level animator in `app.py` -- **not** an `AppController` method, since L5/L6
-	forbid the controller touching Tk -- holding a start instant from `time.monotonic()`, a set of covered
-	slots fed by those three sites, and a `root.after()` rescheduled to the next boundary derived from
-	`frame_durations_ms`, skipping assets whose `total_duration_ms` is `0`. It also wants the per-slot
-	composition factored out of `build_base_images` so an animated frame is assembled exactly as a static
-	back is. Needs eyes on a real window; no headless gate can confirm it.
+- [ ] **Animated GIFs on the Tk side — card *faces*.** Backs animate now (below). Faces cannot: the
+ 	composition path hands every card exactly one image (`FaceStore.ensure` → compositor → one
+ 	`PhotoImage`), so any animation in a face file is gone before painting rather than frozen at paint
+ 	time. Making faces move therefore means carrying frames through composition, not reusing what backs
+ 	now do — bigger than the back work, and unmeasured against how long composing one face takes.
+	**DONE 2026-12-08 — animated backs now move in Tk.** Decoding was the blocker and it has gone
+	(`iter_frames`), `backs.BackAsset` answers timing questions directly (`frame_durations_ms`,
+	`total_duration_ms`, `next_frame_delay_ms`, `frame_index_at(elapsed_ms)` — pure functions over frames
+	already in memory), and `app.start_back_animation` puts them on a `root.after()` timer wired from
+	`main()`. What made it safe rather than frightening was discovering no coverage bookkeeping was needed
+	at all: a slot displays its back exactly when `spread == UNSET_CARD`, and every site that pastes over a
+	slot does so only once a card is there, so live board state already answers "may I repaint this?" — which
+	is why the timer takes a `showing_back` predicate instead of tracking three paint sites. A slot whose
+	card leaves therefore resumes by itself, at whatever frame the clock says is due.
+	Two details worth remembering. It idles at `_IDLE_TICK_MS` while every animation is hidden, because
+	returning `0` and rescheduling immediately would spin the mainloop. And it catches nothing: quitting
+	destroys the root and exits in the same breath, and touching a destroyed interpreter segfaults rather
+	than raising, so a defensive `except TclError` would have been theatre — measured, not assumed.
+	Verified by reading real pixels out of real `PhotoImage` objects: a three-frame GIF cycles at precisely
+	its declared 60/70/90 ms boundaries, and stays bit-for-bit still across 18 samples once something covers
+	the slot. Motion and protection are proven; how the motion *looks* has had no human eye.
 - [ ] **(Low priority) Restore `run_gate.sh` or stop citing it.** AGENTS.md tells every session to run
 	`./run_gate.sh`, but the file is untracked and absent from disk, so the documented command fails;
 	`make check` performs the identical four steps and is what recent sessions actually ran. Either add
