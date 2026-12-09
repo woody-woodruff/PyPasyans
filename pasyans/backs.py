@@ -137,6 +137,7 @@ class BackAsset:
 		self.raw = raw  # original file bytes (passthrough), or None
 		self.frames = frames  # list[PIL.Image]; length 1 for static
 		self.durations = durations  # ms per frame
+		self._sized: dict[int, list[Image.Image]] = {}  # edge length -> frames ready to paste
 
 	@classmethod
 	def from_file(cls, path: pathlib.Path) -> "BackAsset":
@@ -166,6 +167,19 @@ class BackAsset:
 	def fingerprint(self) -> str:
 		src = self.raw if self.raw is not None else self.png_bytes()
 		return hashlib.sha256(src).hexdigest()[:16]
+
+	def sized_frames(self, size: int) -> list[Image.Image]:
+		"""Every frame resized to a *size* square and flattened onto opaque RGB, ready to paste into a card slot.
+
+		The board mutates one image per slot in place, so what it needs is finished pixels rather than an
+		asset to interpret -- and because the same artwork covers many slots, the work is remembered per
+		size instead of redone on every tick.
+		"""
+		cached = self._sized.get(size)
+		if cached is None:
+			cached = [frame.resize((size, size), Image.Resampling.LANCZOS).convert("RGB") for frame in self.frames]
+			self._sized[size] = cached
+		return cached
 
 
 # --------------------------------------------------------------------------- #
@@ -208,6 +222,26 @@ def frame_index_at(asset: BackAsset, elapsed_ms: int) -> int:
 		offset -= durations[index]
 		index += 1
 	return index
+
+
+def next_frame_delay_ms(asset: BackAsset, elapsed_ms: int) -> int:
+	"""Milliseconds until *asset* shows a different frame than it does at *elapsed_ms*.
+
+	A scheduler asking "when shall I wake up?" needs this rather than a guess, because
+	frame lengths inside one animation routinely differ -- waking on a fixed cadence either
+	lags behind short frames or repaints the same frame over and over.  A still answers
+	``0``, telling the caller there is nothing to wait for.
+	"""
+	durations = frame_durations_ms(asset)
+	if len(durations) <= 1:
+		return 0
+	total = sum(durations)
+	offset = elapsed_ms % total
+	for duration in durations:
+		if offset < duration:
+			return duration - offset
+		offset -= duration
+	return durations[-1]  # unreachable: offset is already folded into one cycle
 
 
 # --------------------------------------------------------------------------- #

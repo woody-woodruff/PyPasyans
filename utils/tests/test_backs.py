@@ -327,3 +327,34 @@ class TestAnimationClock:
 		asset = _animated_asset(2, [0, 0])
 		assert all(d > 0 for d in B.frame_durations_ms(asset))
 		assert B.total_duration_ms(asset) > 0
+
+	def test_the_wait_until_the_next_change_follows_each_frame_length(self):
+		"""Uneven frames must wake the timer unevenly; a fixed cadence would drop or repeat frames."""
+		asset = _animated_asset(2, [80, 120])
+		assert B.next_frame_delay_ms(asset, 0) == 80  # first frame holds for its own length
+		assert B.next_frame_delay_ms(asset, 30) == 50  # partway through, only what is left counts
+		assert B.next_frame_delay_ms(asset, 90) == 110  # second frame runs from 80 to 200 ms
+
+	def test_the_wait_wraps_at_the_end_of_a_cycle(self):
+		asset = _animated_asset(2, [80, 120])
+		assert B.next_frame_delay_ms(asset, 200) == 80  # folded back to the start of the loop
+		assert B.next_frame_delay_ms(asset, 199) == 1  # never zero, which would spin a timer
+
+	def test_a_still_has_nothing_to_wait_for(self):
+		assert B.next_frame_delay_ms(B.BackAsset.procedural(), 0) == 0
+
+	def test_sized_frames_are_opaque_and_remembered_per_size(self):
+		"""The board pastes these straight into a slot, so they need finished pixels and no re-work."""
+		asset = _animated_asset(2, [40, 60])
+		frames = asset.sized_frames(16)
+		assert [f.size for f in frames] == [(16, 16), (16, 16)]
+		assert all(f.mode == "RGB" for f in frames)  # RGBA would blend against whatever was underneath
+		assert asset.sized_frames(16) is frames  # same artwork, many slots: built once
+		assert asset.sized_frames(32)[0].size == (32, 32)  # each size kept separately
+
+	def test_sized_frames_survive_two_assets_that_share_empty_bytes(self):
+		"""Caching keyed on the original bytes would confuse hand-built assets carrying none."""
+		warm = B.BackAsset(kind="animated", mime="image/gif", raw=b"", frames=[Image.new("RGB", (4, 4), (255, 0, 0))], durations=[100])
+		cool = B.BackAsset(kind="animated", mime="image/gif", raw=b"", frames=[Image.new("RGB", (4, 4), (0, 0, 255))], durations=[100])
+		assert warm.sized_frames(4)[0].getpixel((2, 2)) == (255, 0, 0)
+		assert cool.sized_frames(4)[0].getpixel((2, 2)) == (0, 0, 255)
