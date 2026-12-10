@@ -223,19 +223,14 @@ def cmd_exec(argv: list[str]) -> None:
 		tracked |= {ln for ln in done | gaps if ln in rng}
 		kept = {ln for ln in done if ln in rng}
 		executed |= kept
-		print(
-			f"  {df}: {len(kept)}/{len(tracked)} of {main_fn.name}()'s statements, deepest line {max(kept, default=0)}"
-		)
+		print(f"  {df}: {len(kept)}/{len(tracked)} of {main_fn.name}()'s statements, deepest line {max(kept, default=0)}")
 
 	if not tracked:
 		print("nothing measured -- collect data first (see utils/main_coverage_probe.sh)")
 		return
 	pct = 100 * len(executed) // len(tracked)
 	label = "TOTAL" if len(data_files) == 1 else f"UNION of {len(data_files)} data files"
-	print(
-		f"{label}: {len(executed)}/{len(tracked)} of {main_fn.name}()'s statements "
-		f"({pct}%), deepest line {max(executed, default=0)}"
-	)
+	print(f"{label}: {len(executed)}/{len(tracked)} of {main_fn.name}()'s statements ({pct}%), deepest line {max(executed, default=0)}")
 
 
 COMMANDS: dict[str, Callable[[list[str]], None]] = {
