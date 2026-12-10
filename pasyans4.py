@@ -159,6 +159,7 @@ from pasyans.app import (
 	format_dry_run_lines,
 	format_source_inventory_lines,
 	paint_rotation,
+	prepare_deck,
 	render_label_table,
 	run_self_test,
 	show_busy,
@@ -175,11 +176,8 @@ from pasyans.app import (
 # ---------------------------------------------------------------------------
 from pasyans.cli import (
 	build_parser,
-	default_void_slot_images,
 	parse_args,
 	resolve_back_mode,
-	resolve_slot_images,
-	resolve_void_pairs,
 )
 from pasyans.deck import (
 	DECK_SIZE,
@@ -189,15 +187,11 @@ from pasyans.deck import (
 	MATCH_COLORS,
 	UNSET_CARD,
 	UNSET_ROT,
-	WedgeCompositor,
 )
 from pasyans.faces import FaceStore, FaceWorker
-from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.gui_dialogs import open_pairing_dialog
-from pasyans.imageio import require_readable
 from pasyans.log import configure_logging, level_from_name
 from pasyans.model import BoardModel
-from pasyans.resources import bundled_sources_dir
 from pasyans.session_store import build_payload, parse_session
 from pasyans.webserver import PairingStore
 from pasyans.webview import make_card_png_provider
@@ -955,135 +949,20 @@ def main() -> None:
 		backup_count=args.log_backup_count,
 	)
 
-	global GRID_ROWS, GRID_COLS
-	GRID_ROWS = args.rows
-	GRID_COLS = args.cols
-	deck_size = args.cards if getattr(args, "cards", None) is not None else DECK_SIZE
-
-	# Void cells: normalise --void [col, row] pairs into absolute (x, y)
-	# tuples.  Positive indices count from the top/left, negative from the
-	# bottom/right (Python-style).  Fail loudly on anything malformed.
-	# The void list may come from a JSON file (--void-file, read first) and/or a
-	# CLI string (--void, merged on top).  Both are independent of the deck and
-	# grid, so any void file can be loaded with any grid.  Normalising the pairs in
-	# pasyans.cli keeps those coordinate rules testable without a display.
-	if args.void_file is not None:
-		try:
-			_parsed = json.loads(args.void_file.read_text(encoding="utf-8"))
-			if not isinstance(_parsed, list):
-				raise TypeError("expected a JSON list of [col, row] pairs")
-			void_cells.update(resolve_void_pairs(_parsed, rows=GRID_ROWS, cols=GRID_COLS))
-		except OSError as exc:
-			_parser.error(f"--void-file: {exc}")
-		except (TypeError, ValueError) as exc:
-			_parser.error(f"--void-file: {exc}")
-	if args.void:
-		try:
-			_parsed = json.loads(args.void)
-			if not isinstance(_parsed, list):
-				raise TypeError("expected a JSON list of [col, row] pairs")
-			void_cells.update(resolve_void_pairs(_parsed, rows=GRID_ROWS, cols=GRID_COLS))
-		except (json.JSONDecodeError, TypeError, ValueError) as exc:
-			_parser.error(f"--void: {exc}")
-
-	# Per-slot background images, same shape as --void-file but each entry carries an
-	# image path: [[col, row, "imgpath"], ...].  A null imgpath clears that slot.
-	if args.slot_img_file is not None:
-		try:
-			_slot_raw = json.loads(args.slot_img_file.read_text(encoding="utf-8"))
-			if not isinstance(_slot_raw, list):
-				raise TypeError("expected a JSON list of [col, row, imgpath] entries")
-			_slots = resolve_slot_images(_slot_raw, rows=GRID_ROWS, cols=GRID_COLS)
-			# Named art has to decode now: an unreadable path is reported by name through the
-			# ValueError arm below instead of surfacing as a PIL traceback when the board builds.
-			require_readable(_slots.values())
-			slot_images.update(_slots)
-		except OSError as exc:
-			_parser.error(f"--slot-img-file: {exc}")
-		except (TypeError, ValueError) as exc:
-			_parser.error(f"--slot-img-file: {exc}")
-
-	# Void slots fall back to the bundled rain image rather than a card back;
-	# an explicit --slot-img for a void cell still wins.
-	slot_images.update(default_void_slot_images(void_cells, slot_images))
-
-	# Packaged/container builds ship LoremIpsoCards next to the app; auto-load it
-	# so the GUI shows real card art unless --sources was passed explicitly.
-	# Gated in pasyans.resources so plain source runs are byte-for-byte unchanged.
-	if args.source_images is None:
-		_bundled_sources = bundled_sources_dir()
-		if _bundled_sources is not None:
-			args.source_images = _bundled_sources
-	# placeholders is what makes a typo'd path look like a crash under a GUI
-	# launcher: the window opens with flat coloured cards and nothing says why.
-	if args.source_images is not None:
-		if not args.source_images.exists():
-			print(
-				f"[ERROR] --sources path does not exist: {args.source_images}",
-				file=sys.stderr,
-			)
-			raise SystemExit(2)
-		if not args.source_images.is_dir():
-			print(
-				f"[ERROR] --sources is not a directory: {args.source_images}",
-				file=sys.stderr,
-			)
-			raise SystemExit(2)
-
-	# Running a Tkinter app *inside* IDLE / PythonLauncher is the usual cause of a
-	# beachballed shell: IDLE is itself Tk, and a second Tk mainloop driven from its
-	# shell can stall the shell while the game window waits for events.
-
-	card_size = args.size  #: Width/height of a rendered card in pixels.
-	mat_border = args.border  #: Highlight-border thickness in pixels.
-
-	# ---------------------------------------------------------------------------
-	# Asset paths
-	# ---------------------------------------------------------------------------
-
-	#: Definitions live with the art: an engine-format definitions CSV inside
-	#: the ``--sources`` directory, if it carries one.  ``None`` when no
-	#: ``--sources`` is given or it has no defs sheet — the engine then falls
-	#: back to dynamic interpretation text.
-	card_defs_csv = find_defs_csv(pathlib.Path(args.source_images)) if args.source_images is not None else None
-
-	#: Edge-value matrix.  Shape ``(DECK_SIZE, 4)``, dtype ``np.byte``.
-	card_list = load_or_generate_card_list(args.edge_range, not args.no_duplicates, args.match_once, deck_size=deck_size)
-
-	#: Card-interpretation matrix, or ``None`` if definitions are unavailable.
-	card_defs = load_card_defs(card_defs_csv)
-
-	#: Compositor used for all card face generation.  The deck is always
-	#: composed in memory (WedgeCompositor): source art where --sources
-	#: provides it, procedural placeholder faces otherwise.  The legacy
-	#: pre-built RGCard-<i>.tiff / RGTList.csv path (ImageCompositor) has
-	#: been retired along with RGTCards/.
-	compositor = WedgeCompositor(
-		source_dir=args.source_images,
-		card_size=card_size,
-		seed=args.seed,
-		bg_colour=(15, 10, 30),
-		n_cards=args.cards,
-	)
-
-	# -----------------------------------------------------------------------
-	# Edge id == wedge id: when the compositor built a deck plan, the plan's
-	# signed wedge ids ARE the edge values.  Each wedge carries its source
-	# number baked into the art (stamp_source_number, before the split), and
-	# the plan places id k at CCW slot k — the same native [T,L,B,R] column
-	# convention card_list uses — so deriving the edge matrix from the plan
-	# makes the numbers on the art match the edge values by construction.
-	# Matching is unaffected: values match when they sum to zero, and each
-	# source n contributes exactly one -n and one +n wedge.  The plan is
-	# seed-deterministic, so runs stay reproducible.
-	# -----------------------------------------------------------------------
-	_plan = getattr(compositor, "plan", None)
-	if _plan is not None:
-		card_list = np.array(_plan, dtype=np.byte)
-		print(
-			f"[DEBUG] edge matrix derived from compositor plan (edge id = wedge id, {len(card_list)} cards)",
-			file=sys.stderr,
-		)
+	_deck = prepare_deck(_parser, args)
+	GRID_ROWS, GRID_COLS = _deck.grid_rows, _deck.grid_cols
+	deck_size = _deck.deck_size
+	# The live dicts are cleared before republishing so a second call (a test driving main()
+	# twice in one process) cannot inherit the previous run's overrides.
+	void_cells.clear()
+	void_cells.update(_deck.void_cells)
+	slot_images.clear()
+	slot_images.update(_deck.slot_images)
+	card_size = _deck.card_size
+	mat_border = _deck.mat_border
+	card_list = _deck.card_list
+	card_defs = _deck.card_defs
+	compositor = _deck.compositor
 
 	if args.dry_run:
 		for _line in format_dry_run_lines(getattr(compositor, "plan", None), args.seed):

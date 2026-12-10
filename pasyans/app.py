@@ -19,7 +19,10 @@ sites call :meth:`stamp_version` to record "Tk has accounted for state up to her
 
 from __future__ import annotations
 
+import argparse
+import json
 import logging
+import sys
 import time
 import tkinter as tk
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -39,10 +42,27 @@ from pasyans.backs import (
 	next_frame_delay_ms,
 	total_duration_ms,
 )
-from pasyans.deck import CLR_BG, CLR_BORDER, CLR_GOLD, CLR_MUTED, CLR_SURFACE, CLR_TEXT
+from pasyans.cli import (
+	default_void_slot_images,
+	resolve_slot_images,
+	resolve_void_pairs,
+)
+from pasyans.deck import (
+	CLR_BG,
+	CLR_BORDER,
+	CLR_GOLD,
+	CLR_MUTED,
+	CLR_SURFACE,
+	CLR_TEXT,
+	DECK_SIZE,
+	WedgeCompositor,
+)
 from pasyans.events import EventBus, RemoteClick
+from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
+from pasyans.imageio import require_readable
 from pasyans.model import BoardModel, rotation_angle
 from pasyans.pump import ClickSink, ClickSource, ResetSink, dispatch
+from pasyans.resources import bundled_sources_dir
 from pasyans.webserver import PairingStore, start_server
 
 logger = logging.getLogger(__name__)
@@ -1087,3 +1107,181 @@ def dump_card_faces(*, compositor: Any, out: Path, grid_size: int) -> str:
 	sheet.save(out / "sheet.png")
 	compositor.generate_back().save(out / "back.png")
 	return f"wrote {len(faces)} faces + sheet.png + back.png to {out} in {_time.time() - t0:.1f}s"
+
+
+@dataclass(frozen=True)
+class PreparedDeck:
+	"""Everything :func:`prepare_deck` resolves before a window exists."""
+
+	grid_rows: int
+	grid_cols: int
+	deck_size: int
+	void_cells: set[tuple[int, int]]
+	slot_images: dict[tuple[int, int], Path]
+	sources_dir: Path | None
+	card_size: int
+	mat_border: int
+	card_list: np.ndarray
+	card_defs: np.ndarray | None
+	compositor: Any
+	plan: list[Any] | None
+
+
+def prepare_deck(parser: argparse.ArgumentParser, args: argparse.Namespace) -> PreparedDeck:
+	"""Resolve every deck and asset decision that precedes any window.
+
+	Takes the parsed command line as far as a built deck without touching Tk: grid and deck
+	size, the void-cell normalisation and its per-slot image overrides, source-directory
+	validation, card size and border, the edge matrix, its definitions and the compositor that
+	will draw the faces.  Returns a :class:`PreparedDeck` for the caller to publish into module
+	state; the inline CLI modes then read it instead of duplicating the build.
+
+	Moved out of ``main()`` unchanged apart from two renames -- the grid globals become locals
+	(the caller assigns them back) and ``_parser`` becomes the ``parser`` parameter. Invalid
+	input still raises ``SystemExit(2)`` or calls ``parser.error``, which exits 2.
+	"""
+	void_cells: set[tuple[int, int]] = set()
+	slot_images: dict[tuple[int, int], Path] = {}
+	grid_rows = args.rows
+	grid_cols = args.cols
+	deck_size = args.cards if getattr(args, "cards", None) is not None else DECK_SIZE
+
+	# Void cells: normalise --void [col, row] pairs into absolute (x, y)
+	# tuples.  Positive indices count from the top/left, negative from the
+	# bottom/right (Python-style).  Fail loudly on anything malformed.
+	# The void list may come from a JSON file (--void-file, read first) and/or a
+	# CLI string (--void, merged on top).  Both are independent of the deck and
+	# grid, so any void file can be loaded with any grid.  Normalising the pairs in
+	# pasyans.cli keeps those coordinate rules testable without a display.
+	if args.void_file is not None:
+		try:
+			_parsed = json.loads(args.void_file.read_text(encoding="utf-8"))
+			if not isinstance(_parsed, list):
+				raise TypeError("expected a JSON list of [col, row] pairs")
+			void_cells.update(resolve_void_pairs(_parsed, rows=grid_rows, cols=grid_cols))
+		except OSError as exc:
+			parser.error(f"--void-file: {exc}")
+		except (TypeError, ValueError) as exc:
+			parser.error(f"--void-file: {exc}")
+	if args.void:
+		try:
+			_parsed = json.loads(args.void)
+			if not isinstance(_parsed, list):
+				raise TypeError("expected a JSON list of [col, row] pairs")
+			void_cells.update(resolve_void_pairs(_parsed, rows=grid_rows, cols=grid_cols))
+		except (json.JSONDecodeError, TypeError, ValueError) as exc:
+			parser.error(f"--void: {exc}")
+
+	# Per-slot background images, same shape as --void-file but each entry carries an
+	# image path: [[col, row, "imgpath"], ...].  A null imgpath clears that slot.
+	if args.slot_img_file is not None:
+		try:
+			_slot_raw = json.loads(args.slot_img_file.read_text(encoding="utf-8"))
+			if not isinstance(_slot_raw, list):
+				raise TypeError("expected a JSON list of [col, row, imgpath] entries")
+			_slots = resolve_slot_images(_slot_raw, rows=grid_rows, cols=grid_cols)
+			# Named art has to decode now: an unreadable path is reported by name through the
+			# ValueError arm below instead of surfacing as a PIL traceback when the board builds.
+			require_readable(_slots.values())
+			slot_images.update(_slots)
+		except OSError as exc:
+			parser.error(f"--slot-img-file: {exc}")
+		except (TypeError, ValueError) as exc:
+			parser.error(f"--slot-img-file: {exc}")
+
+	# Void slots fall back to the bundled rain image rather than a card back;
+	# an explicit --slot-img for a void cell still wins.
+	slot_images.update(default_void_slot_images(void_cells, slot_images))
+
+	# Packaged/container builds ship LoremIpsoCards next to the app; auto-load it
+	# so the GUI shows real card art unless --sources was passed explicitly.
+	# Gated in pasyans.resources so plain source runs are byte-for-byte unchanged.
+	if args.source_images is None:
+		_bundled_sources = bundled_sources_dir()
+		if _bundled_sources is not None:
+			args.source_images = _bundled_sources
+	# placeholders is what makes a typo'd path look like a crash under a GUI
+	# launcher: the window opens with flat coloured cards and nothing says why.
+	if args.source_images is not None:
+		if not args.source_images.exists():
+			print(
+				f"[ERROR] --sources path does not exist: {args.source_images}",
+				file=sys.stderr,
+			)
+			raise SystemExit(2)
+		if not args.source_images.is_dir():
+			print(
+				f"[ERROR] --sources is not a directory: {args.source_images}",
+				file=sys.stderr,
+			)
+			raise SystemExit(2)
+
+	# Running a Tkinter app *inside* IDLE / PythonLauncher is the usual cause of a
+	# beachballed shell: IDLE is itself Tk, and a second Tk mainloop driven from its
+	# shell can stall the shell while the game window waits for events.
+
+	card_size = args.size  #: Width/height of a rendered card in pixels.
+	mat_border = args.border  #: Highlight-border thickness in pixels.
+
+	# ---------------------------------------------------------------------------
+	# Asset paths
+	# ---------------------------------------------------------------------------
+
+	#: Definitions live with the art: an engine-format definitions CSV inside
+	#: the ``--sources`` directory, if it carries one.  ``None`` when no
+	#: ``--sources`` is given or it has no defs sheet — the engine then falls
+	#: back to dynamic interpretation text.
+	card_defs_csv = find_defs_csv(Path(args.source_images)) if args.source_images is not None else None
+
+	#: Edge-value matrix.  Shape ``(DECK_SIZE, 4)``, dtype ``np.byte``.
+	card_list = load_or_generate_card_list(args.edge_range, not args.no_duplicates, args.match_once, deck_size=deck_size)
+
+	#: Card-interpretation matrix, or ``None`` if definitions are unavailable.
+	card_defs = load_card_defs(card_defs_csv)
+
+	#: Compositor used for all card face generation.  The deck is always
+	#: composed in memory (WedgeCompositor): source art where --sources
+	#: provides it, procedural placeholder faces otherwise.  The legacy
+	#: pre-built RGCard-<i>.tiff / RGTList.csv path (ImageCompositor) has
+	#: been retired along with RGTCards/.
+	compositor = WedgeCompositor(
+		source_dir=args.source_images,
+		card_size=card_size,
+		seed=args.seed,
+		bg_colour=(15, 10, 30),
+		n_cards=args.cards,
+	)
+
+	# -----------------------------------------------------------------------
+	# Edge id == wedge id: when the compositor built a deck plan, the plan's
+	# signed wedge ids ARE the edge values.  Each wedge carries its source
+	# number baked into the art (stamp_source_number, before the split), and
+	# the plan places id k at CCW slot k — the same native [T,L,B,R] column
+	# convention card_list uses — so deriving the edge matrix from the plan
+	# makes the numbers on the art match the edge values by construction.
+	# Matching is unaffected: values match when they sum to zero, and each
+	# source n contributes exactly one -n and one +n wedge.  The plan is
+	# seed-deterministic, so runs stay reproducible.
+	# -----------------------------------------------------------------------
+	_plan = getattr(compositor, "plan", None)
+	if _plan is not None:
+		card_list = np.array(_plan, dtype=np.byte)
+		print(
+			f"[DEBUG] edge matrix derived from compositor plan (edge id = wedge id, {len(card_list)} cards)",
+			file=sys.stderr,
+		)
+
+	return PreparedDeck(
+		grid_rows=grid_rows,
+		grid_cols=grid_cols,
+		deck_size=deck_size,
+		void_cells=void_cells,
+		slot_images=slot_images,
+		sources_dir=Path(args.source_images) if args.source_images is not None else None,
+		card_size=card_size,
+		mat_border=mat_border,
+		card_list=card_list,
+		card_defs=card_defs,
+		compositor=compositor,
+		plan=_plan,
+	)
