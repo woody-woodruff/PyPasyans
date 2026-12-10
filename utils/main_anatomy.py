@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Anatomy of ``pasyans4.main()`` -- the measurements the tail extraction depends on.
+"""Anatomy of the pasyans4 entry body -- the measurements the tail extraction depends on.
 
     python3 utils/main_anatomy.py                       # globals + seams
     python3 utils/main_anatomy.py globals               # who must stay in the `global` statement
     python3 utils/main_anatomy.py seams                 # candidate cut points and their crossing cost
-    python3 utils/main_anatomy.py exec --data=A --data=B  # statements those runs executed in main()
+    python3 utils/main_anatomy.py exec --data=A --data=B  # statements those runs executed in the entry body
 
 ``exec`` reads coverage data files, so collect them first: ``make cov`` for the unit layer, one
 instrumented launch for the GUI layer. utils/main_coverage_probe.sh does both and prints exactly
@@ -34,11 +34,23 @@ from pathlib import Path
 
 TARGET = "pasyans4.py"
 
+#: Function names that have held the entry-point body, most recent first.
+ENTRY_NAMES = ("run", "main")
+
 
 def _module() -> tuple[str, ast.Module, ast.FunctionDef]:
+	"""Return (source, tree, entry-body node).
+
+	The body under study is ``run(args)`` since ``d360657``; before that it was ``main()``.
+	Whichever candidate carries more statements wins, so the thin argv shim is never measured
+	in place of the body it delegates to.
+	"""
 	src = Path(TARGET).read_text(encoding="utf-8")
 	tree = ast.parse(src)
-	main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+	cands = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ENTRY_NAMES]
+	if not cands:
+		raise SystemExit(f"no {'/'.join(ENTRY_NAMES)}() found in {TARGET}")
+	main = max(cands, key=lambda n: sum(1 for _ in ast.walk(n)))
 	return src, tree, main
 
 
@@ -73,7 +85,7 @@ def cmd_globals() -> None:
 	def scopes(scope: symtable.SymbolTable) -> list[symtable.SymbolTable]:
 		out: list[symtable.SymbolTable] = []
 		for child in scope.get_children():
-			if child.get_name() != "main":
+			if child.get_name() not in ENTRY_NAMES:
 				out.append(child)
 			out.extend(scopes(child))
 		return out
@@ -132,9 +144,9 @@ def cmd_seams() -> None:
 	for _cut, cost, blk in sorted(rows, key=lambda r: (r[1], r[0]))[:22]:
 		print(f"  {cost:>3}     |  line {blk:<6} |  {lines[blk - 1].strip()[:62]}")
 
-	# The GUI tail, derived rather than hard-coded: the back half of main(), where the cost climbs
+	# The GUI tail, derived rather than hard-coded: the back half of the entry body, where the cost climbs
 	# because locals as well as globals start crossing. A literal line number here went stale the
-	# first time main() grew a line above it. Note the very END of main() is cheap again (the
+	# first time the body grew a line above it. Note the very END of it is cheap again (the
 	# mainloop call touches almost nothing), so "after the last cheap cut" is not the test.
 	half = (start + end) // 2
 	late = [(cut, cost) for cut, cost, _block in rows if cut > half]
@@ -142,7 +154,7 @@ def cmd_seams() -> None:
 		costs = [cost for _cut, cost in late]
 		worst_cut, worst_cost = max(late, key=lambda pair: pair[1])
 		print(
-			f"\nGUI tail (cuts after line {half}, i.e. the back half of main()): {len(late)} boundaries, "
+			f"\nGUI tail (cuts after line {half}, i.e. the back half of the entry body): {len(late)} boundaries, "
 			f"crossing {min(costs)}-{max(costs)}, worst just before line {worst_cut} at {worst_cost}"
 		)
 		if max(costs) > 6:
@@ -194,7 +206,7 @@ def _json_summary(data_file: str) -> dict | None:
 
 
 def cmd_exec(argv: list[str]) -> None:
-	"""Statements inside main() that the given coverage data files actually executed."""
+	"""Statements inside the entry body that the given coverage data files actually executed."""
 	data_files = argv or [".coverage"]
 	_, _, main_fn = _module()
 	rng = set(range(main_fn.lineno, (main_fn.end_lineno or main_fn.lineno) + 1))
@@ -211,14 +223,19 @@ def cmd_exec(argv: list[str]) -> None:
 		tracked |= {ln for ln in done | gaps if ln in rng}
 		kept = {ln for ln in done if ln in rng}
 		executed |= kept
-		print(f"  {df}: {len(kept)}/{len(tracked)} of main()'s statements, deepest line {max(kept, default=0)}")
+		print(
+			f"  {df}: {len(kept)}/{len(tracked)} of {main_fn.name}()'s statements, deepest line {max(kept, default=0)}"
+		)
 
 	if not tracked:
 		print("nothing measured -- collect data first (see utils/main_coverage_probe.sh)")
 		return
 	pct = 100 * len(executed) // len(tracked)
 	label = "TOTAL" if len(data_files) == 1 else f"UNION of {len(data_files)} data files"
-	print(f"{label}: {len(executed)}/{len(tracked)} of main()'s statements ({pct}%), deepest line {max(executed, default=0)}")
+	print(
+		f"{label}: {len(executed)}/{len(tracked)} of {main_fn.name}()'s statements "
+		f"({pct}%), deepest line {max(executed, default=0)}"
+	)
 
 
 COMMANDS: dict[str, Callable[[list[str]], None]] = {

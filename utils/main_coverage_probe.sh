@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# How much of pasyans4.main() does each verification layer actually execute?
+# How much of the pasyans4 entry body does each verification layer actually execute?
 # Prints the per-layer figures that PLAN-modular-event-loop-refactor.md section 14 quotes.
 #
 #   ./utils/main_coverage_probe.sh
