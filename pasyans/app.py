@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import random
 import sys
 import time
 import tkinter as tk
@@ -38,12 +39,14 @@ from PIL import Image, ImageDraw, ImageTk
 from pasyans.backs import (
 	BackAsset,
 	BackAssigner,
+	build_back_assigner,
 	frame_index_at,
 	next_frame_delay_ms,
 	total_duration_ms,
 )
 from pasyans.cli import (
 	default_void_slot_images,
+	resolve_back_mode,
 	resolve_slot_images,
 	resolve_void_pairs,
 )
@@ -1325,3 +1328,45 @@ def build_game_state(
 	"""
 	faces = FaceStore(card_list.shape[0], compositor)
 	return GameState(model=BoardModel(card_list, rows, cols, void_cells), faces=faces, worker=FaceWorker(faces))
+
+
+#: Card-back assets ship inside the package, under ``web/``; the launcher used to rebuild that
+#: path from its own ``__file__``, which meant the location was stated in whichever directory the
+#: caller happened to sit in.
+_BUNDLED_WEB_DIR = Path(__file__).resolve().parent / "web"
+
+
+@dataclass(frozen=True)
+class BackSetup:
+	"""The resolved card-back choice: the mode in force, the seed behind it, and the provider.
+
+	The seed comes back rather than staying a caller-side detail because it is *derived* -- with
+	neither flag given it is drawn from the RNG -- and printing it is how an operator discovers that
+	a procedural back they expected to be reproducible was not.
+	"""
+
+	mode: str
+	seed: int
+	assigner: BackAssigner
+
+
+def resolve_backs(args: argparse.Namespace, card_size: int, *, web_dir: Path | None = None) -> BackSetup:
+	"""Resolve the back-related flags into a provider for every face-down slot on the board.
+
+	Which mode wins, and what each one consults, is :func:`pasyans.cli.resolve_back_mode`'s business;
+	what lives here is the wiring around it.  The bundled web folder is always searched so a packaged
+	install has assets whatever else was passed, ``--source-images`` is appended after it, and the
+	seed falls back from ``--back-seed`` to ``--seed`` and only then to a fresh draw -- in that order,
+	because a run seeded for the deal should reproduce its backs too unless a back-specific seed was
+	asked for.
+	"""
+	mode = resolve_back_mode(args)
+	roots = [str(web_dir or _BUNDLED_WEB_DIR)]
+	if args.source_images:
+		roots.append(args.source_images)
+	seed = args.back_seed if args.back_seed is not None else (args.seed if args.seed is not None else random.randrange(1 << 30))
+	return BackSetup(
+		mode=mode,
+		seed=seed,
+		assigner=build_back_assigner(mode=mode, roots=roots, extra_dirs=args.back_dir, seed=seed, sz=card_size),
+	)

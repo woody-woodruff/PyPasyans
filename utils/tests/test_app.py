@@ -19,16 +19,19 @@ from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 from pasyans.app import (
 	AppController,
 	GameState,
 	build_game_state,
 	format_dry_run_lines,
+	resolve_backs,
 	run_self_test,
 	start_bridge,
 )
 from pasyans.backs import BackAssigner
+from pasyans.cli import build_parser, parse_args
 from pasyans.deck import DECK_SIZE, GRID_SIZE, WedgeCompositor
 from pasyans.events import EventBus, LocalClick, RemoteClick, Reset
 from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
@@ -403,3 +406,41 @@ class TestBuildGameState(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestResolveBacks:
+	def _args(self, tmp_path, monkeypatch, argv):
+		# Hermetic: parse_args reads ./pasyans.toml from the working directory.
+		monkeypatch.chdir(tmp_path)
+		return parse_args(build_parser(), argv)
+
+	def test_default_mode_is_the_procedural_pattern(self, tmp_path, monkeypatch):
+		setup = resolve_backs(self._args(tmp_path, monkeypatch, []), 80)
+		assert setup.mode == "pattern"
+
+	def test_packaged_web_dir_is_searched_without_any_source_flag(self, tmp_path, monkeypatch):
+		root = tmp_path / "web" / "backs"
+		root.mkdir(parents=True)
+		Image.new("RGB", (64, 90), (30, 30, 200)).save(root / "a.png")
+		args = self._args(tmp_path, monkeypatch, ["--card-backs", "sources"])
+		setup = resolve_backs(args, 80, web_dir=tmp_path / "web")
+		assert setup.mode == "sources"
+		assert len(setup.assigner) >= 1
+
+	def test_explicit_seed_beats_deal_seed(self, tmp_path, monkeypatch):
+		args = self._args(tmp_path, monkeypatch, ["--seed", "5", "--back-seed", "77"])
+		assert resolve_backs(args, 80).seed == 77
+
+	def test_deal_seed_carries_to_the_backs_when_no_back_seed(self, tmp_path, monkeypatch):
+		args = self._args(tmp_path, monkeypatch, ["--seed", "5"])
+		assert resolve_backs(args, 80).seed == 5
+
+	def test_drawn_seed_stays_in_range_and_repeats_for_a_given_slot(self, tmp_path, monkeypatch):
+		setup = resolve_backs(self._args(tmp_path, monkeypatch, []), 80)
+		assert 0 <= setup.seed < (1 << 30)
+		first = resolve_backs(self._args(tmp_path, monkeypatch, ["--back-seed", "9"]), 80)
+		second = resolve_backs(self._args(tmp_path, monkeypatch, ["--back-seed", "9"]), 80)
+		# Same seed means the same slot picks the same art; compare which entry each one landed on.
+		a = first.assigner
+		b = second.assigner
+		assert a.assets.index(a.assign(3, 4)) == b.assets.index(b.assign(3, 4))

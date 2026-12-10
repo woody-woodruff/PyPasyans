@@ -141,7 +141,6 @@ from tkinter import filedialog
 # ---------------------------------------------------------------------------
 import numpy as np
 
-from pasyans import backs as _backs
 from pasyans.app import (
 	AppController,
 	BodyCallbacks,
@@ -163,6 +162,7 @@ from pasyans.app import (
 	paint_rotation,
 	prepare_deck,
 	render_label_table,
+	resolve_backs,
 	run_self_test,
 	show_busy,
 	start_back_animation,
@@ -179,7 +179,6 @@ from pasyans.app import (
 from pasyans.cli import (
 	build_parser,
 	parse_args,
-	resolve_back_mode,
 )
 from pasyans.deck import (
 	DECK_SIZE,
@@ -1032,24 +1031,11 @@ def run(args: argparse.Namespace) -> None:
 	_game = build_game_state(card_list, GRID_ROWS, GRID_COLS, void_cells, compositor)
 	model, _faces, _face_worker = _game.model, _game.faces, _game.worker
 
-	# Shared GUI card-back provider: auto-discovers ./backs/ under the web dir and
-	# --source-images (plus any --back-dir), falling back to the procedural lattice.
-	# Built once here so the Tk view and any web viewers agree per face-down slot.
-	# Card-back mode comes from --card-backs; the roots below are only consulted by
-	# modes that use your own art ('sources').
-	_back_mode = resolve_back_mode(args)
-	_back_roots = [str(pathlib.Path(__file__).resolve().parent / "pasyans" / "web")]
-	if args.source_images:
-		_back_roots.append(args.source_images)
-	_back_seed = args.back_seed if args.back_seed is not None else (args.seed if args.seed is not None else random.randrange(1 << 30))
-	_back_assigner = _backs.build_back_assigner(
-		mode=_back_mode,
-		roots=_back_roots,
-		extra_dirs=args.back_dir,
-		seed=_back_seed,
-		sz=card_size,
-	)
-	print(f"[gui] card backs: {_back_mode}; {len(_back_assigner)} asset(s); seed={_back_seed}", file=sys.stderr)
+	# One provider for every face-down slot, shared by the Tk view and any web viewer so both agree
+	# on which art a slot shows; app.resolve_backs covers which flag wins and what each mode reads.
+	_back_setup = resolve_backs(args, card_size)
+	_back_assigner = _back_setup.assigner
+	print(f"[gui] card backs: {_back_setup.mode}; {len(_back_assigner)} asset(s); seed={_back_setup.seed}", file=sys.stderr)
 	# ------------------------------------------------------------------
 	#  Base images for every slot + the "composing" overlay (app.build_base_images).
 	#  Both stay module globals: the reveal paths paste into them.
