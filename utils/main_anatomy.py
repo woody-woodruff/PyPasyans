@@ -132,13 +132,21 @@ def cmd_seams() -> None:
 	for _cut, cost, blk in sorted(rows, key=lambda r: (r[1], r[0]))[:22]:
 		print(f"  {cost:>3}     |  line {blk:<6} |  {lines[blk - 1].strip()[:62]}")
 
-	tail = [(c, k) for c, k in ((c, k) for c, k, _ in rows) if c >= 1141]
-	if tail:
-		costs = [k for _, k in tail]
+	# The GUI tail, derived rather than hard-coded: the back half of main(), where the cost climbs
+	# because locals as well as globals start crossing. A literal line number here went stale the
+	# first time main() grew a line above it. Note the very END of main() is cheap again (the
+	# mainloop call touches almost nothing), so "after the last cheap cut" is not the test.
+	half = (start + end) // 2
+	late = [(cut, cost) for cut, cost, _block in rows if cut > half]
+	if late:
+		costs = [cost for _cut, cost in late]
+		worst_cut, worst_cost = max(late, key=lambda pair: pair[1])
 		print(
-			f"\nGUI tail (cuts at/after line 1141): {len(tail)} boundaries, "
-			f"crossing {min(costs)}-{max(costs)} -- no honest signature; needs the controller or a context object."
+			f"\nGUI tail (cuts after line {half}, i.e. the back half of main()): {len(late)} boundaries, "
+			f"crossing {min(costs)}-{max(costs)}, worst just before line {worst_cut} at {worst_cost}"
 		)
+		if max(costs) > 6:
+			print("   no honest signature at that cost -- needs the controller or a context object.")
 
 
 def _json_summary(data_file: str) -> dict | None:

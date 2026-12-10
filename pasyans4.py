@@ -360,7 +360,16 @@ def _debug_dump(x: int, y: int) -> None:
 
 
 def quit_clicked() -> None:
-	"""Destroy the Tk root and exit the process cleanly."""
+	"""Stop the web layer, destroy the Tk root and exit the process.
+
+	The bridge is stopped first and from here rather than after ``mainloop``, because this is
+	the only way the loop ends -- the close box (``WM_DELETE_WINDOW``), the Quit button and
+	SIGINT/SIGTERM all arrive here -- so a caller that merely returned from ``mainloop`` would
+	leave the server answering browser requests whose widgets had already been destroyed.
+	:func:`_shutdown_bridge` is idempotent, so the fallback at the end of :func:`main` stays
+	harmless if some future path does return instead.
+	"""
+	_shutdown_bridge()
 	root.destroy()
 	sys.exit(69)
 
@@ -878,9 +887,9 @@ def _face_pump() -> None:
 def _arm_signal_handlers() -> None:
 	"""Route SIGINT/SIGTERM through :func:`quit_clicked`.
 
-	A Ctrl-C in the terminal then takes the same path as clicking the close box:
-	the mainloop returns and :func:`_shutdown_bridge` gets to stop the web server
-	cleanly, so the process exits without a traceback.
+	A Ctrl-C in the terminal then takes the same path as clicking the close box: the web layer
+	is stopped, the window destroyed and the process exited with 69 -- so it leaves no port
+	bound and prints no traceback, which is also what `make gui-smoke` asserts on SIGTERM.
 	"""
 
 	def _signal_handler(signum: int, frame: object) -> None:
@@ -1322,6 +1331,9 @@ def main() -> None:
 	# runs, because not waiting on PIL matters with or without viewers.
 	root.after(FACE_PUMP_MS, _face_pump)
 	root.mainloop()
+	# Reached only if something ends the loop without going through quit_clicked(); today
+	# nothing does, which is why this line shows as uncovered. Kept because stopping the web
+	# layer must not depend on which exit route was taken -- _shutdown_bridge() is idempotent.
 	_shutdown_bridge()
 
 

@@ -102,8 +102,43 @@ def test_shutdown_bridge_without_a_bridge_is_a_noop(monkeypatch):
 	assert pasyans4._web_server is None
 
 
+def test_quit_clicked_stops_the_bridge_before_destroying_the_window(monkeypatch):
+	"""quit_clicked() owns shutdown, so it has to stop the web layer itself.
+
+	The close box (WM_DELETE_WINDOW), the Quit button and SIGINT/SIGTERM all route through it,
+	and each ends in sys.exit -- so nothing below ``mainloop`` can run afterwards. Before this,
+	``_shutdown_bridge()`` sat unreachable at the end of ``main()`` and every real quit left
+	the HTTP thread stopping only because the process went down with it.
+	"""
+	import pytest
+
+	import pasyans4
+
+	events: list[str] = []
+
+	class _FakeServer:
+		def shutdown(self) -> None:
+			events.append("shutdown")
+
+		def server_close(self) -> None:
+			events.append("close")
+
+	class _FakeRoot:
+		def destroy(self) -> None:
+			events.append("destroy")
+
+	monkeypatch.setattr(pasyans4, "_web_server", _FakeServer())
+	# `root` exists only once main() has built the window, so it may be absent here.
+	monkeypatch.setattr(pasyans4, "root", _FakeRoot(), raising=False)
+	with pytest.raises(SystemExit) as excinfo:
+		pasyans4.quit_clicked()
+	assert excinfo.value.code == 69, "exit 69 is what `make gui-smoke` asserts on"
+	assert events == ["shutdown", "close", "destroy"], f"wrong teardown order: {events}"
+
+
 # ---------------------------------------------------------------------------
 # Pre-flight flags must exit from main() itself, before any Tk window exists.
+# ---------------------------------------------------------------------------
 # These call main() IN-process (the flags return before build_shell), which
 # both pins the CLI contract and lifts entry-point coverage.
 

@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Quitting now stops the web layer.** `quit_clicked()` destroyed the Tk root and exited, so
+  the `_shutdown_bridge()` call at the end of `main()` was unreachable on every quit path --
+  close box, Quit button, SIGTERM alike -- and a paired browser was left holding a socket that
+  died mid-request instead of being closed. The stop sequence now runs inside `quit_clicked()`,
+  before the window is destroyed; the call in `main()` remains as an idempotent fallback for
+  exits that do not route through Quit, and the signal handlers were moved onto the same path
+  rather than unwinding past `mainloop()` on their own. Teardown order is asserted by a test and
+  printed by `make gui-smoke` (`shutdown -> close -> destroy`).
+
 ## [0.10.0] - 2026-12-09
 
 ### Added

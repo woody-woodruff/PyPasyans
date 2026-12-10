@@ -157,3 +157,19 @@ sessions cannot re-pair. See SECURITY.md for the full threat model.
 | `host`       | `0.0.0.0` | Reachable from other devices on the LAN |
 | `port`       | `8000`  | `0` picks a free port (tests)           |
 | `SSE_WAIT_SECONDS` | `10.0` | Watcher safety timeout / keep-alive interval |
+
+## 11. Shutdown
+
+`quit_clicked()` stops the web layer *before* destroying the Tk root:
+`_shutdown_bridge()` (set the stop flag, `notify_changed()` to wake every
+watcher, `shutdown()` the listening socket, then `server_close()`, joining
+each watcher with a bounded grace), then `root.destroy()` and
+`sys.exit(69)`. The browser therefore sees a cleanly closed socket rather
+than one dropped mid-request.
+
+`main()` still ends with its own `_shutdown_bridge()` call. It is
+idempotent -- `_web_server` is cleared on the first pass -- so it costs
+nothing on the Quit path and still cleans up when `main()` returns by some
+other route. Signal handlers route through `quit_clicked()` for the same
+reason; SIGINT keeps its own handler only while the Tk mainloop has not
+started yet, where `root.after` would raise.
