@@ -911,18 +911,17 @@ def _shutdown_bridge() -> None:
 def main() -> None:
 	"""Build the deck, construct the GUI, and run the Tk mainloop.
 
-	All state lives in module globals (declared below) because the Tk
-	callbacks defined above reference them by name at call time.
+	Only state that another scope resolves by name is declared global -- the Tk
+	callbacks above read those at call time. Everything else main() touches is
+	local to it now.
 	"""
 	global \
 		_app, \
 		_bridge, \
 		_debug_text, \
-		_details_btn, \
 		_face_worker, \
 		_faces, \
 		_loading_overlay, \
-		_parser, \
 		_pairing_store, \
 		_status_bar, \
 		_seed_var, \
@@ -930,39 +929,21 @@ def main() -> None:
 		_status_msg, \
 		_status_revealed, \
 		_web_server, \
-		args, \
-		bttn_spread, \
 		c, \
 		card_defs, \
 		card_list, \
 		card_size, \
-		cols, \
 		compositor, \
-		container, \
-		f, \
 		face, \
-		faces, \
 		frm, \
-		gap, \
-		h, \
-		header_frm, \
-		i, \
 		mat_border, \
 		model, \
-		on_disk, \
-		out, \
 		pimages, \
 		plan, \
-		pool, \
 		r, \
 		root, \
 		rows, \
-		sheet, \
-		status_frm, \
-		t0, \
-		w, \
-		x_scrollbar, \
-		y_scrollbar
+		w
 
 	_parser = build_parser()
 	args = parse_args(_parser)
@@ -1182,18 +1163,13 @@ def main() -> None:
 
 	shell = build_shell(on_close=quit_clicked)
 	root = shell.root
-	container = shell.container
 	frm = shell.content_frame
-	x_scrollbar = shell.x_scrollbar
-	y_scrollbar = shell.y_scrollbar
-	header_frm = shell.header_frm
 	_seed_var = shell.seed_var
 
 	# ---------------------------------------------------------------------------
 	# Status bar  (sits below the canvas container, above the window bottom)
 	# ---------------------------------------------------------------------------
 	bar = build_status_bar(root)
-	status_frm = bar.frame
 	_status_revealed = bar.revealed
 	_status_matches = bar.matches
 	_status_msg = bar.message
@@ -1206,10 +1182,6 @@ def main() -> None:
 	# No seed here — intentional.  The first user click will seed via random.seed()
 	# creating the mystical link between player timing and the reading.
 	# See module docstring section "RNG and the mystical connection".
-
-	#: Flat list of card-grid :class:`tk.Button` widgets in row-major order
-	#: (index = ``y * GRID_SIZE + x``).
-	bttn_spread = []
 
 	#: Single shared engine (``pasyans.model.BoardModel``).  It owns all board
 	#: buffers outright (spread, rots, org_rots, current_values, match_rotations,
@@ -1289,8 +1261,6 @@ def main() -> None:
 			quit=quit_clicked,
 		),
 	)
-	bttn_spread = list(body.card_buttons)
-	_details_btn = body.details
 	# by _debug_dump() on every card click.  Disabled for typing; _debug_dump
 	# enables it only for the duration of each insert.
 	# ---------------------------------------------------------------------------
