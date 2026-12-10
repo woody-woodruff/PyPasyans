@@ -460,3 +460,61 @@ Blast radius confirmed by grep. Two independent `ID_LIMIT` definitions exist.
 **T-D — naming/facade:** introduce `pasyans/cardspec.py` public home (deferred until schema settled).
 
 **Still open:** back-of-card handling (single shared back vs composed); exact CLI param names (`--cards` exists; `--slots`?).
+
+---
+
+## 14. Remaining increments -- the tail of `main()` (measured 2026-12-09, v0.10.0)
+
+Everything above this section is done. This is the sequenced plan for what is left, built from measurements rather than recollection, because the numbers that had been circulating were wrong in both directions: `main()` was said to be ~468 lines with two pump armings still inline, and it is actually **424 lines / 146 statements** with **no nested functions and no inline armings**. **Every figure below comes from `python3 utils/main_anatomy.py`** (`globals`, `seams`, `exec`) -- committed tooling, because the first pass at these measurements lived in `.scratch/` and would have been gone by the time anyone needed to re-check them.
+
+### 14.1 Ground truth
+
+| Measurement | Value |
+|---|---|
+| `main()` size | lines 902-1325 = 424 lines, **62 top-level statements**, **146 statements as coverage tracks them** |
+| Nested functions inside `main()` | **0** -- nothing captures locals, so any contiguous block can move as-is |
+| `global` statement | lines 908-956, **49 lines declaring 50 unique names = ~12% of the function** |
+| Names that genuinely must stay global | **24**: `_app`, `_bridge`, `_debug_text`, `_face_worker`, `_faces`, `_loading_overlay`, `_pairing_store`, `_seed_var`, `_status_bar`, `_status_matches`, `_status_msg`, `_status_revealed`, `_web_server`, `card_defs`, `card_list`, `card_size`, `compositor`, `frm`, `mat_border`, `model`, `pimages`, `root`, plus `GRID_COLS`/`GRID_ROWS` (module constants main re-binds) |
+| Names droppable from the declaration | **26**: `_details_btn`, `_parser`, `args`, `bttn_spread`, `c`, `cols`, `container`, `f`, `face`, `faces`, `gap`, `h`, `header_frm`, `i`, `on_disk`, `out`, `plan`, `pool`, `r`, `rows`, `sheet`, `status_frm`, `t0`, `w`, `x_scrollbar`, `y_scrollbar` |
+| Statements executed by pytest alone | **49/146 (34%)**, deepest line 1141 |
+| Statements executed by one real GUI launch | **68/146 (47%)**, deepest line 1324 -- measured by launching `pasyans4.py` once under coverage (`utils/main_coverage_probe.sh`; note that `make gui-smoke` itself collects no data), so it includes the bridge, the pump arming and the quit path that nothing else executes. |
+| Union of the two | **90/146 (62%)** |
+
+**How this was derived, and why the method matters.** A name has to stay in the declaration iff `main()` *writes* it and some other scope resolves that name to module level -- a name `main()` merely reads never needed declaring at all. Naive name scanning gets this badly wrong in both directions: counting every `ast.Name` outside `main()` inflates the keep-list with unrelated locals in other functions (`plan`, `rows`, `w`, `c`, `r` are all pure `main()` locals), while ignoring dynamic access loses `compositor`, which `pasyans4.py:347` reaches through `globals().get("compositor")`. Use `symtable` plus an explicit sweep for `globals()[...]`/`globals().get(...)`, and separately grep the tests for `setattr(pasyans4, "<name>", ...)` -- none of the 26 appear there today, which is what makes step 1 below safe.
+
+### 14.2 Extraction seams, ranked by how much has to cross
+
+Crossing cost = distinct globals read or written on *both* sides of the cut. Measured at every blank-line boundary:
+
+Measured at every boundary between `main()`'s top-level statements (`utils/main_anatomy.py seams`). Crossing = distinct `global` names used on both sides, i.e. what a signature or context object would have to carry.
+
+| Block starts at line | Crossing | What it does | Verdict |
+|---|---|---|---|
+| 958 | **0** | everything before it is docstring + `global` | free -- the declaration itself is the first thing removable |
+| 959 | 1 | `_parser = build_parser()` | free |
+| 973 / 975 | 3-4 | grid/deck sizing from argv | cheap |
+| 984 / 994 | 4 | `--void-file` JSON load, then `--void` handling | cheap |
+| 1005 | 4 | `--slot-img-file` JSON load | cheap |
+| 1022 / 1027 / 1033 | 3 | default void images, source-dir discovery, bundled fallback | cheap |
+| 1051 / 1052 | 3-4 | card size and border defaults | cheap |
+| 1062 / 1065 / 1068 | 4-5 | defs CSV lookup, card list, `load_card_defs` | medium |
+| 1075 | 6 | `WedgeCompositor(...)` construction | medium |
+| 1141 onward | **0-12** | the GUI tail (37 boundaries) | see the warning below |
+
+**Read the tail number carefully.** Global-crossing there tops out around 12, which looks affordable and is misleading: those blocks also hand each other dozens of *non*-global locals (`frm`, `rows`, widget handles), and this metric deliberately ignores those because they are not in the declaration. The tail is expensive because of that local plumbing, not because of the globals -- which is exactly why step 5 says context object rather than longer parameter lists.
+
+### 14.3 Order of work
+
+1. **Dissolve the `global` statement first.** Drop the 26 unnecessary names, keeping the 24 listed above (**including `compositor`**, whose requirement is dynamic and easy to miss). Zero behaviour change, deletes ~20 lines of the largest single object in the function, and until it is trimmed every later extraction has to re-derive which names matter. Verify with mypy plus `make gui-smoke`.
+2. **Fix teardown before touching anything around it.** `_shutdown_bridge()` at line 1325 is unreachable: `quit_clicked()` ends in `root.destroy(); sys.exit(69)` (line 362), whose `SystemExit` unwinds past `mainloop()`. Confirmed by instrumented run and by coverage marking 1325 unexecuted after a full launch. Pick one: call shutdown from `quit_clicked`, or wrap `mainloop()` in `try/finally` and drop the `sys.exit` from `quit_clicked` in favour of a status code returned up. Owner decision -- it changes documented behaviour in `docs/TechDesign/03-web-bridge-and-safety-model.md`.
+3. **Extract the four cheap front seams** (975 / 984 / 994 / 1005): argument handling, void/slot JSON loading, source discovery, bundled fallback. Each crosses 4-6 names, so they become plain module-level functions taking `args` and returning values -- no controller state needed. These are also the paths pytest already covers well, so each lands with a real regression net.
+4. **Then the medium seams** (pre-flight images, back art, card defs, dump-cards), which mostly want to live next to their existing homes in `pasyans/images.py` / `pasyans/faces.py` rather than in `app.py`.
+5. **Then** the GUI tail (lines 1217+), at ~12 crossing globals -- still the expensive part, because of the local plumbing rather than the declaration (§14.2), and gated on step 3.
+
+### 14.4 Verification recipe per increment
+
+`make gui-smoke` before and after (it is the only thing that executes the tail), then `make check`, then compare `make cov-full` against `make cov` to see whether entry-point coverage moved. To reproduce the per-layer figures in §14.1 -- how far each layer actually reaches into `main()` -- run `./utils/main_coverage_probe.sh`; it measures the unit layer and one instrumented launch separately and unions them via `python3 utils/main_anatomy.py exec --data=<file>`. Before this harness existed, edits inside `main()` were verified by launching the app by hand and looking at it.
+
+### 14.5 Explicitly not worth doing
+
+Chasing `main()`'s line count as a metric. Its remaining bulk is Tk widget construction whose locals feed later statements; moving it wholesale means trading local variables for more globals or a parameter-object whose only job is carrying them. The payoff has to be testability of the startup sequence, not a smaller number in a doc.

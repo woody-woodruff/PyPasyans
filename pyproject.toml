@@ -71,6 +71,7 @@ files = [
 	"utils/make_sources.py",
 	"utils/make_lorem_defs.py",
 	"utils/check_js.py",
+	"utils/main_anatomy.py",
 	"utils/ui_snapshot.py",
 	"utils/void_probe.py",
 	"utils/tests",

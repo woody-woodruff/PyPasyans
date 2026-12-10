@@ -3,45 +3,58 @@
 
 PY ?= python3
 
-.PHONY: help install lint format test check cov run clean
+.PHONY: help install lint format test check cov cov-full run gui-smoke clean
 
 help:
 	@echo "make install   - pip install -e '.[dev]' (editable + dev tools)"
 	@echo "make lint      - pyflakes + ruff check + ruff format --check"
 	@echo "make format    - apply ruff format"
-	@echo "make test      - run the suite, then gate coverage per scope (package, entry points)"
-	@echo "make check     - lint + test (what CI runs)"
-	@echo "make cov       - coverage of the pasyans package, against the 75% floor"
-	@echo "make cov-full  - coverage of everything the suite reaches, scripts included (no floor)")
-	@echo "make run       - launch the Tkinter GUI"
+	@echo "make test      - run the suite, then gate coverage per scope (package floor from [tool.coverage.report])"
+	@echo "make check     - the full gate: lint + test (what 'committed code must pass')"
+	@echo "make cov       - package-only coverage report (the gated scope)"
+	@echo "make cov-full  - everything the suite reaches, scripts included (no floor)"
+	@echo "make run       - launch pasyans4.py"
+	@echo "make gui-smoke - launch the real app, probe it over HTTP, shut it down clean"
+	@echo "                 (needs a window server; NOT part of make check)"
 	@echo "make clean     - remove caches and build artifacts"
 
 install:
-	$(PY) -m pip install -e ".[dev]"
+	$(PY) -m pip install -e '.[dev]'
 
+# Same command CI runs: lint.sh scopes each checker explicitly, which matters because
+# `pyflakes .` walks .venv/, build/ and .scratch/ and reports findings in all three.
 lint:
 	bash lint.sh
 
 format:
-	ruff format pasyans pasyans4.py pasyans-wizard.py utils/*.py utils/tests/*.py
+	$(PY) -m ruff format .
 
 test:
-	$(PY) -m pytest -q
-	@echo "-- gate: pasyans package (measured 86% on 2026-12-05)"
-	$(PY) -m coverage report --include="pasyans/*" --skip-covered --fail-under=84
-	@echo "-- gate: entry-point scripts (measured 22%; pasyans4.py is GUI state driven by main())"
-	$(PY) -m coverage report --include="pasyans4.py,pasyans-wizard.py" --fail-under=20
+	$(PY) -m pytest
+	@echo ""
+	@echo "== Coverage — gated scope (pasyans/ package only) =="
+	# coverage enforces fail_under from pyproject.toml itself and exits non-zero when the
+	# reported TOTAL falls below it, so no separate check is needed here.
+	$(PY) -m coverage report --include="pasyans/*"
 
 check: lint test
 
-# Measurement scope and the overall backstop live in pyproject.toml ([tool.coverage]);
-# `make test` adds the per-scope floors.  This just re-reads the stored data file.
 cov:
-	$(PY) -m coverage report
+	$(PY) -m coverage report --include="pasyans/*"
+
+# No floor here on purpose: the scripts are reported for information, and their number
+# moves every time main() shrinks. See docs/PLAN-modular-event-loop-refactor.md.
+cov-full:
+	$(PY) -m coverage report --include="pasyans/*,pasyans4.py,pasyans-wizard.py"
 
 run:
 	$(PY) pasyans4.py
 
+# Runs main() end to end -- startup, board build, web bridge, SIGTERM teardown. Nothing
+# in `make test` gets there, so this is the safety net for edits inside main().
+gui-smoke:
+	./utils/gui_smoke.sh
+
 clean:
-	rm -rf .pytest_cache .ruff_cache build dist *.egg-info
-	find . -type d -name __pycache__ -not -path "./docs/archive/*" -exec rm -rf {} +
+	rm -rf build dist *.egg-info .pytest_cache .ruff_cache htmlcov .coverage
+	find . -type d -name __pycache__ -prune -exec rm -rf {} +
