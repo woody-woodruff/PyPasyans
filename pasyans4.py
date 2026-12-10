@@ -151,6 +151,7 @@ from pasyans.app import (
 	build_base_images,
 	build_body,
 	build_debug_panel,
+	build_game_state,
 	build_shell,
 	build_status_bar,
 	clear_busy,
@@ -192,7 +193,6 @@ from pasyans.deck import (
 from pasyans.faces import FaceStore, FaceWorker
 from pasyans.gui_dialogs import open_pairing_dialog
 from pasyans.log import configure_logging, level_from_name
-from pasyans.model import BoardModel
 from pasyans.session_store import build_payload, parse_session
 from pasyans.webserver import PairingStore
 from pasyans.webview import make_card_png_provider
@@ -1026,21 +1026,11 @@ def run(args: argparse.Namespace) -> None:
 
 	# No seed here — intentional.  The first user click will seed via random.seed()
 	# creating the mystical link between player timing and the reading.
-	# See module docstring section "RNG and the mystical connection".
-
-	#: Single shared engine (``pasyans.model.BoardModel``).  It owns all board
-	#: buffers outright (spread, rots, org_rots, current_values, match_rotations,
-	#: natural_matches, match_count, matches, deck) -- there is no separate set of
-	#: module globals to alias.  The view functions read/write ``model.X``.
-	model = BoardModel(card_list, GRID_ROWS, GRID_COLS, void_cells)
-
-	#: Card faces, generated lazily on first reveal and cached here; owns the lock that
-	#: web workers share.  Index = card number.  See :mod:`pasyans.faces`.
-	_faces = FaceStore(model.deck_size, compositor)
-
-	#: Composes requested faces off this thread so no click ever waits on PIL;
-	#: ``_face_pump`` paints what lands.  Daemon thread -- see :class:`FaceWorker`.
-	_face_worker = FaceWorker(_faces)
+	# Game state.  Nothing is seeded here on purpose (module docstring section
+	# "RNG and the mystical connection"); what the three objects are for is documented on
+	# :class:`pasyans.app.GameState`.
+	_game = build_game_state(card_list, GRID_ROWS, GRID_COLS, void_cells, compositor)
+	model, _faces, _face_worker = _game.model, _game.faces, _game.worker
 
 	# Shared GUI card-back provider: auto-discovers ./backs/ under the web dir and
 	# --source-images (plus any --back-dir), falling back to the procedural lattice.

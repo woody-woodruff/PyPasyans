@@ -13,13 +13,21 @@ from __future__ import annotations
 
 import contextlib
 import io
+import time
 import unittest
 from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 
-from pasyans.app import AppController, format_dry_run_lines, run_self_test, start_bridge
+from pasyans.app import (
+	AppController,
+	GameState,
+	build_game_state,
+	format_dry_run_lines,
+	run_self_test,
+	start_bridge,
+)
 from pasyans.backs import BackAssigner
 from pasyans.deck import DECK_SIZE, GRID_SIZE, WedgeCompositor
 from pasyans.events import EventBus, LocalClick, RemoteClick, Reset
@@ -340,6 +348,57 @@ class SelfTestTests(unittest.TestCase):
 			)
 		self.assertEqual(rc, 0)
 		self.assertIn("self-test:", buf.getvalue())
+
+
+class _CountingCompositor:
+	"""Minimal stand-in that records which faces :class:`FaceStore` asks for."""
+
+	def __init__(self) -> None:
+		self.calls: list[int] = []
+
+	def generate_face(self, card: int):
+		self.calls.append(card)
+		return f"face-{card}"
+
+
+class TestBuildGameState(unittest.TestCase):
+	"""``build_game_state`` -- the board, its face store and the worker that fills it."""
+
+	def setUp(self) -> None:
+		self.card_list = np.array([1, 2, 3, 4, 5, 6], dtype=np.int32)
+		self.compositor = _CountingCompositor()
+
+	def test_builds_the_three_objects_for_the_requested_layout(self):
+		state = build_game_state(self.card_list, 2, 3, {(0, 0)}, self.compositor)
+
+		self.assertIsInstance(state, GameState)
+		self.assertEqual(state.model.spread.shape, (3, 2))  # model indexes spread[x, y]
+		self.assertEqual(state.model.deck_size, len(self.card_list))
+		self.assertEqual(state.model.void_cells, {(0, 0)})
+		self.assertEqual(state.faces.deck_size, len(self.card_list))
+
+	def test_nothing_is_composed_at_build_time(self):
+		# Every face stays lazy so no click ever waits on PIL; the pump paints what lands.
+		state = build_game_state(self.card_list, 2, 3, set(), self.compositor)
+
+		self.assertIsNone(state.faces.get(0))
+		self.assertEqual(self.compositor.calls, [])
+
+	def test_worker_fills_the_same_store_it_was_built_with(self):
+		# The pump reads store and worker as a pair, so they must not be two stores.
+		state = build_game_state(self.card_list, 2, 3, set(), self.compositor)
+		state.worker.request(0)
+
+		face = None
+		for _ in range(100):
+			face = state.faces.get(0)
+			if face is not None:
+				break
+			time.sleep(0.02)
+
+		self.assertEqual(face, "face-0")
+		self.assertEqual(self.compositor.calls, [0])
+		# No teardown of the worker: like the app itself it is a daemon parked on its queue.
 
 
 if __name__ == "__main__":

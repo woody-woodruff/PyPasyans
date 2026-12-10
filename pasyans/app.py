@@ -58,6 +58,7 @@ from pasyans.deck import (
 	WedgeCompositor,
 )
 from pasyans.events import EventBus, RemoteClick
+from pasyans.faces import FaceStore, FaceWorker
 from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.imageio import require_readable
 from pasyans.model import BoardModel, rotation_angle
@@ -1285,3 +1286,42 @@ def prepare_deck(parser: argparse.ArgumentParser, args: argparse.Namespace) -> P
 		compositor=compositor,
 		plan=_plan,
 	)
+
+
+@dataclass(frozen=True)
+class GameState:
+	"""The three objects a board runs on, built together by :func:`build_game_state`.
+
+	``model`` is the single shared engine: it owns every board buffer outright (spread, rots,
+	org_rots, current_values, match_rotations, natural_matches, match_count, matches, deck), so
+	there is no parallel set of module globals for the view functions to alias -- they read and
+	write ``model.X``.
+
+	``faces`` holds the card faces generated lazily on first reveal, indexed by card number, and
+	owns the lock that web workers share (see :mod:`pasyans.faces`).  It starts empty so every face
+	is composed by ``worker``, which keeps PIL composition off the Tk thread: no click ever waits on
+	it, and ``_face_pump`` paints whatever has landed.  Store and worker are built as a unit
+	because the pump reads the two as a pair -- having one without the other is always a bug.
+	"""
+
+	model: BoardModel
+	faces: FaceStore
+	worker: FaceWorker
+
+
+def build_game_state(
+	card_list: np.ndarray,
+	rows: int,
+	cols: int,
+	void_cells: Collection[tuple[int, int]],
+	compositor: Any,
+) -> GameState:
+	"""Create the board model, face cache and face worker for one deal.
+
+	No seed is taken here -- intentional: the first user click seeds via ``random.seed()``, which is
+	what ties the shuffle to the player's own timing.  The store starts empty so every face is
+	composed lazily by ``worker``, keeping Tk off the composition path; ``compositor`` is passed in
+	rather than looked up because the caller already resolved it while preparing the deck.
+	"""
+	faces = FaceStore(card_list.shape[0], compositor)
+	return GameState(model=BoardModel(card_list, rows, cols, void_cells), faces=faces, worker=FaceWorker(faces))
