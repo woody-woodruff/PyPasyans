@@ -463,7 +463,7 @@ Blast radius confirmed by grep. Two independent `ID_LIMIT` definitions exist.
 
 ---
 
-## 14. Remaining increments -- the tail of `main()` (measured 2026-12-09, v0.10.0)
+## 14. Remaining increments -- the Tk tail of the entry body (re-measured 2026-12-10, after `d360657`)
 
 Everything above this section is done. This is the sequenced plan for what is left, built from measurements rather than recollection, because the numbers that had been circulating were wrong in both directions: `main()` was said to be ~468 lines with two pump armings still inline, and it is actually **424 lines / 146 statements** with **no nested functions and no inline armings**. **Every figure below comes from `python3 utils/main_anatomy.py`** (`globals`, `seams`, `exec`) -- committed tooling, because the first pass at these measurements lived in `.scratch/` and would have been gone by the time anyone needed to re-check them.
 
@@ -471,45 +471,42 @@ Everything above this section is done. This is the sequenced plan for what is le
 
 | Measurement | Value |
 |---|---|
-| `main()` size | lines 911-1337 = 427 lines, **62 top-level statements**, **146 statements as coverage tracks them** |
-| Nested functions inside `main()` | **0** -- nothing captures locals, so any contiguous block can move as-is |
-| `global` statement | lines 917-965, **49 lines declaring 50 unique names = ~12% of the function** |
-| Names that genuinely must stay global | **24**: `_app`, `_bridge`, `_debug_text`, `_face_worker`, `_faces`, `_loading_overlay`, `_pairing_store`, `_seed_var`, `_status_bar`, `_status_matches`, `_status_msg`, `_status_revealed`, `_web_server`, `card_defs`, `card_list`, `card_size`, `compositor`, `frm`, `mat_border`, `model`, `pimages`, `root`, plus `GRID_COLS`/`GRID_ROWS` (module constants main re-binds) |
-| Names droppable from the declaration | **26**: `_details_btn`, `_parser`, `args`, `bttn_spread`, `c`, `cols`, `container`, `f`, `face`, `faces`, `gap`, `h`, `header_frm`, `i`, `on_disk`, `out`, `plan`, `pool`, `r`, `rows`, `sheet`, `status_frm`, `t0`, `w`, `x_scrollbar`, `y_scrollbar` |
-| Statements executed by pytest alone | **49/146 (33%)**, deepest line 1150 |
-| Statements executed by one real GUI launch | **68/146 (46%)**, deepest line 1333 -- measured by launching `pasyans4.py` once under coverage (`utils/main_coverage_probe.sh`; note that `make gui-smoke` itself collects no data), so it includes the bridge, the pump arming and the quit path that nothing else executes. |
-| Union of the two | **90/146 (61%)** |
+| Entry body | `run(args)`, lines 907-1152 = **246 lines**, **47 top-level statements** -- it was `main()` at 427 lines / 62 statements until `d360657` moved deck prep into `pasyans/app.py` and the CLI modes into `pasyans/cli.py`; `main()` is now a seven-line wrapper |
+| Nested functions inside `run()` | **0** -- nothing captures locals, so any contiguous block can move as-is |
+| `global` statement | lines 916-939, **24 lines declaring 23 unique names** -- down from 49 lines / 50 names before the drop passes (`fc7ffb3`) and the deck-prep extraction (`b88a026`) |
+| must stay global | **22**: `_app`, `_bridge`, `_debug_text`, `_face_worker`, `_faces`, `_loading_overlay`, `_pairing_store`, `_seed_var`, `_status_bar`, `_status_matches`, `_status_msg`, `_status_revealed`, `_web_server`, `card_defs`, `card_list`, `card_size`, `compositor`, `frm`, `mat_border`, `model`, `pimages`, `root` |
+| droppable | **1**: `plan` -- written by `run()`, read nowhere else at module level |
+| pytest alone | **32/69 (46%)** of its statements, deepest line 1001 |
+| one real GUI launch | **51/69 (73%)**, deepest line 1148 -- reaches the mainloop and returns via Quit |
+| union | **65/69 (94%)** -- four statements are executed by no verification layer at all |
 
-**How this was derived, and why the method matters.** A name has to stay in the declaration iff `main()` *writes* it and some other scope resolves that name to module level -- a name `main()` merely reads never needed declaring at all. Naive name scanning gets this badly wrong in both directions: counting every `ast.Name` outside `main()` inflates the keep-list with unrelated locals in other functions (`plan`, `rows`, `w`, `c`, `r` are all pure `main()` locals), while ignoring dynamic access loses `compositor`, which `pasyans4.py:347` reaches through `globals().get("compositor")`. Use `symtable` plus an explicit sweep for `globals()[...]`/`globals().get(...)`, and separately grep the tests for `setattr(pasyans4, "<name>", ...)` -- none of the 26 appear there today, which is what makes step 1 below safe.
+**How this was derived, and why the method matters.** A name has to stay in the declaration iff `main()` *writes* it and some other scope resolves that name to module level -- a name `main()` merely reads never needed declaring at all. Naive name scanning gets this badly wrong in both directions: counting every `ast.Name` outside `main()` inflates the keep-list with unrelated locals in other functions (`plan`, `rows`, `w`, `c`, `r` are all pure `main()` locals), while ignoring dynamic access loses `compositor`, which `_debug_dump` resolves through `globals().get("compositor")`. Use `symtable` plus an explicit sweep for `globals()[...]`/`globals().get(...)`, and separately grep the tests for `setattr(pasyans4, "<name>", ...)` -- none of the 26 appear there today, which is what makes step 1 below safe. Re-run over `run()` on 2026-12-10 the same sweep leaves exactly one droppable name (`plan`); the other 22 are genuinely read across scopes.
 
 ### 14.2 Extraction seams, ranked by how much has to cross
 
-Crossing cost = distinct globals read or written on *both* sides of the cut. Measured at every blank-line boundary:
+Crossing cost = distinct globals read or written on *both* sides of the cut.
 
-Measured at every boundary between `main()`'s top-level statements (`utils/main_anatomy.py seams`). Crossing = distinct `global` names used on both sides, i.e. what a signature or context object would have to carry.
+Measured at every boundary between the entry body's top-level statements (`utils/main_anatomy.py seams`). Crossing = distinct `global` names used on both sides, i.e. what a signature or context object would have to carry:
 
 | Block starts at line | Crossing | What it does | Verdict |
 |---|---|---|---|
-| 958 | **0** | everything before it is docstring + `global` | free -- the declaration itself is the first thing removable |
-| 959 | 1 | `_parser = build_parser()` | free |
-| 973 / 975 | 3-4 | grid/deck sizing from argv | cheap |
-| 984 / 994 | 4 | `--void-file` JSON load, then `--void` handling | cheap |
-| 1005 | 4 | `--slot-img-file` JSON load | cheap |
-| 1022 / 1027 / 1033 | 3 | default void images, source-dir discovery, bundled fallback | cheap |
-| 1051 / 1052 | 3-4 | card size and border defaults | cheap |
-| 1062 / 1065 / 1068 | 4-5 | defs CSV lookup, card list, `load_card_defs` | medium |
-| 1075 | 6 | `WedgeCompositor(...)` construction | medium |
-| ~1124 onward (back half of `main()`) | **0-12** | the GUI tail (39 boundaries) | see the warning below |
+| 945-965 | **0** | `configure_logging`, then the `prepare_deck` call and unpacking `_deck` into locals | free -- the whole front matter crosses nothing |
+| 966-969 | 1-3 | `mat_border`, `card_list`, `card_defs`, `compositor` out of `_deck` | cheap, one name each |
+| 971 / 976 / 989 / 997 | 4 | the CLI-mode dispatch: `--dry-run`, `--self-test`, `--list-sources`, `--dump-cards` | cheap -- the modes themselves already live in `pasyans/cli.py` |
+| 1009 | 4 | `build_shell(on_close=quit_clicked)` | the best cut in the front half |
+| 1030 onward | **0-8** | the Tk tail: body panel, buttons, status bar, bridge start, mainloop (19 boundaries) | see the warning below |
+| 1144 / 1147 / 1148 | 1 | `_arm_signal_handlers()`, `root.after(FACE_PUMP_MS, _face_pump)`, `root.mainloop()` | teardown is nearly free |
+| 1152 | **0** | `_shutdown_bridge()` | free |
 
-**Read the tail number carefully.** Global-crossing there tops out around 12, which looks affordable and is misleading: those blocks also hand each other dozens of *non*-global locals (`frm`, `rows`, widget handles), and this metric deliberately ignores those because they are not in the declaration. The tail is expensive because of that local plumbing, not because of the globals -- which is exactly why step 5 says context object rather than longer parameter lists.
+**Read the tail number carefully.** It fell from ~12 to 8 once the deck prep left, which looks like progress and is only half progress: global-crossing is no longer the obstacle, but those blocks still hand each other widget handles and status-bar plumbing that are *not* globals (`frm`, `mat_border`, `_status_*`, the button row), so a plain move still has no honest signature. The tail is now roughly 123 lines (1030-1152) rather than 250, and the shape argues for an explicit GUI-state object over a mechanical relocation.
 
 ### 14.3 Order of work
 
-1. **Dissolve the `global` statement first.** Drop the 26 unnecessary names, keeping the 24 listed above (**including `compositor`**, whose requirement is dynamic and easy to miss). Zero behaviour change, deletes ~20 lines of the largest single object in the function, and until it is trimmed every later extraction has to re-derive which names matter. Verify with mypy plus `make gui-smoke`.
-2. **Fix teardown before touching anything around it.** **Resolved 2026-12-09**, taking the first option: `quit_clicked()` now calls `_shutdown_bridge()` itself before `root.destroy(); sys.exit(69)`, so a browser no longer stares at a dead socket, and the call at the end of `main()` remains as an idempotent fallback for any exit that does not route through Quit. `docs/TechDesign/04-Web-Bridge-Server.md` §11 now documents that order (the restructured design docs had dropped the shutdown paragraph entirely; it is restored there). Guarded twice: `utils/tests/test_entrypoint.py` asserts stop-before-destroy, and `make gui-smoke` observes it live (`[gui-smoke] teardown: shutdown -> close -> destroy`). Line-number references in this section were re-measured the same day.
-3. **Extract the four cheap front seams** (975 / 984 / 994 / 1005): argument handling, void/slot JSON loading, source discovery, bundled fallback. Each crosses 4-6 names, so they become plain module-level functions taking `args` and returning values -- no controller state needed. These are also the paths pytest already covers well, so each lands with a real regression net.
-4. **Then the medium seams** (pre-flight images, back art, card defs, dump-cards), which mostly want to live next to their existing homes in `pasyans/images.py` / `pasyans/faces.py` rather than in `app.py`.
-5. **Then** the GUI tail (the back half of `main()`, §14.2), at ~12 crossing globals -- still the expensive part, because of the local plumbing rather than the declaration (§14.2), and gated on step 3.
+1. **Dissolve the `global` statement first.** Drop the 26 unnecessary names, keeping the 24 listed above (**including `compositor`**, whose requirement is dynamic and easy to miss). Zero behaviour change, deletes ~20 lines of the largest single object in the function, and until it is trimmed every later extraction has to re-derive which names matter. Verify with mypy plus `make gui-smoke`. **Done 2026-12-10** (`fc7ffb3`), but 20 names rather than 26: recounting under the rule above left 24 required, and only 20 of the remainder were provably dead -- the rest were declared *and* written by nested callbacks, which name-scanning misreads as shared. Their write-only assignment lines went too.
+2. **Fix teardown before touching anything around it.** **Resolved 2026-12-09**, taking the first option: `quit_clicked()` now calls `_shutdown_bridge()` itself before `root.destroy(); sys.exit(69)`, so a browser no longer stares at a dead socket, and the call at the end of `main()` remains as an idempotent fallback for any exit that does not route through Quit. `docs/TechDesign/04-Web-Bridge-Server.md` §11 now documents that order (the restructured design docs had dropped the shutdown paragraph entirely; it is restored there). Guarded twice: `utils/tests/test_entrypoint.py` asserts stop-before-destroy, and `make gui-smoke` observes it live (`[gui-smoke] teardown: shutdown -> close -> destroy`). Line-number references in this section were re-measured the same day. Everything after this step is where the work moved on 2026-12-10.
+3. **Extract the four cheap front seams** (975 / 984 / 994 / 1005): argument handling, void/slot JSON loading, source discovery, bundled fallback. Each crosses 4-6 names, so they become plain module-level functions taking `args` and returning values -- no controller state needed. These are also the paths pytest already covers well, so each lands with a real regression net. **Done 2026-12-10**, though not as four seams: the whole front region went in one piece as `app.prepare_deck(parser, args) -> PreparedDeck` (`b88a026`), because splitting it into four would have meant threading `void_cells` between them anyway. It crossed 12 names, not 4-6 -- the estimate was low by the size of the bundle.
+4. **Then the medium seams** (pre-flight images, back art, card defs, dump-cards), which mostly want to live next to their existing homes in `pasyans/images.py` / `pasyans/faces.py` rather than in `app.py`. **Partly done 2026-12-10**: `--dump-cards` moved to `app.dump_card_faces` (`7aa186c`) and card-defs loading travelled inside `prepare_deck`, both into `app.py` rather than beside their siblings -- `app.py` had already become where `main()` leftovers go (`run_self_test`, `format_dry_run_lines`), so consistency pointed there instead. Pre-flight images and back art are still inline in `run()`.
+5. **GUI tail** -- not started, and still the expensive part, though smaller than it was. `run()` is 246 lines and everything from line 1030 down is Tk widget assembly plus the callbacks that reach into its locals: re-measured 2026-12-10, 19 boundaries costing 0-8 names each, worst just before line 1089 at 8. Fewer globals cross now, but a cut still drags widget handles and status-bar plumbing, so it wants an explicit GUI-state object (or the controller from step 4) rather than a mechanical move.
 
 ### 14.4 Verification recipe per increment
 
