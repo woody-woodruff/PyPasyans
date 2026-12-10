@@ -25,6 +25,7 @@ import tkinter as tk
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 from tkinter import ttk
 from typing import Any, NamedTuple, Protocol
 
@@ -1030,3 +1031,59 @@ def format_dry_run_lines(plan: Sequence[Any] | None, seed: int | None) -> list[s
 	for i, ids in enumerate(plan):
 		lines.append(f"  face {i:2d}   T{ids[0]:+4d}  R{ids[1]:+4d}  B{ids[2]:+4d}  L{ids[3]:+4d}")
 	return lines
+
+
+def format_source_inventory_lines(source_images: Path, deck_size: int) -> list[str]:
+	"""Lines for ``--list-sources``: how many sources a directory actually yields.
+
+	Moved verbatim from ``main()``. Loading the pool still warns about rejected images on
+	stderr -- that noise is the point of the mode, so it is not captured here. The short-count
+	note is kept because a directory that parses is not the same as one that composes: the
+	generator needs ``2 * deck_size`` distinct faces before a deal is possible at all.
+	"""
+	from pasyans import compose as _cs
+
+	pool = _cs.load_pool(source_images)
+	on_disk = len(list(source_images.glob("*.png")))
+	lines = [
+		f"{source_images}: {len(pool)} sources accepted",
+		f"{on_disk} png files on disk, {len(pool)} accepted, {on_disk - len(pool)} skipped or duplicate-numbered",
+	]
+	if len(pool) < 2 * deck_size:
+		lines.append(f"NOTE: a sibling-free deck of {deck_size} cards needs {2 * deck_size} distinct images; have {len(pool)}.")
+	return lines
+
+
+def dump_card_faces(*, compositor: Any, out: Path, grid_size: int) -> str:
+	"""Write every face, a contact sheet and the card back into ``out``; return the report line.
+
+	Moved verbatim from ``main()``. Faces come off ``compositor.generate_face`` -- the engine's
+	own path, labelled by ``compose.label_card`` -- rather than being grabbed off screen, which is
+	what makes the dump reproducible without a window. The caller has already established that a
+	deck exists in memory; ``out`` is created here because writing it is this function's job.
+	"""
+	import time as _time
+
+	from pasyans import compose as _cs
+
+	out.mkdir(parents=True, exist_ok=True)
+	t0 = _time.time()
+	faces = []
+	for i in range(len(compositor.plan)):
+		face = compositor.generate_face(i).convert("RGB")  # the engine's own path
+		_cs.label_card(face, compositor.plan[i]).save(out / f"face-{i:02d}.png")
+		faces.append(face)
+	cols, gap = grid_size, 8
+	w, h = faces[0].size
+	rows = len(faces) // cols
+	sheet = Image.new(
+		"RGB",
+		(cols * w + (cols + 1) * gap, rows * h + (rows + 1) * gap),
+		(24, 20, 34),
+	)
+	for i, f in enumerate(faces):
+		r, c = divmod(i, cols)
+		sheet.paste(f, (gap + c * (w + gap), gap + r * (h + gap)))
+	sheet.save(out / "sheet.png")
+	compositor.generate_back().save(out / "back.png")
+	return f"wrote {len(faces)} faces + sheet.png + back.png to {out} in {_time.time() - t0:.1f}s"

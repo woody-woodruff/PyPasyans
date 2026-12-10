@@ -139,7 +139,6 @@ from tkinter import filedialog
 # Third-party
 # ---------------------------------------------------------------------------
 import numpy as np
-from PIL import Image
 
 from pasyans import backs as _backs
 from pasyans.app import (
@@ -156,7 +155,9 @@ from pasyans.app import (
 	clear_busy,
 	clear_labels,
 	compose_match_face,
+	dump_card_faces,
 	format_dry_run_lines,
+	format_source_inventory_lines,
 	paint_rotation,
 	render_label_table,
 	run_self_test,
@@ -929,21 +930,16 @@ def main() -> None:
 		_status_msg, \
 		_status_revealed, \
 		_web_server, \
-		c, \
 		card_defs, \
 		card_list, \
 		card_size, \
 		compositor, \
-		face, \
 		frm, \
 		mat_border, \
 		model, \
 		pimages, \
 		plan, \
-		r, \
-		root, \
-		rows, \
-		w
+		root
 
 	_parser = build_parser()
 	args = parse_args(_parser)
@@ -1111,50 +1107,16 @@ def main() -> None:
 		if args.source_images is None:
 			print("--list-sources needs --sources <dir>", file=sys.stderr)
 			raise SystemExit(2)
-		from pasyans import compose as _cs
-
-		pool = _cs.load_pool(args.source_images)  # rejections are warned on stderr
-		print(f"{args.source_images}: {len(pool)} sources accepted")
-		on_disk = len(list(args.source_images.glob("*.png")))
-		print(f"{on_disk} png files on disk, {len(pool)} accepted, {on_disk - len(pool)} skipped or duplicate-numbered")
-		if len(pool) < 2 * deck_size:
-			print(f"NOTE: a sibling-free deck of {deck_size} cards needs {2 * deck_size} distinct images; have {len(pool)}.")
+		for _line in format_source_inventory_lines(args.source_images, deck_size):
+			print(_line)
 		raise SystemExit(0)
 
 	if args.dump_cards:
 		plan = getattr(compositor, "plan", None)
 		if plan is None:
-			print(
-				"--dump-cards needs --sources <dir> so a deck exists in memory",
-				file=sys.stderr,
-			)
+			print("--dump-cards needs --sources <dir> so a deck exists in memory", file=sys.stderr)
 			raise SystemExit(2)
-		import time as _time
-
-		from pasyans import compose as _cs
-
-		out = args.dump_cards
-		out.mkdir(parents=True, exist_ok=True)
-		t0 = _time.time()
-		faces = []
-		for i in range(len(compositor.plan)):
-			face = compositor.generate_face(i).convert("RGB")  # the engine's own path
-			_cs.label_card(face, plan[i]).save(out / f"face-{i:02d}.png")
-			faces.append(face)
-		cols, gap = GRID_SIZE, 8
-		w, h = faces[0].size
-		rows = len(faces) // cols
-		sheet = Image.new(
-			"RGB",
-			(cols * w + (cols + 1) * gap, rows * h + (rows + 1) * gap),
-			(24, 20, 34),
-		)
-		for i, f in enumerate(faces):
-			r, c = divmod(i, cols)
-			sheet.paste(f, (gap + c * (w + gap), gap + r * (h + gap)))
-		sheet.save(out / "sheet.png")
-		compositor.generate_back().save(out / "back.png")
-		print(f"wrote {len(faces)} faces + sheet.png + back.png to {out} in {_time.time() - t0:.1f}s")
+		print(dump_card_faces(compositor=compositor, out=args.dump_cards, grid_size=GRID_SIZE))
 		raise SystemExit(0)
 
 	############################################################################################################################
