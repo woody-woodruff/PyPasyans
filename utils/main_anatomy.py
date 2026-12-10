@@ -125,7 +125,7 @@ def cmd_seams() -> None:
 	declared = set(_declared(main))
 
 	body = [s for s in main.body if not isinstance(s, (ast.Global, ast.Pass))]
-	print(f"main() = lines {start}-{end} ({end - start + 1} lines, {len(body)} top-level statements)")
+	print(f"{main.name}() = lines {start}-{end} ({end - start + 1} lines, {len(body)} top-level statements)")
 	nested = [n.name for n in ast.walk(main) if isinstance(n, ast.FunctionDef) and n is not main]
 	print(f"nested functions: {nested or 'none'}  (none means no closure-capture problem)")
 
