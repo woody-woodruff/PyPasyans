@@ -146,10 +146,8 @@ from pasyans.app import (
 	BodyCallbacks,
 	Bridge,
 	StatusBar,
-	attach_content_to_canvas,
 	build_base_images,
-	build_body,
-	build_debug_panel,
+	build_board,
 	build_game_state,
 	build_shell,
 	build_status_bar,
@@ -1060,10 +1058,10 @@ def run(args: argparse.Namespace) -> None:
 	############################################################################################################################
 
 	# ---------------------------------------------------------------------------
-	# Card grid + control bar (built by :func:`pasyans.app.build_body`)
+	# Card grid, control bar and debug transcript (pasyans.app.build_board)
 	# ---------------------------------------------------------------------------
 	store = _pairing_store  # local alias: mypy keeps the None-guard inside the closure below
-	body = build_body(
+	_widgets = build_board(
 		shell,
 		rows=GRID_ROWS,
 		cols=GRID_COLS,
@@ -1081,18 +1079,10 @@ def run(args: argparse.Namespace) -> None:
 			friends=(lambda: open_pairing_dialog(root, store, _web_server)) if store is not None else None,
 			quit=quit_clicked,
 		),
+		debug=args.debug,
 	)
-	# by _debug_dump() on every card click.  Disabled for typing; _debug_dump
-	# enables it only for the duration of each insert.
-	# ---------------------------------------------------------------------------
-	# Read-only transcript that _debug_dump() appends to on every card click; None without
-	# --debug, which is what keeps the dumper silent.
-	_debug_text = build_debug_panel(frm, row=body.control_row + 2, columnspan=GRID_COLS, visible=args.debug)
-
-	# ---------------------------------------------------------------------------
-	# Embed the finished body in the scrollable canvas (must be last)
-	# ---------------------------------------------------------------------------
-	attach_content_to_canvas(shell)
+	body = _widgets.body
+	_debug_text = _widgets.debug_text  # read-only transcript; None without --debug keeps the dumper silent
 
 	# ---------------------------------------------------------------------------
 	# Web bridge (D12: starts only when --port is supplied; otherwise no web

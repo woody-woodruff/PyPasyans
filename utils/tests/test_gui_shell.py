@@ -14,11 +14,13 @@ import unittest
 from tkinter import ttk
 
 from pasyans.app import (
+	BoardWidgets,
 	BodyCallbacks,
 	BodyWidgets,
 	CommandFn,
 	UiShell,
 	attach_content_to_canvas,
+	build_board,
 	build_body,
 	build_debug_panel,
 	build_shell,
@@ -111,6 +113,50 @@ class BuildShellTest(unittest.TestCase):
 	def test_shell_is_immutable(self) -> None:
 		with self.assertRaises(dataclasses.FrozenInstanceError):
 			self.shell.root = None  # type: ignore[misc,assignment]
+
+
+class BuildBoardTest(unittest.TestCase):
+	"""``build_board`` -- grid, controls and transcript from one call, embedded on the way out."""
+
+	ROWS, COLS = 3, 4
+
+	def setUp(self) -> None:
+		self.shell = build_shell()
+		self.shell.root.withdraw()
+		self.clicks = _Clicks()
+		self.images = [None] * (self.ROWS * self.COLS)
+
+	def tearDown(self) -> None:
+		self.shell.root.destroy()
+
+	def _build(self, *, debug: bool = False) -> BoardWidgets:
+		return build_board(
+			self.shell,
+			rows=self.ROWS,
+			cols=self.COLS,
+			card_size=90,
+			void_cells=set(),
+			images=self.images,
+			callbacks=_callbacks(self.clicks),
+			debug=debug,
+		)
+
+	def test_grid_and_controls_come_back_together(self) -> None:
+		widgets = self._build()
+		self.assertIsNone(widgets.debug_text)
+		self.assertEqual(len(widgets.body.card_buttons), self.ROWS * self.COLS)
+
+	def test_transcript_is_gridded_below_the_control_bar(self) -> None:
+		"""Its row comes from where the bar landed, which is why it cannot be built first."""
+		widgets = self._build(debug=True)
+		text = widgets.debug_text
+		assert text is not None
+		self.assertEqual(int(text.grid_info()["row"]), widgets.body.control_row + 2)
+
+	def test_building_embeds_the_content_frame(self) -> None:
+		"""Embedding belongs to building: by the time this returns, nothing is left to grid."""
+		self._build(debug=True)
+		self.assertEqual(len(self.shell.canvas.find_all()), 1)
 
 
 if __name__ == "__main__":

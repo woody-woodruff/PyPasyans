@@ -591,6 +591,42 @@ def build_debug_panel(parent: tk.Misc, *, row: int, columnspan: int, visible: bo
 
 
 @dataclass(frozen=True)
+class BoardWidgets:
+	"""The widgets that make one board visible: the grid with its control bar, and the transcript.
+
+	*debug_text* is ``None`` unless the panel was asked for, and callers must pass that absence on
+	rather than substituting something else -- it is what tells the dump helper to stay quiet.
+	"""
+
+	body: BodyWidgets
+	debug_text: tk.Text | None
+
+
+def build_board(
+	shell: UiShell,
+	*,
+	rows: int,
+	cols: int,
+	card_size: int,
+	void_cells: Collection[tuple[int, int]],
+	images: Sequence[Any],
+	callbacks: BodyCallbacks,
+	debug: bool = False,
+) -> BoardWidgets:
+	"""Build the card grid, its control bar and the debug transcript inside *shell*, then embed them.
+
+	The three steps have an order that cannot be rearranged, which is why they live in one function
+	instead of being spelled out by every caller: the transcript is gridded relative to the row the
+	control bar ended up on, so it needs *body*, and embedding the content frame in the shell's canvas
+	measures it -- anything gridded afterwards would sit outside the scroll region.
+	"""
+	body = build_body(shell, rows=rows, cols=cols, card_size=card_size, void_cells=void_cells, images=images, callbacks=callbacks)
+	debug_text = build_debug_panel(shell.content_frame, row=body.control_row + 2, columnspan=cols, visible=debug)
+	attach_content_to_canvas(shell)
+	return BoardWidgets(body=body, debug_text=debug_text)
+
+
+@dataclass(frozen=True)
 class StatusBar:
 	"""The strip along the bottom of the window, built by :func:`build_status_bar`.
 
