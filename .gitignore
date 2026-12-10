@@ -12,6 +12,7 @@ dist/
 sessions/pasyans_*.json
 
 # scratch / OS cruft
+.scratch/
 out.txt
 .coverage
 .coverage.*
