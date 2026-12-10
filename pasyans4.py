@@ -126,6 +126,7 @@ if _sys.version_info < (3, 12):  # noqa: UP036 -- guard is intentional; catches 
 # Standard library
 # ---------------------------------------------------------------------------
 
+import argparse
 import json
 import pathlib
 import random
@@ -903,12 +904,14 @@ def _shutdown_bridge() -> None:
 		_web_server = None
 
 
-def main() -> None:
-	"""Build the deck, construct the GUI, and run the Tk mainloop.
+def run(args: argparse.Namespace) -> None:
+	"""Build the deck, construct the GUI and drive the Tk mainloop for parsed ``args``.
 
-	Only state that another scope resolves by name is declared global -- the Tk
-	callbacks above read those at call time. Everything else main() touches is
-	local to it now.
+	Everything that used to be reached only by running the script is now callable: hand it an
+	argument namespace -- from :func:`parse_args`, from a config file, or built directly in a
+	test -- and it prepares the deck, opens the window and blocks until the loop ends. State
+	that another scope resolves by name is still published to module globals below, because the
+	Tk callbacks read those at call time.
 	"""
 	global \
 		_app, \
@@ -935,9 +938,6 @@ def main() -> None:
 		plan, \
 		root
 
-	_parser = build_parser()
-	args = parse_args(_parser)
-
 	# Route the package's diagnostics (deck build, defs loading, web bridge) to
 	# stdout/stderr.  Library modules log via pasyans.log; the app configures here.
 	# Console level from --log-level / config 'log-level'; optional rotating log
@@ -949,7 +949,11 @@ def main() -> None:
 		backup_count=args.log_backup_count,
 	)
 
-	_deck = prepare_deck(_parser, args)
+	# A parser is rebuilt here purely so prepare_deck can render its one usage-style error
+	# (--void with a bad pair) exactly as argparse did when main() owned the parser; nothing is
+	# re-parsed.
+	_deck = prepare_deck(build_parser(), args)
+
 	GRID_ROWS, GRID_COLS = _deck.grid_rows, _deck.grid_cols
 	deck_size = _deck.deck_size
 	# The live dicts are cleared before republishing so a second call (a test driving main()
@@ -1157,6 +1161,15 @@ def _event_pump() -> None:
 	"""
 	_app.step()  # type: ignore[union-attr]  # scheduled only while the bridge is up
 	root.after(EVENT_PUMP_MS, _event_pump)
+
+
+def main() -> None:
+	"""Console entry point: turn ``sys.argv`` into an argument namespace and run it.
+
+	Kept thin on purpose -- ``pypasyans`` in ``pyproject.toml`` points here, and anything that
+	already has an argument namespace should call :func:`run` instead.
+	"""
+	run(parse_args(build_parser()))
 
 
 if __name__ == "__main__":

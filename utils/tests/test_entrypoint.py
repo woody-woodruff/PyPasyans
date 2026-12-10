@@ -207,3 +207,30 @@ def test_list_sources_counts_the_fixture_pool(capsys, monkeypatch):
 	out = capsys.readouterr().out
 	assert code == 0
 	assert "sources accepted" in out
+
+
+def test_main_parses_argv_and_delegates_to_run(monkeypatch):
+	"""``main()`` must be argv parsing plus one hand-off to ``run(args)``.
+
+	The modular refactor's endpoint: everything after argument parsing lives in ``run``, so an
+	embedded launcher can build its own namespace without faking ``sys.argv``. This pins that
+	contract -- ``main`` receives nothing itself, and what it forwards is exactly what
+	``parse_args`` makes of argv.
+	"""
+	import argparse
+	import sys
+
+	import pasyans4
+	from pasyans.cli import build_parser, parse_args
+
+	captured: list[argparse.Namespace] = []
+	monkeypatch.setattr(pasyans4, "run", captured.append)
+	monkeypatch.setattr(sys, "argv", ["pypasyans", "--size", "120"])
+
+	pasyans4.main()
+
+	assert len(captured) == 1, f"main() called run {len(captured)} times; expected exactly once"
+	expected = parse_args(build_parser())
+	got = captured[0]
+	assert got.size == expected.size == 120
+	assert got.rows == expected.rows and got.cols == expected.cols
