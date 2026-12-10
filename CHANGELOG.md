@@ -6,8 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-09
+
 ### Added
 
+- **Animated card backs move on the Tk board.** A multi-frame GIF used to arrive as its
+  first frame and sit there: the frames were decoded, sized and registered for the browser,
+  but Tk only ever wore one picture. Backs now animate in place -- each cell holds its own
+  loop position, advanced by a single shared timer that ticks only while animated backs are
+  actually on the table, so a deal of static backs costs nothing. The per-deal artwork
+  assignment is kept out of the compositor, which is deliberately stateless, and lives beside
+  the board instead. Card *faces* do not animate yet; they need frames through the composition
+  path, tracked separately.
+- **The setup wizard lets you choose card-back artwork** instead of always taking the
+  procedural pattern: it scans the sources tree for folders whose pictures look like backs,
+  offers them alongside the generated pattern, and carries the choice into the command it
+  builds.
 - **Card faces are composed on a background thread.** A newly revealed card used to
   stop the window for as long as PIL needed to draw its face. Reveals now hand the card
   index to `pasyans.faces.FaceWorker` -- one daemon worker over a request queue -- and
@@ -18,6 +32,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   face fails to compose logs its reason and keeps the overlay as an honest marker. The
   worker thread dies with the process by design -- a half-composed face is worthless
   across a shutdown.
+- **A smoke gate that really runs `main()`.** `make gui-smoke` launches the app on an
+  OS-assigned port, waits for `/health`, confirms the operator queue is empty, closes the
+  window with SIGTERM and requires the exit code the quit path is supposed to produce; where
+  there is no window server it says so and skips, which is why it stays out of CI. Two
+  measuring tools came with it: `python3 utils/main_anatomy.py` reports what still has to stay
+  global in `main()` and what each extraction seam would carry across, and
+  `./utils/main_coverage_probe.sh` measures how far the unit tests and one real launch each
+  reach into it -- the figures now quoted in the refactor plan.
 
 ### Changed
 
@@ -38,6 +60,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bundled `pasyans/web/favicon.ico`, which PIL opens but cannot load, is covered as a live
   regression rather than a synthetic fixture.
 
+
+## [0.9.0] - 2026-12-03
 
 ### Added
 

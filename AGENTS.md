@@ -1,7 +1,7 @@
 # AGENTS.md — Working Guide for PyPasyans
 
-**Version:** 0.9.0
-**Last updated:** 2026-12-03
+**Version:** 0.10.0
+**Last updated:** 2026-12-09
 **Status:** Living document — update whenever architecture, conventions, or the gate change.
 
 > This file encapsulates everything an AI agent (or new contributor) needs to work on
