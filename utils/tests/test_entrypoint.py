@@ -5,7 +5,7 @@ The packaged script is ``pypasyans = "pasyans4:main"`` (pyproject [project.scrip
 ``pasyans4.py`` is excluded from mypy, and the linters only *parse* imports rather
 than execute them, so an import-time break in the GUI module would otherwise only
 surface at launch.  Importing the module headlessly is safe: Tk is instantiated
-only inside ``main()``, never at import time.
+only inside ``run(args)``, never at import time.
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ def test_quit_clicked_stops_the_bridge_before_destroying_the_window(monkeypatch)
 			events.append("destroy")
 
 	monkeypatch.setattr(pasyans4, "_web_server", _FakeServer())
-	# `root` exists only once main() has built the window, so it may be absent here.
+	# `root` exists only once run(args) has built the window, so it may be absent here.
 	monkeypatch.setattr(pasyans4, "root", _FakeRoot(), raising=False)
 	with pytest.raises(SystemExit) as excinfo:
 		pasyans4.quit_clicked()

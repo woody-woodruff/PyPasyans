@@ -1,10 +1,10 @@
 #!/bin/sh
-# GUI smoke test -- the only thing in this repo that runs main() end to end.
+# GUI smoke test -- the only thing in this repo that runs run(args) end to end.
 #
-# Why this exists: pasyans4.py builds its whole board inside main(), and no pytest
+# Why this exists: pasyans4.py builds its whole board inside run(args), and no pytest
 # case reaches past argument parsing there (the file sits near 30% covered, with the
 # board-build / web-bridge / pump / teardown tail never executed by the suite).  Every
-# extraction increment against main() therefore lands blind unless something actually
+# extraction increment against run(args) therefore lands blind unless something actually
 # launches the app.  This does, and checks four things:
 #
 #   1. the process starts and the Tk window comes up without a traceback
@@ -105,4 +105,4 @@ grep -q 'Traceback (most recent call last)' "$LOG" && fail "traceback in the app
 grep -qi '\[web\] bridge listening' "$LOG" || fail "log never reported the bridge starting"
 
 rm -f "$LOG"
-printf 'PASS: main() came up, served, and shut down clean\n'
+printf 'PASS: run(args) came up, served, and shut down clean\n'

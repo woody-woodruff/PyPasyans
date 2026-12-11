@@ -201,7 +201,7 @@ from pasyans.webserver import PairingStore
 __all__: list[str] = []  # nothing is intended to be imported from this module
 
 #: Board geometry (rows x cols).  Defaults to a square GRID_SIZE grid and is
-#: overwritten from --rows/--cols in main().  Independent of DECK_SIZE: cards
+#: overwritten from --rows/--cols in run(args).  Independent of DECK_SIZE: cards
 #: run out (cells > cards) or go unused (cards > cells).
 GRID_ROWS: int = DEFAULT_GRID_ROWS
 GRID_COLS: int = DEFAULT_GRID_COLS
@@ -212,7 +212,7 @@ GRID_COLS: int = DEFAULT_GRID_COLS
 NATURAL_COLOR = (128, 0, 128)
 nat_border: int = 3
 
-#: Cells excluded from play via ``--void`` (normalised in main()).  A set of
+#: Cells excluded from play via ``--void`` (normalised in run(args)).  A set of
 #: ``(x, y)`` tuples; void cells never hold a card.  They show the bundled rain
 #: image (:data:`~pasyans.backs.DEFAULT_VOID_IMAGE_NAME`) unless an explicit
 #: ``--slot-img`` covers them -- see :func:`~pasyans.cli.default_void_slot_images`.
@@ -273,28 +273,28 @@ def _update_status() -> None:
 # Debug dump helpers
 ############################################################################################################################
 
-#: Status strip (created in ``main()``; ``None`` until then).  The busy bar hangs off this.
+#: Status strip (created in ``run(args)``; ``None`` until then).  The busy bar hangs off this.
 _status_bar: StatusBar | None = None
 
-#: Debug text widget (created in ``main()``; ``None`` until then).
+#: Debug text widget (created in ``run(args)``; ``None`` until then).
 _debug_text: tk.Text | None = None
 
-#: Web bridge pairing store + server (created in ``main()`` only when
+#: Web bridge pairing store + server (created in ``run(args)`` only when
 #: ``--port`` is supplied; ``None`` means the web layer is off).  The operator
 #: approval dialog reads the store to list/approve/deny pending friends.
 _pairing_store: "PairingStore | None" = None
 _web_server = None
 #: Everything the web layer needs installed as one unit -- server, store, bus, controller
-#: (see :func:`pasyans.app.start_bridge`).  Set in ``main()`` only when ``--port`` is given;
+#: (see :func:`pasyans.app.start_bridge`).  Set in ``run(args)`` only when ``--port`` is given;
 #: ``None`` means there is no loop to notify and version stamping is a no-op.
 _bridge: "Bridge | None" = None
 #: The pump itself, so callbacks can wake it after stamping a model version.
 _app: "AppController | None" = None
-# Owned by main(): set from the status bar once the shell exists.
+# Owned by run(args): set from the status bar once the shell exists.
 _status_msg: "tk.StringVar"
 
 #: Native-resolution PIL faces, composed the first time a card is revealed and shared with
-#: the web bridge's HTTP worker threads.  Owned by main(); see :mod:`pasyans.faces` for why
+#: the web bridge's HTTP worker threads.  Owned by run(args); see :mod:`pasyans.faces` for why
 #: this is one object with its own lock rather than a list plus a module-level lock.
 _faces: "FaceStore"
 #: Composes faces off the UI thread once :func:`main` builds it; ``_face_pump`` paints
@@ -360,7 +360,7 @@ def quit_clicked() -> None:
 	the only way the loop ends -- the close box (``WM_DELETE_WINDOW``), the Quit button and
 	SIGINT/SIGTERM all arrive here -- so a caller that merely returned from ``mainloop`` would
 	leave the server answering browser requests whose widgets had already been destroyed.
-	:func:`_shutdown_bridge` is idempotent, so the fallback at the end of :func:`main` stays
+	:func:`_shutdown_bridge` is idempotent, so the fallback in :func:`run_gui_loop`'s teardown stays
 	harmless if some future path does return instead.
 	"""
 	_shutdown_bridge()
@@ -981,13 +981,13 @@ def run(args: argparse.Namespace) -> None:
 	)
 
 	# A parser is rebuilt here purely so prepare_deck can render its one usage-style error
-	# (--void with a bad pair) exactly as argparse did when main() owned the parser; nothing is
+	# (--void with a bad pair) exactly as argparse did before the parser moved out to ``build_parser``; nothing is
 	# re-parsed.
 	_deck = prepare_deck(build_parser(), args)
 
 	GRID_ROWS, GRID_COLS = _deck.grid_rows, _deck.grid_cols
 	deck_size = _deck.deck_size
-	# The live dicts are cleared before republishing so a second call (a test driving main()
+	# The live dicts are cleared before republishing so a second call (a test driving ``run()``
 	# twice in one process) cannot inherit the previous run's overrides.
 	void_cells.clear()
 	void_cells.update(_deck.void_cells)
