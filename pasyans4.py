@@ -155,6 +155,7 @@ from pasyans.app import (
 	clear_labels,
 	compose_match_face,
 	dump_card_faces,
+	enable_web_bridge,
 	format_dry_run_lines,
 	format_source_inventory_lines,
 	paint_rotation,
@@ -164,7 +165,6 @@ from pasyans.app import (
 	run_self_test,
 	show_busy,
 	start_back_animation,
-	start_bridge,
 )
 
 # ---------------------------------------------------------------------------
@@ -192,7 +192,6 @@ from pasyans.gui_dialogs import open_pairing_dialog
 from pasyans.log import configure_logging, level_from_name
 from pasyans.session_store import build_payload, parse_session
 from pasyans.webserver import PairingStore
-from pasyans.webview import make_card_png_provider
 
 # ---------------------------------------------------------------------------
 # Module metadata  (consumed by setuptools, Sphinx autodoc, and CI pipelines)
@@ -1088,20 +1087,19 @@ def run(args: argparse.Namespace) -> None:
 	# Web bridge (D12: starts only when --port is supplied; otherwise no web
 	# layer and the app behaves exactly as before).  Loopback-bound by default.
 	# ---------------------------------------------------------------------------
-	if args.port is not None:
-		_bridge = start_bridge(
-			model,
-			port=args.port,
-			session_ttl=args.session_ttl,
-			card_defs=card_defs,
-			card_png=make_card_png_provider(_faces),
-			slot_images=slot_images,
-			card_size=card_size,
-			back_assigner=_back_assigner,
-			click_sink=click_card,
-			reset_sink=reset_cards,
-			repaint_fn=repaint_after_remote_change,
-		)
+	_bridge = enable_web_bridge(
+		args,
+		model=model,
+		faces=_faces,
+		card_defs=card_defs,
+		slot_images=slot_images,
+		card_size=card_size,
+		back_assigner=_back_assigner,
+		click_sink=click_card,
+		reset_sink=reset_cards,
+		repaint_fn=repaint_after_remote_change,
+	)
+	if _bridge is not None:
 		_web_server, _pairing_store, _app = _bridge.server, _bridge.pairing_store, _bridge.controller
 		body.enable_pairing(lambda: open_pairing_dialog(root, _pairing_store, _web_server))
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)

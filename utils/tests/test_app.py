@@ -23,8 +23,10 @@ from PIL import Image
 
 from pasyans.app import (
 	AppController,
+	FaceStore,
 	GameState,
 	build_game_state,
+	enable_web_bridge,
 	format_dry_run_lines,
 	resolve_backs,
 	run_self_test,
@@ -36,6 +38,7 @@ from pasyans.deck import DECK_SIZE, GRID_SIZE, WedgeCompositor
 from pasyans.events import EventBus, LocalClick, RemoteClick, Reset
 from pasyans.gui_data import find_defs_csv, load_card_defs, load_or_generate_card_list
 from pasyans.model import BoardModel
+from pasyans.webserver import PairingStore
 
 
 def _card_list(edges: list) -> np.ndarray:
@@ -351,6 +354,91 @@ class SelfTestTests(unittest.TestCase):
 			)
 		self.assertEqual(rc, 0)
 		self.assertIn("self-test:", buf.getvalue())
+
+
+def _faces_with_one_revealed() -> FaceStore:
+	"""A face store where card 1 has been revealed and nothing else has."""
+	return FaceStore(3, _CountingCompositor(), initial=[None, Image.new("RGB", (4, 6)), None])
+
+
+class TestEnableWebBridge(unittest.TestCase):
+	"""``enable_web_bridge`` -- the ``--port`` gate and the face-store provider."""
+
+	def setUp(self) -> None:
+		self.model = _model()
+		self.calls: list[tuple[tuple, dict]] = []
+
+		def launch(*args, **kwargs):
+			class _Server:
+				port = 8123
+
+				def set_controller(self, controller) -> None:
+					pass
+
+				def shutdown(self) -> None:
+					pass
+
+			self.calls.append((args, kwargs))
+			return _Server()
+
+		self.launch = launch
+
+	def _enable(self, argv: list[str]):
+		return enable_web_bridge(
+			parse_args(build_parser(), argv),
+			model=self.model,
+			faces=_faces_with_one_revealed(),
+			card_defs=None,
+			slot_images=None,
+			card_size=70,
+			back_assigner=None,
+			click_sink=lambda x, y: None,
+			reset_sink=lambda: None,
+			repaint_fn=lambda: None,
+			launch=self.launch,
+		)
+
+	def test_no_port_means_no_server_and_no_launch_call(self):
+		self.assertIsNone(self._enable([]))
+		self.assertEqual(self.calls, [])
+
+	def test_port_starts_the_server_with_the_same_arguments_as_before(self):
+		bridge = self._enable(["--port", "8123", "--session-ttl", "90"])
+
+		self.assertIsNotNone(bridge)
+		self.assertEqual(len(self.calls), 1)
+		args, kwargs = self.calls[0]
+		# ``start_server`` is called positionally with the pairing store and port,
+		# and by keyword with everything the routes need.
+		self.assertEqual(args, (bridge.pairing_store, 8123))
+		self.assertIs(kwargs["model"], self.model)
+		# ``session_ttl`` is spent inside ``start_bridge`` (it configures the pairing
+		# store), so what reaches the server is the board plus its renderers.
+		self.assertEqual(
+			sorted(kwargs),
+			["back_assigner", "card_defs", "card_png", "card_size", "model", "slot_images"],
+		)
+		self.assertEqual(kwargs["card_size"], 70)
+		self.assertIsNone(kwargs["slot_images"])
+		self.assertIs(kwargs["back_assigner"], None)
+
+	def test_bridge_hands_back_what_run_stores_globally(self):
+		bridge = self._enable(["--port", "8123"])
+
+		assert bridge is not None
+		self.assertIsInstance(bridge.controller, AppController)
+		self.assertIsInstance(bridge.pairing_store, PairingStore)
+		self.assertEqual(bridge.server.port, 8123)
+
+	def test_card_png_provider_is_built_from_the_face_store(self):
+		bridge = self._enable(["--port", "8123"])
+
+		assert bridge is not None
+		png = self.calls[0][1]["card_png"]
+		self.assertIsNotNone(png)
+		assert png is not None
+		self.assertTrue(png(1).startswith(b"\x89PNG"))  # revealed face -> PNG bytes
+		self.assertIsNone(png(2))  # never revealed -> the route answers 404
 
 
 class _CountingCompositor:

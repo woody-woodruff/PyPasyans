@@ -68,6 +68,7 @@ from pasyans.model import BoardModel, rotation_angle
 from pasyans.pump import ClickSink, ClickSource, ResetSink, dispatch
 from pasyans.resources import bundled_sources_dir
 from pasyans.webserver import PairingStore, start_server
+from pasyans.webview import make_card_png_provider
 
 logger = logging.getLogger(__name__)
 
@@ -414,6 +415,46 @@ def start_bridge(
 	bus = EventBus()
 	controller = AppController(model, bus, click_sink=click_sink, reset_sink=reset_sink, repaint_fn=repaint_fn, pairing_store=store)
 	return Bridge(server=server, pairing_store=store, bus=bus, controller=controller)
+
+
+def enable_web_bridge(
+	args: argparse.Namespace,
+	*,
+	model: BoardModel,
+	faces: FaceStore,
+	card_defs: np.ndarray | None,
+	slot_images: Mapping[tuple[int, int], Any] | None,
+	card_size: int,
+	back_assigner: BackAssigner | None,
+	click_sink: ClickSink,
+	reset_sink: ResetSink,
+	repaint_fn: PaintFn,
+	launch: ServerLauncher = start_server,
+) -> Bridge | None:
+	"""Start the phone-pairing layer if ``--port`` names one, otherwise return ``None``.
+
+	The flag test belongs here rather than at the call site: "no port, no web layer" is the bridge's
+	contract, and everything downstream -- publishing clicks, enabling the pairing button, arming the
+	event pump -- only has to check for ``None`` instead of knowing how a server gets built.  *faces*
+	is taken rather than a PNG provider because serving a face means reading the same store the Tk
+	view paints from, and that coupling should be stated once.
+	"""
+	if args.port is None:
+		return None
+	return start_bridge(
+		model,
+		port=args.port,
+		session_ttl=args.session_ttl,
+		card_defs=card_defs,
+		card_png=make_card_png_provider(faces),
+		slot_images=slot_images,
+		card_size=card_size,
+		back_assigner=back_assigner,
+		click_sink=click_sink,
+		reset_sink=reset_sink,
+		repaint_fn=repaint_fn,
+		launch=launch,
+	)
 
 
 def _no_op() -> None:
