@@ -463,7 +463,7 @@ Blast radius confirmed by grep. Two independent `ID_LIMIT` definitions exist.
 
 ---
 
-## 14. Remaining increments -- the Tk tail of the entry body (re-measured 2026-12-10, after `d360657`)
+## 14. Remaining increments -- the Tk tail of the entry body (re-measured 2026-12-10 again, after `84c87cb`)
 
 Everything above this section is done. This is the sequenced plan for what is left, built from measurements rather than recollection, because the numbers that had been circulating were wrong in both directions: `main()` was said to be ~468 lines with two pump armings still inline, and it is actually **424 lines / 146 statements** with **no nested functions and no inline armings**. **Every figure below comes from `python3 utils/main_anatomy.py`** (`globals`, `seams`, `exec`) -- committed tooling, because the first pass at these measurements lived in `.scratch/` and would have been gone by the time anyone needed to re-check them.
 
@@ -471,14 +471,14 @@ Everything above this section is done. This is the sequenced plan for what is le
 
 | Measurement | Value |
 |---|---|
-| Entry body | `run(args)`, lines 907-1152 = **246 lines**, **47 top-level statements** -- it was `main()` at 427 lines / 62 statements until `d360657` moved deck prep into `pasyans/app.py` and the CLI modes into `pasyans/cli.py`; `main()` is now a seven-line wrapper |
+| Entry body | `run(args)`, lines 903-1116 = **214 lines**, **44 top-level statements** -- it was `main()` at 427 lines / 62 statements until `d360657` moved deck prep into `pasyans/app.py` and the CLI modes into `pasyans/cli.py`; `main()` is now a seven-line wrapper |
 | Nested functions inside `run()` | **0** -- nothing captures locals, so any contiguous block can move as-is |
-| `global` statement | lines 916-939, **24 lines declaring 23 unique names** -- down from 49 lines / 50 names before the drop passes (`fc7ffb3`) and the deck-prep extraction (`b88a026`) |
+| `global` statement | lines 912-935, **24 lines declaring 23 unique names** -- down from 49 lines / 50 names before the drop passes (`fc7ffb3`) and the deck-prep extraction (`b88a026`) |
 | must stay global | **22**: `_app`, `_bridge`, `_debug_text`, `_face_worker`, `_faces`, `_loading_overlay`, `_pairing_store`, `_seed_var`, `_status_bar`, `_status_matches`, `_status_msg`, `_status_revealed`, `_web_server`, `card_defs`, `card_list`, `card_size`, `compositor`, `frm`, `mat_border`, `model`, `pimages`, `root` |
 | droppable | **1**: `plan` -- written by `run()`, read nowhere else at module level |
-| pytest alone | **32/69 (46%)** of its statements, deepest line 1001 |
-| one real GUI launch | **51/69 (73%)**, deepest line 1148 -- reaches the mainloop and returns via Quit |
-| union | **65/69 (94%)** -- four statements are executed by no verification layer at all |
+| pytest alone | **32/64 (50%)** of its statements, deepest line 997 |
+| one real GUI launch | **47/64 (73%)**, deepest line 1112 -- reaches the mainloop and returns via Quit |
+| union | **61/64 (95%)** -- three statements are executed by no verification layer at all |
 
 **How this was derived, and why the method matters.** A name has to stay in the declaration iff `main()` *writes* it and some other scope resolves that name to module level -- a name `main()` merely reads never needed declaring at all. Naive name scanning gets this badly wrong in both directions: counting every `ast.Name` outside `main()` inflates the keep-list with unrelated locals in other functions (`plan`, `rows`, `w`, `c`, `r` are all pure `main()` locals), while ignoring dynamic access loses `compositor`, which `_debug_dump` resolves through `globals().get("compositor")`. Use `symtable` plus an explicit sweep for `globals()[...]`/`globals().get(...)`, and separately grep the tests for `setattr(pasyans4, "<name>", ...)` -- none of the 26 appear there today, which is what makes step 1 below safe. Re-run over `run()` on 2026-12-10 the same sweep leaves exactly one droppable name (`plan`); the other 22 are genuinely read across scopes.
 
@@ -494,11 +494,40 @@ Measured at every boundary between the entry body's top-level statements (`utils
 | 966-969 | 1-3 | `mat_border`, `card_list`, `card_defs`, `compositor` out of `_deck` | cheap, one name each |
 | 971 / 976 / 989 / 997 | 4 | the CLI-mode dispatch: `--dry-run`, `--self-test`, `--list-sources`, `--dump-cards` | cheap -- the modes themselves already live in `pasyans/cli.py` |
 | 1009 | 4 | `build_shell(on_close=quit_clicked)` | the best cut in the front half |
-| 1030 onward | **0-8** | the Tk tail: body panel, buttons, status bar, bridge start, mainloop (19 boundaries) | see the warning below |
-| 1144 / 1147 / 1148 | 1 | `_arm_signal_handlers()`, `root.after(FACE_PUMP_MS, _face_pump)`, `root.mainloop()` | teardown is nearly free |
-| 1152 | **0** | `_shutdown_bridge()` | free |
+| 1062 onward | **0-7** | what is left of the Tk tail: transcript, loading overlay, status-bar wiring, bridge gate, mainloop (21 boundaries) | see the warning below |
+| 1108 / 1111 / 1112 | 1 | `_arm_signal_handlers()`, arming the face pump, `root.mainloop()` | cheap individually |
+| 1116 | **0** | `_shutdown_bridge()` | free |
 
 **Read the tail number carefully.** It fell from ~12 to 8 once the deck prep left, which looks like progress and is only half progress: global-crossing is no longer the obstacle, but those blocks still hand each other widget handles and status-bar plumbing that are *not* globals (`frm`, `mat_border`, `_status_*`, the button row), so a plain move still has no honest signature. The tail is now roughly 123 lines (1030-1152) rather than 250, and the shape argues for an explicit GUI-state object over a mechanical relocation.
+
+### 14.2b Landed since that measurement (T1-T4, all on 2026-12-10)
+
+Four extractions, each measured first with `seams`, verified with `make lint && make check
+&& make gui-smoke`, and each landing with tests that did not exist before:
+
+| Extracted into `pasyans/app.py` | Commit | What had been inline | New coverage |
+|---|---|---|---|
+| `build_game_state` | `c75ac9a` | board model, face store, face worker, seed handling | unit-testable head of the tail |
+| `resolve_backs` | `a90aaa8` | back-plan resolution, including the `--card-back` CLI branch | 12 cases in `test_app.py` |
+| `build_board` | `7ee92d8` | grid rows/cols derivation, controls row, transcript widget and their embedding order | 3 Tk tests (`requires_tk`) |
+| `enable_web_bridge` | `84c87cb` | the `--port` gate plus the eleven arguments that describe a server | 4 cases, incl. a face PNG vs an unrevealed card |
+
+What still sits in the tail, and why those lines stay:
+
+```python
+_bridge = enable_web_bridge(args, model=model, faces=_faces, ...)   # pasyans.app
+if _bridge is not None:      # store the handles, offer pairing, arm the event pump
+	body.enable_pairing(lambda: open_pairing_dialog(root, _pairing_store, _web_server))
+	root.after(EVENT_PUMP_MS, _event_pump)
+```
+
+`body.enable_pairing` and `root.after` need live Tk handles, and `_web_server` /
+`_pairing_store` / `_app` are read by the event pump and by the teardown path. Giving them a
+home -- a small handle object rather than module globals -- is the precondition for extracting
+the loop itself, which is why that move stays last.
+
+*Provenance: an untracked working copy of this section was lost mid-session, so every number
+above was regenerated from the tools named at the top of this section rather than copied.*
 
 ### 14.3 Order of work
 
@@ -506,7 +535,7 @@ Measured at every boundary between the entry body's top-level statements (`utils
 2. **Fix teardown before touching anything around it.** **Resolved 2026-12-09**, taking the first option: `quit_clicked()` now calls `_shutdown_bridge()` itself before `root.destroy(); sys.exit(69)`, so a browser no longer stares at a dead socket, and the call at the end of `main()` remains as an idempotent fallback for any exit that does not route through Quit. `docs/TechDesign/04-Web-Bridge-Server.md` §11 now documents that order (the restructured design docs had dropped the shutdown paragraph entirely; it is restored there). Guarded twice: `utils/tests/test_entrypoint.py` asserts stop-before-destroy, and `make gui-smoke` observes it live (`[gui-smoke] teardown: shutdown -> close -> destroy`). Line-number references in this section were re-measured the same day. Everything after this step is where the work moved on 2026-12-10.
 3. **Extract the four cheap front seams** (975 / 984 / 994 / 1005): argument handling, void/slot JSON loading, source discovery, bundled fallback. Each crosses 4-6 names, so they become plain module-level functions taking `args` and returning values -- no controller state needed. These are also the paths pytest already covers well, so each lands with a real regression net. **Done 2026-12-10**, though not as four seams: the whole front region went in one piece as `app.prepare_deck(parser, args) -> PreparedDeck` (`b88a026`), because splitting it into four would have meant threading `void_cells` between them anyway. It crossed 12 names, not 4-6 -- the estimate was low by the size of the bundle.
 4. **Then the medium seams** (pre-flight images, back art, card defs, dump-cards), which mostly want to live next to their existing homes in `pasyans/images.py` / `pasyans/faces.py` rather than in `app.py`. **Partly done 2026-12-10**: `--dump-cards` moved to `app.dump_card_faces` (`7aa186c`) and card-defs loading travelled inside `prepare_deck`, both into `app.py` rather than beside their siblings -- `app.py` had already become where `main()` leftovers go (`run_self_test`, `format_dry_run_lines`), so consistency pointed there instead. Pre-flight images and back art are still inline in `run()`.
-5. **GUI tail** -- not started, and still the expensive part, though smaller than it was. `run()` is 246 lines and everything from line 1030 down is Tk widget assembly plus the callbacks that reach into its locals: re-measured 2026-12-10, 19 boundaries costing 0-8 names each, worst just before line 1089 at 8. Fewer globals cross now, but a cut still drags widget handles and status-bar plumbing, so it wants an explicit GUI-state object (or the controller from step 4) rather than a mechanical move.
+5. **GUI tail -- partly done.** `build_board` and `enable_web_bridge` have come out (§14.2b); what remains from line 1062 down is the loading overlay, the status-bar wiring and the loop/teardown, and the worst seam there crosses 7 names.
 
 ### 14.4 Verification recipe per increment
 
