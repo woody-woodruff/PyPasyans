@@ -234,3 +234,76 @@ def test_main_parses_argv_and_delegates_to_run(monkeypatch):
 	got = captured[0]
 	assert got.size == expected.size == 120
 	assert got.rows == expected.rows and got.cols == expected.cols
+
+
+class _LoopRoot:
+	"""Stands in for the Tk root: records what was scheduled, and how often the loop was entered.
+
+	``mainloop`` returns immediately (or raises), which is precisely what makes this testable -- against the
+	real root it blocks until a window closes, so these lines were previously unreachable from any test.
+	"""
+
+	def __init__(self, error: Exception | None = None) -> None:
+		self.scheduled: list[tuple[int, object]] = []
+		self.entered = 0
+		self._error = error
+
+	def after(self, delay_ms: int, callback: object) -> None:
+		self.scheduled.append((delay_ms, callback))
+
+	def mainloop(self) -> None:
+		self.entered += 1
+		if self._error is not None:
+			raise self._error
+
+
+def _quiet_signals(monkeypatch) -> None:
+	"""Keep the process' signal table out of it; test_arm_signal_handlers covers the handlers."""
+	import pasyans4
+
+	monkeypatch.setattr(pasyans4, "_arm_signal_handlers", lambda: None)
+
+
+def test_run_gui_loop_arms_every_pump_before_entering_the_loop(monkeypatch) -> None:
+	"""A timer scheduled after ``mainloop()`` would never fire, so ordering is the contract here.
+
+	The caller decides who ticks -- the face pump always, the event pump only with a bridge -- so the loop
+	helper has to schedule whatever it is handed rather than knowing about either one.
+	"""
+	import pasyans4
+
+	root = _LoopRoot()
+	stopped: list[bool] = []
+	_quiet_signals(monkeypatch)
+	monkeypatch.setattr(pasyans4, "_shutdown_bridge", lambda: stopped.append(True))
+
+	pumps = [(20, lambda: None), (50, lambda: None)]
+	pasyans4.run_gui_loop(root, pumps)
+
+	assert root.scheduled == pumps, f"scheduled {root.scheduled}, expected {pumps}"
+	assert root.entered == 1, "the loop should be entered exactly once"
+	assert stopped == [True], "the web layer must be stopped when the loop ends"
+
+
+def test_run_gui_loop_stops_the_web_layer_when_the_loop_raises(monkeypatch) -> None:
+	"""Quit, the close box and the signals all exit through quit_clicked(), which stops the server itself.
+
+	So the tail is the fallback for everything else -- an error inside a Tk callback, an interpreter torn down
+	from under us -- and it has to hold the port free regardless.  Before the extraction this was a plain
+	statement after ``mainloop()``, reached by no exit path at all and reported as such by coverage.
+	"""
+	import pasyans4
+
+	root = _LoopRoot(error=RuntimeError("a Tk callback blew up"))
+	stopped: list[bool] = []
+	_quiet_signals(monkeypatch)
+	monkeypatch.setattr(pasyans4, "_shutdown_bridge", lambda: stopped.append(True))
+
+	try:
+		pasyans4.run_gui_loop(root, [])
+	except RuntimeError:
+		pass
+	else:
+		raise AssertionError("run_gui_loop swallowed an exception that should reach the caller")
+
+	assert stopped == [True], "an unexpected exit must still stop the web layer"

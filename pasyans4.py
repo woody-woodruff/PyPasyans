@@ -133,8 +133,10 @@ import random
 import signal
 import sys
 import tkinter as tk
+from collections.abc import Callable
 from datetime import datetime
 from tkinter import filedialog
+from typing import Protocol
 
 # ---------------------------------------------------------------------------
 # Third-party
@@ -900,6 +902,40 @@ def _shutdown_bridge() -> None:
 		_web_server = None
 
 
+class _PumpHost(Protocol):
+	"""The part of the root widget the loop touches: schedule a callback, then block.
+
+	Structural on purpose.  ``tk.Tk`` satisfies it by having those two methods, and a test can hand in a stand-in
+	without building a window -- which is what makes this tail reachable from a test at all.
+	"""
+
+	def after(self, delay_ms: int, callback: Callable[[], None], /) -> object: ...
+
+	def mainloop(self) -> None: ...
+
+
+def run_gui_loop(root: _PumpHost, pumps: list[tuple[int, Callable[[], None]]]) -> None:
+	"""Arm the signal handlers and the periodic timers, block until the window closes, stop the web layer.
+
+	``pumps`` are ``(delay_ms, callback)`` pairs scheduled on ``root`` before the loop starts.  The caller
+	decides who ticks: the face pump always runs, the event pump only exists when a bridge was started.
+
+	Every normal way out of the loop -- Quit button, close box, SIGINT/SIGTERM -- funnels into quit_clicked(),
+	which stops the web layer itself and exits the process, so this tail is the fallback for a mainloop that
+	returns or raises without them: an error inside a Tk callback, or an interpreter torn down from under us.
+	Hence ``finally``, where the original had a straight-line call no exit path reached -- which is also why
+	those two lines show as uncovered.  Stopping the web layer must not depend on which exit route was taken,
+	and quit_clicked() usually got here first anyway; _shutdown_bridge() is idempotent, so twice costs nothing.
+	"""
+	_arm_signal_handlers()  # Ctrl-C and SIGTERM take the quit path instead of killing us mid-write
+	for delay_ms, pump in pumps:
+		root.after(delay_ms, pump)
+	try:
+		root.mainloop()
+	finally:
+		_shutdown_bridge()
+
+
 def run(args: argparse.Namespace) -> None:
 	"""Build the deck, construct the GUI and drive the Tk mainloop for parsed ``args``.
 
@@ -1103,17 +1139,14 @@ def run(args: argparse.Namespace) -> None:
 		_web_server, _pairing_store, _app = _bridge.server, _bridge.pairing_store, _bridge.controller
 		body.enable_pairing(lambda: open_pairing_dialog(root, _pairing_store, _web_server))
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
-		# The pump now owns remote clicks: it moves them off the store onto the bus each tick.
-		root.after(EVENT_PUMP_MS, _event_pump)
-	_arm_signal_handlers()
-	# Paint faces the worker finishes composing; unlike the event pump this always
-	# runs, because not waiting on PIL matters with or without viewers.
-	root.after(FACE_PUMP_MS, _face_pump)
-	root.mainloop()
-	# Reached only if something ends the loop without going through quit_clicked(); today
-	# nothing does, which is why this line shows as uncovered. Kept because stopping the web
-	# layer must not depend on which exit route was taken -- _shutdown_bridge() is idempotent.
-	_shutdown_bridge()
+	# Two timers tick while the window is open, both re-arming themselves so a burst of moves cannot stack
+	# callbacks against state that has already moved on.  The face pump paints faces the worker finishes
+	# composing and always runs, because not waiting on PIL matters with or without viewers; the event pump
+	# only exists once a bridge is up, and then owns remote clicks by moving them off the store onto the bus.
+	pumps = [(FACE_PUMP_MS, _face_pump)]
+	if _bridge is not None:
+		pumps.append((EVENT_PUMP_MS, _event_pump))
+	run_gui_loop(root, pumps)
 
 
 def _event_pump() -> None:
