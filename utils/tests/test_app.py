@@ -651,26 +651,18 @@ class _FakeRoot:
 		self.scheduled.append((delay_ms, fn))
 
 
-class _FakeAssigner:
-	"""Stands in for a BackAssigner: prepare_board_art only counts it and hands it on."""
-
-	def __len__(self) -> int:
-		return 3
-
-
 class TestPrepareBoardArt:
-	def _run(self, monkeypatch, **overrides):
+	def _run(self, monkeypatch, showing_back=None):
 		import pasyans.app as app
 
 		order: list[str] = []
-		calls: dict[str, dict] = {}
-		assigner = _FakeAssigner()
+		calls: dict[str, object] = {}
+		assigner = BackAssigner([], seed=99)
 		pimages = ["slot-image"]
 		overlay = object()
 
 		def fake_resolve(args, card_size, **kwargs):
 			order.append("resolve")
-			calls["resolve"] = {"args": args, "card_size": card_size}
 			return app.BackSetup(mode="sources", seed=1234, assigner=assigner)
 
 		def fake_base(**kwargs):
@@ -686,16 +678,16 @@ class TestPrepareBoardArt:
 		monkeypatch.setattr(app, "build_base_images", fake_base)
 		monkeypatch.setattr(app, "start_back_animation", fake_anim)
 		root = _FakeRoot()
-		kwargs = dict(
+		args = parse_args(build_parser(), ["--seed", "7"])
+		art = app.prepare_board_art(
+			args,
 			root=root,
 			slot_images={(0, 0): "/tmp/a.png"},
 			card_size=80,
 			rows=6,
 			cols=5,
-			showing_back=lambda x, y: True,
+			showing_back=(lambda x, y: True) if showing_back is None else showing_back,
 		)
-		kwargs.update(overrides)
-		art = app.prepare_board_art(object(), **kwargs)
 		return art, order, calls, root, assigner, pimages, overlay
 
 	def test_the_three_steps_run_in_order(self, monkeypatch):
@@ -712,7 +704,8 @@ class TestPrepareBoardArt:
 
 	def test_composition_sees_the_slots_and_the_resolved_assigner(self, monkeypatch):
 		_, _, calls, _, assigner, _, _ = self._run(monkeypatch)
-		assert calls["base"]["back_assigner"] is assigner
+		base = calls["base"]
+		assert base["back_assigner"] is assigner
 		assert calls["base"]["size"] == 80
 		assert calls["base"]["rows"] == 6
 		assert calls["base"]["cols"] == 5

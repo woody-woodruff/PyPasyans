@@ -127,12 +127,18 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 	"""Assemble the ``pasyans4.py`` argv from wizard values.
 
 	Args:
-	    cfg: Mapping of collected values.  Keys (all optional unless noted):
-	        ``mode`` (str, required, one of :data:`MODES`), ``size``, ``border``,
-	        ``edge_range`` (int), ``seed`` (int or None), ``split_axis`` (str),
-	        ``no_duplicates`` (bool), ``sources``
-	        (str path or None), ``dump_cards`` (str path or None), ``back_mode``
-	        (str, one of :data:`BACK_MODES`; the first sends no flag at all).
+	    cfg: Mapping of collected values, keyed as :meth:`App._collect` sends them --
+	    every key is optional except ``mode``.  Deck and board: ``mode``, ``size``,
+	    ``border``, ``edge_range``, ``rows``, ``cols``, ``cards`` (int, or
+	    :data:`CARDS_AUTO`, which resolves to rows*cols), ``seed`` (int or None),
+	    ``split_axis`` (one of :data:`SPLIT_AXES`), ``no_duplicates``,
+	    ``match_once``, ``idle_safe``, ``debug``, ``reset_every``.  Cells out of
+	    play: ``void`` is handed to ``--void`` verbatim, and the engine parses that
+	    value with ``json.loads`` -- a JSON list of ``[col, row]`` pairs such as
+	    ``[[0,0],[-1,-1]]``, negative indices counting from the bottom/right;
+	    ``void_file`` and ``slot_img_file`` point at files in that same format.
+	    Artwork: ``sources``, ``back_dir``, ``back_mode`` (one of :data:`BACK_MODES`;
+	    the first sends no flag at all), ``dump_cards``.  Bridge: ``port``.
 	    cwd: Current working directory, used to resolve relative directory
 	        values and to validate them.
 
@@ -528,6 +534,9 @@ class WizardApp(tk.Tk):
 		self._combo_row(frm, 9, "Grid cols", self.var_cols)
 		ttk.Label(frm, text="Void cells").grid(row=10, column=0, sticky="e", padx=6, pady=2)
 		ttk.Entry(frm, textvariable=self.var_void, width=24).grid(row=10, column=1, sticky="w", pady=2)
+		# The engine runs this string through json.loads, so a bare "0,0" is rejected there;
+		# the example has to show the brackets as well as the pair, or the field lies.
+		ttk.Label(frm, text="JSON, e.g. [[0,0],[-1,-1]]").grid(row=10, column=2, sticky="w", padx=(6, 0))
 		ttk.Checkbutton(frm, text="Show debug text", variable=self.var_debug).grid(row=11, column=1, sticky="w")
 		row += 1
 
