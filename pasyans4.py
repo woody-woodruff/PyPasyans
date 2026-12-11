@@ -967,7 +967,6 @@ def run(args: argparse.Namespace) -> None:
 		mat_border, \
 		model, \
 		pimages, \
-		plan, \
 		root
 
 	# Route the package's diagnostics (deck build, defs loading, web bridge) to
