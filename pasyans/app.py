@@ -194,7 +194,7 @@ class UiShell:
 	"""The window furniture built by :func:`build_shell`.
 
 	Returned as a bundle rather than written into module globals: ``pasyans4`` still keeps
-	its callbacks bound to bare names, so ``main()`` unpacks this once at startup and every
+	its callbacks bound to bare names, so ``run()`` unpacks this once at startup and every
 	widget stays where the callbacks expect it.
 	"""
 
@@ -917,6 +917,63 @@ def start_back_animation(
 		root.after(delay_ms if delay_ms > 0 else _IDLE_TICK_MS, _tick)
 
 	root.after(1, _tick)
+
+
+@dataclass(frozen=True)
+class BoardArt:
+	"""What the board paints from once backs are resolved and the slots are composited.
+
+	``pimages`` has to stay reachable by name: the module-level repaint helpers read it
+	directly rather than receiving it, so :func:`run` publishes it instead of passing it.
+	"""
+
+	pimages: list[Any]
+	assigner: BackAssigner
+	overlay: Any
+
+
+def prepare_board_art(
+	args: argparse.Namespace,
+	*,
+	root: TickScheduler,
+	slot_images: Mapping[tuple[int, int], str],
+	card_size: int,
+	rows: int,
+	cols: int,
+	showing_back: Callable[[int, int], bool],
+) -> BoardArt:
+	"""Resolve back art, composite every slot under the loading overlay, then let them cycle.
+
+	The order is load-bearing in both directions. The animation must not start until all
+	base images exist, or an early frame repaints a slot the loading overlay still covers;
+	and it must start before the window takes its first real draw, so a slot that begins
+	face-down is already cycling when the player first sees it. ``showing_back`` is asked
+	per tick rather than cached, because a slot stops being eligible the moment it turns
+	face-up -- which for some of them may never happen.
+	"""
+	setup = resolve_backs(args, card_size)
+	assigner = setup.assigner
+	print(
+		f"[gui] card backs: {setup.mode}; {len(assigner)} asset(s); seed={setup.seed}",
+		file=sys.stderr,
+	)
+	pimages, overlay = build_base_images(
+		slot_images=slot_images,
+		back_assigner=assigner,
+		size=card_size,
+		rows=rows,
+		cols=cols,
+	)
+	start_back_animation(
+		root=root,
+		pimages=pimages,
+		back_assigner=assigner,
+		showing_back=showing_back,
+		size=card_size,
+		rows=rows,
+		cols=cols,
+	)
+	return BoardArt(pimages=pimages, assigner=assigner, overlay=overlay)
 
 
 def paint_rotation(pimage: Any, face: Any, rot: int) -> None:

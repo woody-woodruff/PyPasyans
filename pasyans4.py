@@ -148,7 +148,6 @@ from pasyans.app import (
 	BodyCallbacks,
 	Bridge,
 	StatusBar,
-	build_base_images,
 	build_board,
 	build_game_state,
 	build_shell,
@@ -158,12 +157,11 @@ from pasyans.app import (
 	compose_match_face,
 	enable_web_bridge,
 	paint_rotation,
+	prepare_board_art,
 	prepare_deck,
 	render_label_table,
-	resolve_backs,
 	run_cli_mode,
 	show_busy,
-	start_back_animation,
 )
 
 # ---------------------------------------------------------------------------
@@ -1028,28 +1026,19 @@ def run(args: argparse.Namespace) -> None:
 	model, _faces, _face_worker = _game.model, _game.faces, _game.worker
 
 	# One provider for every face-down slot, shared by the Tk view and any web viewer so both agree
-	# on which art a slot shows; app.resolve_backs covers which flag wins and what each mode reads.
-	_back_setup = resolve_backs(args, card_size)
-	_back_assigner = _back_setup.assigner
-	print(f"[gui] card backs: {_back_setup.mode}; {len(_back_assigner)} asset(s); seed={_back_setup.seed}", file=sys.stderr)
-	# ------------------------------------------------------------------
-	#  Base images for every slot + the "composing" overlay (app.build_base_images).
-	#  Both stay module globals: the reveal paths paste into them.
-	# ------------------------------------------------------------------
-	pimages, _loading_overlay = build_base_images(slot_images=slot_images, back_assigner=_back_assigner, size=card_size, rows=GRID_ROWS, cols=GRID_COLS)
-
-	# Animated backs cycle on slots that are still showing one.  A slot stops being eligible the moment
-	# a card lands on it, which is exactly what spread says -- see BackAnimator for why painting anyway
-	# would scribble over the revealed face.
-	start_back_animation(
+	# on which art a slot shows; app.prepare_board_art covers the order these three steps have to
+	# happen in and why.  pimages and the overlay stay module globals: the reveal paths paste into them.
+	_art = prepare_board_art(
+		args,
 		root=root,
-		pimages=pimages,
-		back_assigner=_back_assigner,
-		showing_back=lambda x, y: int(model.spread[x, y]) == UNSET_CARD,
-		size=card_size,
+		slot_images=slot_images,
+		card_size=card_size,
 		rows=GRID_ROWS,
 		cols=GRID_COLS,
+		showing_back=lambda x, y: int(model.spread[x, y]) == UNSET_CARD,
 	)
+	_back_assigner = _art.assigner
+	pimages, _loading_overlay = _art.pimages, _art.overlay
 
 	############################################################################################################################
 	# Widget construction

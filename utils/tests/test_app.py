@@ -639,3 +639,99 @@ class TestRunCliMode:
 		assert kwargs["compositor"] is deck.compositor
 		assert kwargs["out"] is args.dump_cards
 		assert kwargs["grid_size"] == GRID_SIZE
+
+
+class _FakeRoot:
+	"""Stands in for Tk's scheduler: prepare_board_art only hands it to the animation."""
+
+	def __init__(self) -> None:
+		self.scheduled: list[tuple[int, object]] = []
+
+	def after(self, delay_ms: int, fn) -> None:
+		self.scheduled.append((delay_ms, fn))
+
+
+class _FakeAssigner:
+	"""Stands in for a BackAssigner: prepare_board_art only counts it and hands it on."""
+
+	def __len__(self) -> int:
+		return 3
+
+
+class TestPrepareBoardArt:
+	def _run(self, monkeypatch, **overrides):
+		import pasyans.app as app
+
+		order: list[str] = []
+		calls: dict[str, dict] = {}
+		assigner = _FakeAssigner()
+		pimages = ["slot-image"]
+		overlay = object()
+
+		def fake_resolve(args, card_size, **kwargs):
+			order.append("resolve")
+			calls["resolve"] = {"args": args, "card_size": card_size}
+			return app.BackSetup(mode="sources", seed=1234, assigner=assigner)
+
+		def fake_base(**kwargs):
+			order.append("base")
+			calls["base"] = kwargs
+			return pimages, overlay
+
+		def fake_anim(**kwargs):
+			order.append("animate")
+			calls["animate"] = kwargs
+
+		monkeypatch.setattr(app, "resolve_backs", fake_resolve)
+		monkeypatch.setattr(app, "build_base_images", fake_base)
+		monkeypatch.setattr(app, "start_back_animation", fake_anim)
+		root = _FakeRoot()
+		kwargs = dict(
+			root=root,
+			slot_images={(0, 0): "/tmp/a.png"},
+			card_size=80,
+			rows=6,
+			cols=5,
+			showing_back=lambda x, y: True,
+		)
+		kwargs.update(overrides)
+		art = app.prepare_board_art(object(), **kwargs)
+		return art, order, calls, root, assigner, pimages, overlay
+
+	def test_the_three_steps_run_in_order(self, monkeypatch):
+		# Compositing before resolving is impossible, and animating before compositing
+		# would repaint slots still under the loading overlay -- see the wrapper's docstring.
+		_, order, _, _, _, _, _ = self._run(monkeypatch)
+		assert order == ["resolve", "base", "animate"]
+
+	def test_returns_what_the_board_paints_from(self, monkeypatch):
+		art, _, _, _, assigner, pimages, overlay = self._run(monkeypatch)
+		assert art.pimages is pimages
+		assert art.assigner is assigner
+		assert art.overlay is overlay
+
+	def test_composition_sees_the_slots_and_the_resolved_assigner(self, monkeypatch):
+		_, _, calls, _, assigner, _, _ = self._run(monkeypatch)
+		assert calls["base"]["back_assigner"] is assigner
+		assert calls["base"]["size"] == 80
+		assert calls["base"]["rows"] == 6
+		assert calls["base"]["cols"] == 5
+
+	def test_animation_gets_the_scheduler_and_those_same_images(self, monkeypatch):
+		_, _, calls, root, assigner, pimages, _ = self._run(monkeypatch)
+		assert calls["animate"]["root"] is root
+		assert calls["animate"]["pimages"] is pimages
+		assert calls["animate"]["back_assigner"] is assigner
+		assert calls["animate"]["size"] == 80
+
+	def test_eligibility_is_passed_through_unwrapped(self, monkeypatch):
+		# The predicate has to stay the caller's: only it knows which slots are face-down.
+		sentinel = lambda x, y: False  # noqa: E731
+		_, _, calls, _, _, _, _ = self._run(monkeypatch, showing_back=sentinel)
+		assert calls["animate"]["showing_back"] is sentinel
+
+	def test_the_resolution_line_reaches_stderr_once(self, monkeypatch, capsys):
+		self._run(monkeypatch)
+		err = capsys.readouterr().err
+		assert err.count("[gui] card backs:") == 1
+		assert "sources" in err and "seed=1234" in err
