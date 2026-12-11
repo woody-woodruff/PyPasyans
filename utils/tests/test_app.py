@@ -12,6 +12,7 @@ covered here too, with the HTTP server swapped for a recorder so no port is ever
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import time
 import unittest
@@ -21,14 +22,17 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from pasyans import app as app_module
 from pasyans.app import (
 	AppController,
 	FaceStore,
 	GameState,
+	PreparedDeck,
 	build_game_state,
 	enable_web_bridge,
 	format_dry_run_lines,
 	resolve_backs,
+	run_cli_mode,
 	run_self_test,
 	start_bridge,
 )
@@ -532,3 +536,106 @@ class TestResolveBacks:
 		a = first.assigner
 		b = second.assigner
 		assert a.assets.index(a.assign(3, 4)) == b.assets.index(b.assign(3, 4))
+
+
+class TestRunCliMode:
+	"""The print-and-exit modes resolve before a window exists, so each returns its status."""
+
+	def _args(self, tmp_path, monkeypatch, argv):
+		# chdir into tmp_path so a real pasyans.toml beside the sources cannot leak in
+		monkeypatch.chdir(tmp_path)
+		return parse_args(build_parser(), ["--seed", "7", *argv])
+
+	def _deck(self, **overrides):
+		"""A prepared board that needs no files; each test replaces what its mode reads."""
+		deck = PreparedDeck(
+			grid_rows=5,
+			grid_cols=5,
+			deck_size=DECK_SIZE,
+			void_cells=set(),
+			slot_images={},
+			sources_dir=None,
+			card_size=100,
+			mat_border=4,
+			card_list=np.zeros(DECK_SIZE, dtype=int),
+			card_defs=None,
+			compositor=object(),
+			plan=None,
+		)
+		return dataclasses.replace(deck, **overrides)
+
+	def _stub(self, monkeypatch, name, result):
+		"""Swap one mode helper for a recorder, the way the rest of this file swaps collaborators."""
+		calls = []
+
+		def _fake(*args, **kwargs):
+			calls.append((args, kwargs))
+			return result
+
+		monkeypatch.setattr(app_module, name, _fake)
+		return calls
+
+	def test_no_mode_requested_returns_none_and_prints_nothing(self, tmp_path, monkeypatch, capsys):
+		assert run_cli_mode(self._args(tmp_path, monkeypatch, []), self._deck()) is None
+		captured = capsys.readouterr()
+		assert captured.out == ""
+		assert captured.err == ""
+
+	def test_dry_run_reports_the_plan_and_exits_zero(self, tmp_path, monkeypatch, capsys):
+		code = run_cli_mode(self._args(tmp_path, monkeypatch, ["--dry-run"]), self._deck())
+		out = capsys.readouterr().out
+		assert code == 0
+		assert "no in-memory deck (--sources not given)" in out
+
+	def test_self_test_status_is_returned_rather_than_raised(self, tmp_path, monkeypatch):
+		"""A clean self-test reports zero problems; any problem is a failed status."""
+		deck = self._deck(card_list=np.ones(DECK_SIZE, dtype=int))
+		args = self._args(tmp_path, monkeypatch, ["--self-test"])
+		calls = self._stub(monkeypatch, "run_self_test", 0)
+		assert run_cli_mode(args, deck) == 0
+		self._stub(monkeypatch, "run_self_test", 2)
+		assert run_cli_mode(args, deck) == 1
+		(_args, kwargs) = calls[0]
+		assert kwargs["card_list"] is deck.card_list
+		assert kwargs["card_defs"] is deck.card_defs
+		assert kwargs["deck_size"] == DECK_SIZE
+		# The constant, not rows*cols: --self-test checks the default board it was written for.
+		assert kwargs["grid_size"] == GRID_SIZE
+
+	def test_list_sources_without_a_source_dir_is_a_usage_error(self, tmp_path, monkeypatch, capsys):
+		code = run_cli_mode(self._args(tmp_path, monkeypatch, ["--list-sources"]), self._deck())
+		captured = capsys.readouterr()
+		assert code == 2
+		assert captured.out == ""
+		assert captured.err == "--list-sources needs --sources <dir>\n"
+
+	def test_list_sources_prints_the_inventory_for_the_given_directory(self, tmp_path, monkeypatch, capsys):
+		src = tmp_path / "cards"
+		args = self._args(tmp_path, monkeypatch, ["--sources", str(src), "--list-sources"])
+		calls = self._stub(monkeypatch, "format_source_inventory_lines", ["01.png  ok", "02.png  skipped"])
+		code = run_cli_mode(args, self._deck(sources_dir=src, deck_size=20))
+		assert code == 0
+		assert capsys.readouterr().out == "01.png  ok\n02.png  skipped\n"
+		(positional, _kwargs) = calls[0]
+		# Handed straight through: argparse already made it a Path, so re-wrapping would only hide drift.
+		assert positional[0] is args.source_images
+		assert positional[1] == 20
+
+	def test_dump_cards_without_a_deck_is_a_usage_error(self, tmp_path, monkeypatch, capsys):
+		args = self._args(tmp_path, monkeypatch, ["--dump-cards", str(tmp_path / "faces")])
+		assert run_cli_mode(args, self._deck()) == 2
+		captured = capsys.readouterr()
+		assert captured.out == ""
+		assert captured.err == "--dump-cards needs --sources <dir> so a deck exists in memory\n"
+
+	def test_dump_cards_composites_the_prepared_deck_into_the_given_directory(self, tmp_path, monkeypatch, capsys):
+		out_dir = tmp_path / "faces"
+		args = self._args(tmp_path, monkeypatch, ["--dump-cards", str(out_dir)])
+		deck = self._deck(plan=object())
+		calls = self._stub(monkeypatch, "dump_card_faces", "wrote 20 faces")
+		assert run_cli_mode(args, deck) == 0
+		assert capsys.readouterr().out == "wrote 20 faces\n"
+		(_positional, kwargs) = calls[0]
+		assert kwargs["compositor"] is deck.compositor
+		assert kwargs["out"] is args.dump_cards
+		assert kwargs["grid_size"] == GRID_SIZE

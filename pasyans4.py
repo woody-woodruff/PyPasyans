@@ -156,15 +156,12 @@ from pasyans.app import (
 	clear_busy,
 	clear_labels,
 	compose_match_face,
-	dump_card_faces,
 	enable_web_bridge,
-	format_dry_run_lines,
-	format_source_inventory_lines,
 	paint_rotation,
 	prepare_deck,
 	render_label_table,
 	resolve_backs,
-	run_self_test,
+	run_cli_mode,
 	show_busy,
 	start_back_animation,
 )
@@ -181,10 +178,8 @@ from pasyans.cli import (
 	parse_args,
 )
 from pasyans.deck import (
-	DECK_SIZE,
 	DEFAULT_GRID_COLS,
 	DEFAULT_GRID_ROWS,
-	GRID_SIZE,
 	MATCH_COLORS,
 	UNSET_CARD,
 	UNSET_ROT,
@@ -986,7 +981,6 @@ def run(args: argparse.Namespace) -> None:
 	_deck = prepare_deck(build_parser(), args)
 
 	GRID_ROWS, GRID_COLS = _deck.grid_rows, _deck.grid_cols
-	deck_size = _deck.deck_size
 	# The live dicts are cleared before republishing so a second call (a test driving ``run()``
 	# twice in one process) cannot inherit the previous run's overrides.
 	void_cells.clear()
@@ -999,39 +993,9 @@ def run(args: argparse.Namespace) -> None:
 	card_defs = _deck.card_defs
 	compositor = _deck.compositor
 
-	if args.dry_run:
-		for _line in format_dry_run_lines(getattr(compositor, "plan", None), args.seed):
-			print(_line)
-		raise SystemExit(0)
-
-	if args.self_test:
-		raise SystemExit(
-			1
-			if run_self_test(
-				plan=getattr(compositor, "plan", None),
-				card_list=card_list,
-				card_defs=card_defs,
-				deck_size=DECK_SIZE,
-				grid_size=GRID_SIZE,
-			)
-			else 0
-		)
-
-	if args.list_sources:
-		if args.source_images is None:
-			print("--list-sources needs --sources <dir>", file=sys.stderr)
-			raise SystemExit(2)
-		for _line in format_source_inventory_lines(args.source_images, deck_size):
-			print(_line)
-		raise SystemExit(0)
-
-	if args.dump_cards:
-		plan = getattr(compositor, "plan", None)
-		if plan is None:
-			print("--dump-cards needs --sources <dir> so a deck exists in memory", file=sys.stderr)
-			raise SystemExit(2)
-		print(dump_card_faces(compositor=compositor, out=args.dump_cards, grid_size=GRID_SIZE))
-		raise SystemExit(0)
+	mode_code = run_cli_mode(args, _deck)
+	if mode_code is not None:
+		raise SystemExit(mode_code)
 
 	############################################################################################################################
 	# Tkinter window, theme, and layout

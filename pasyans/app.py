@@ -58,6 +58,7 @@ from pasyans.deck import (
 	CLR_SURFACE,
 	CLR_TEXT,
 	DECK_SIZE,
+	GRID_SIZE,
 	WedgeCompositor,
 )
 from pasyans.events import EventBus, RemoteClick
@@ -1366,6 +1367,53 @@ def prepare_deck(parser: argparse.ArgumentParser, args: argparse.Namespace) -> P
 		compositor=compositor,
 		plan=_plan,
 	)
+
+
+def run_cli_mode(args: argparse.Namespace, deck: PreparedDeck) -> int | None:
+	"""Run a print-and-exit CLI mode against ``deck`` and return its exit code.
+
+	``--dry-run``, ``--self-test``, ``--list-sources`` and ``--dump-cards`` all resolve
+	everything they need before a window exists, so each one prints and quits without ever
+	touching Tk.  They sat inline in the entry body until now, where each crossed four names
+	into every block that followed it; as a seam they take the two arguments they use.
+
+	Return ``None`` when no such mode was asked for -- that is how the caller knows to carry
+	on and build the GUI.  The status is returned rather than raised through ``SystemExit``
+	because leaving the process is the entry point's job, and a value keeps the modes
+	assertable without catching an exception.
+	"""
+	if args.dry_run:
+		for line in format_dry_run_lines(deck.plan, args.seed):
+			print(line)
+		return 0
+
+	if args.self_test:
+		failures = run_self_test(
+			plan=deck.plan,
+			card_list=deck.card_list,
+			card_defs=deck.card_defs,
+			deck_size=DECK_SIZE,
+			grid_size=GRID_SIZE,
+		)
+		# A count of problems, not a flag: any failure means a non-zero status.
+		return 1 if failures else 0
+
+	if args.list_sources:
+		if args.source_images is None:
+			print("--list-sources needs --sources <dir>", file=sys.stderr)
+			return 2
+		for line in format_source_inventory_lines(args.source_images, deck.deck_size):
+			print(line)
+		return 0
+
+	if args.dump_cards:
+		if deck.plan is None:
+			print("--dump-cards needs --sources <dir> so a deck exists in memory", file=sys.stderr)
+			return 2
+		print(dump_card_faces(compositor=deck.compositor, out=args.dump_cards, grid_size=GRID_SIZE))
+		return 0
+
+	return None
 
 
 @dataclass(frozen=True)
