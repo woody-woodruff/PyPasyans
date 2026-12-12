@@ -3,7 +3,7 @@
 [![CI](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml/badge.svg)](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](https://www.python.org/downloads/)
 [![License: PolyForm NC](https://img.shields.io/badge/code-PolyForm%20NC%201.0.0-lightgrey)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-240%20passing-brightgreen)](utils/tests/)
+[![Tests](https://img.shields.io/badge/tests-518%20passing-brightgreen)](utils/tests/)
 [![Style: ruff](https://img.shields.io/badge/code%20style-ruff-blue)](https://github.com/astral-sh/ruff)
 
 A Python engine for **Pasyans** — a cartomancy (fortune-telling) deck. It pairs a
@@ -33,7 +33,7 @@ the model, compositor, toolchain, and web bridge without needing a display.
 - **Card backs** (`pasyans/backs.py`) — face-down slots show a procedural pattern,
   or a randomly chosen image auto-discovered in the `./backs/` folder beside the
   `web/`, `image/`, and card directories (GUI-side; falls back to procedural).
-- **Web bridge** (`webserver.py`) — watch and rotate cards live from any browser
+- **Web bridge** (`pasyans/webserver.py`) — watch and rotate cards live from any browser
   over HTTP/SSE, including **animated-GIF** faces and backs.
 - **Open-ended layout** — grid size derives from the cards/images supplied
   (e.g. 6×6 = 36 cards / 72 images); a card-list maps images onto cards.
@@ -42,18 +42,17 @@ the model, compositor, toolchain, and web bridge without needing a display.
 - **Tested** — `pytest` suite covering deck logic, the `compose_set` toolchain,
   model state, the data loaders, the web-view provider, the web bridge, plus
   property-based invariants (Hypothesis) and end-to-end integration flows over
-   the HTTP/SSE bridge — 240 passing, 1 skipped on Python 3.12.
+   the HTTP/SSE bridge — 518 passing, 1 skipped on Python 3.12.
 
 ## Runtime flags
 
-Behaviour is driven mainly by CLI options (`--help`). One environment variable
-toggles an internal path introduced during the modular refactor:
+Behaviour is driven mainly by CLI options (`--help`). The modular refactor retired the old two-loop scheduler for good — there is no rollback
+switch anymore; `pump.py` owns the only event loop. One build-time variable remains:
 
 | Variable | Effect |
 | --- | --- |
-| `PASYANS_LEGACY_LOOPS=1` | Restore the former two-loop Tk scheduler instead of
-the unified `_event_pump` — rollback safety while the single-pump path settles.
-Unset (default) uses the new pump. |
+| `PASYANS_BUNDLE_ASSETS=1` | Forces bundled-assets mode (packaged/container runs); ignored
+otherwise. |
 
 ### Card backs
 
@@ -66,9 +65,7 @@ Unset (default) uses the new pump. |
 | `sources` | Your own art via `--source-images` / `--back-dir` (and auto-discovery), falling back to the bundled set when you have none. |
 
 Backs are now **the pattern by default**; older builds picked up image backs without being asked,
-so pass `--card-backs gifs` or `sources` to get them back.  Note that the desktop app draws only an
-asset's **first frame** — cycling animated backs frame-by-frame is implemented for the web client,
-not Tk, so `gifs` changes which artwork each slot shows rather than making it move.
+so pass `--card-backs gifs` or `sources` to get them back.  Animated backs cycle frame-by-frame on **both** sides now: the desktop board animates via its own animator, and web clients animate over the bridge — so `gifs` makes the backs actually move everywhere.
 `--no-card-back-images` still works and means `pattern`, and the old `random` name still means
 `sources`; an explicit `--card-backs` always wins over the flag.
 

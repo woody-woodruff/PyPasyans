@@ -409,7 +409,7 @@
 ### Main Flow
 
 1. Operator launches with `--self-test`.
-2. `[GUI]` `_diag_self_test()` runs a scripted sequence of board interactions.
+2. `[GUI]` `app.run_self_test()` runs a scripted sequence of board interactions.
 3. Each interaction is validated against expected `ClickResult` values.
 4. Results are printed to stdout.
 5. Process exits with code 0 (all pass) or 1 (any failure).

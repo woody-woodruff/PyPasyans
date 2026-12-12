@@ -16,7 +16,7 @@
 | 3 | [Board Model](03-Board-Model.md) | `pasyans/model.py` | Pure board state, click logic, match detection |
 | 4 | [Web Bridge Server](04-Web-Bridge-Server.md) | `pasyans/webserver.py` | REST API, SSE, pairing, access control |
 | 5 | [Web View Provider](05-Web-View-Provider.md) | `pasyans/webview.py` | Card face rendering for web, provider protocol |
-| 6 | [GUI Controller](06-GUI-Controller.md) | `pasyans4.py` | Tkinter view controller, mainloop, event routing |
+| 6 | [GUI Controller](06-GUI-Controller.md) | `pasyans4.py` | Tkinter view controller, pump loop, event routing |
 | 7 | [GUI Dialogs](07-GUI-Dialogs.md) | `pasyans/gui_dialogs.py` | Pairing manager, web control dialogs |
 | 8 | [GUI Data](08-GUI-Data.md) | `pasyans/gui_data.py` | Data-loading helpers, card ID mapping |
 | 9 | [Structured Logging](09-Structured-Logging.md) | `pasyans/log.py` | JSONL logging, event schema |

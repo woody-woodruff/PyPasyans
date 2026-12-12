@@ -101,18 +101,18 @@ pasyans-wizard.py               [WIZ]       guided authoring wizard
 ```
 
 Dependency direction is strictly downward. `pasyans4.py` is the composition
-root — it wires all modules together and owns the Tk mainloop.
+root — it wires all modules together and owns the Tk pump loop (`run_gui_loop`).
 
 ---
 
 ## 4. Concurrency Model
 
-PyPasyans uses a **single-threaded Tk mainloop** with one background thread
-for the web server:
+PyPasyans runs **one Tk thread driven by the pump loop**, with background threads
+for the web bridge and face composition:
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│  Main Thread (Tk mainloop)                              │
+│  Main Thread (Tk pump loop)                             │
 │                                                         │
 │  - All Tkinter rendering and event handling             │
 │  - BoardModel mutations (click, reset)                  │
@@ -129,6 +129,10 @@ for the web server:
 └─────────────────────────────────────────────────────────┘
 ```
 
+A third participant is the face-composition worker (`_face_worker`): it composes card
+faces off-thread while the game runs, and `_face_pump` drains its finished faces onto the
+board from the Tk side every 100 ms — always scheduled, bridged or not.
+
 ### Thread Safety
 
 | Resource | Protection |
@@ -139,9 +143,10 @@ for the web server:
 | Tkinter canvas | Main thread only; web events marshalled via `root.after()` |
 
 The web server never calls `click()` on the model. Browser clicks land in
-`PairingStore`'s queue; the Tk thread drains it (`_drain_web_clicks`) and
+`PairingStore`'s queue; the Tk thread drains it (`_event_pump` -> `AppController.step()`
+-> `pump.drain_pairing_clicks`) and
 plays each click through the same `click_card` path as a local click, so
-the Tk mainloop remains the single writer of model state.
+the Tk thread remains the single writer of model state.
 
 ---
 

@@ -1,7 +1,7 @@
 # AGENTS.md — Working Guide for PyPasyans
 
 **Version:** 0.10.0
-**Last updated:** 2026-12-09
+**Last updated:** 2026-12-11
 **Status:** Living document — update whenever architecture, conventions, or the gate change.
 
 > This file encapsulates everything an AI agent (or new contributor) needs to work on
@@ -106,8 +106,8 @@ Scope caveats to know:
 	is **derived** from supplied cards/images (open‑ended), not hardcoded limits.
 - **Card backs are GUI‑only and randomly applied**, fully decoupled from the deck/composition
 	path; discovered under `./backs/` beside `web/`, `image/`, and card dirs; fall back to a
- procedural pattern. Animated GIF playback is done on the **web** side; Tk‑side animation is
-	still pending.
+ procedural pattern. Animated GIF backs play on **both** sides now: web via `imageio.iter_frames`
+	in the webview, Tk via `BackAnimator` / `start_back_animation` in `app.py`.
 - **Pairing requires operator approval** (`PairingStore` in `webserver.py`); `/events` SSE pushes
 	repaints; any favicon request returns the Pasyans favicon.
 
@@ -120,15 +120,13 @@ Tests live in **`utils/tests/`** (`conftest.py` present). Run with `make test` /
 - Importing `pasyans4` headlessly is safe (no display needed). The command seam is unit‑tested
   in `utils/tests/test_pump.py` (`apply_command`, `dispatch` FIFO ordering, `drain_pairing_clicks`)
   and the pump step itself in `utils/tests/test_app.py` (`AppController.step` ordering, the version
-  guard both ways, the no‑store path) — `pasyans/app.py` sits at 100%. Only the literal Tk `after`
-  re‑arm line in `pasyans4._event_pump` stays uncovered; drive `AppController.step()` directly
-  instead of trying to schedule it.
+  guard both ways, the no‑store path) — `pasyans/app.py` sits at 100%. Prefer driving `AppController.step()` directly in tests rather than scheduling Tk callbacks; pump-loop coverage is tracked in `docs/PLAN-modular-event-loop-refactor.md` §14.
 
 ## 7. Where the docs live
 
 - `docs/TechDesign/*` — canonical technical design (architecture, flows, API).
-- `docs/FlowUseCase/*` — process/use‑case specs. `docs/PLAN-*.md` — plans (modular refactor,
-	mypy epic, backs). `docs/PROGRESS-refactor.md` — live refactor board.
+- `docs/FlowUseCase/*` — process/use‑case specs. `docs/PLAN-*.md` — active plans (modular
+	refactor, mypy epic). Completed/superseded plans moved to `docs/archive/`.
 - **`docs/OUTSTANDING.md` — consolidated “what’s left”; start here.** `docs/TODO-Backlog.md` —
 	open backlog ideas. `docs/archive/` — completed/historical (don’t edit).
 
@@ -141,7 +139,14 @@ Tests live in **`utils/tests/`** (`conftest.py` present). Run with `make test` /
 - [ ] Update `AGENTS.md`, `CHANGELOG.md`, and relevant `docs/` in the same change.
 - [ ] Bump version + tag only at a release cut.
 
-## 9. Current state
+## 9. Current state (2026-12-11)
 
-Released **v0.9.0** (annotated tag, currently **local‑only** — push deferred by choice). Gate
-baseline green. **Bucket A is done:** the command mutation/dispatch seam lives in `pasyans/pump.py` (`apply_command` / `dispatch` / `drain_pairing_clicks`, unit-tested; coverage 78→85%). **Next = Bucket B / Phase 3c (`AppController`) — READY TO START.** Full kickoff, execution order and gotchas: `docs/OUTSTANDING.md` → *Modular refactor → Phase 3c* (spec detail in `docs/PLAN-modular-event-loop-refactor.md` §10).
+Version **0.10.0** per `pasyans/_version.py` (released 2026-12-09; history in `CHANGELOG.md`).
+Tags are local‑only by choice (pushes deferred). Gate baseline green: `make lint` clean, mypy
+Success on 64 files, 518 passed + 1 skipped, total coverage 76.48 %.
+**Modular refactor:** Bucket A done — the command mutation/dispatch seam lives in `pasyans/pump.py`
+(`apply_command` / `dispatch` / `drain_pairing_clicks`, unit-tested); never reintroduce a second
+event loop. Bucket B mostly landed: `AppController` extracted into `pasyans/app.py`, entry point is
+`run(args)` with `main()` an argv shim, CLI print-and-exit modes hoisted to `run_cli_mode`.
+Remaining work is the Tk tail, sequenced in `docs/PLAN-modular-event-loop-refactor.md` §14 step 5.
+Live status always in `docs/OUTSTANDING.md`.

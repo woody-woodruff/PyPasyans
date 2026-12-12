@@ -209,7 +209,7 @@ Each cell on the board is in exactly one of the following states.
                    │ normal launch
                    ▼
               ┌──────────┐
-              │   GUI    │  (Tk mainloop active)
+              │   GUI    │  (pump loop active)
               │  RUNNING │
               └────┬─────┘
                    │

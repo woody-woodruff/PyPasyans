@@ -12,7 +12,7 @@
 `pasyans4.py` is the **composition root** and Tkinter view controller. It is
 the only module that imports `tkinter` and `PIL` at the top level. It owns:
 
-- The Tk mainloop and root window
+- The Tk pump loop and root window
 - All canvas rendering (card faces, status bar, toolbar)
 - Event routing (clicks → `BoardModel`, dialogs → `gui_dialogs`)
 - Web bridge lifecycle (start/stop)
@@ -29,9 +29,9 @@ follow.
 
 | Symbol | Type | Description |
 |--------|------|-------------|
-| `main()` | `() -> None` | Entry point; called by `if __name__ == "__main__"` |
-| `_diag_self_test(args)` | `(Namespace) -> int` | Run scripted board interactions; return exit code |
-| `_diag_dump_cards(args)` | `(Namespace) -> None` | Print card matrix to stdout |
+| `run(args)` | `(Namespace) -> None` | Entry point; `pasyans/__main__.py` delegates here after parsing |
+| `--self-test` mode | dispatched to `app.run_self_test(...)` | Run scripted board interactions; return exit code |
+| `--dump-cards` mode | dispatched to `app.dump_card_faces(...)` | Print card matrix to stdout |
 
 All other functions are private (prefixed with `_`) or Tk callback handlers.
 
@@ -40,14 +40,14 @@ All other functions are private (prefixed with `_`) or Tk callback handlers.
 ## 3. Startup Sequence
 
 ```
-main()
+run(args)
     │
     ├── parse_args(sys.argv[1:])
     ├── apply_config(args, load_config(...))
     │
     ├── [DECISION: --dry-run?]  → print config, exit
-    ├── [DECISION: --self-test?] → _diag_self_test(), exit
-    ├── [DECISION: --dump-cards?] → _diag_dump_cards(), exit
+    ├── [DECISION: --self-test?] → app.run_self_test(), exit
+    ├── [DECISION: --dump-cards?] → app.dump_card_faces(), exit
     │
     ├── setup_logging(args.log)
     ├── CardDataGenerator(args.sources, args.size, args.seed, ...)
@@ -63,9 +63,10 @@ main()
     │     YES → WebServer(model, provider, port, host)
     │           Display pairing code in status bar
     │
-    ├── root.mainloop()
+    ├── Register pumps: face pump (always) + event pump (only while bridged)
     │
-    └── On quit: web_server.shutdown(), root.destroy()
+    └── run_gui_loop(root, pumps)      # self-scheduling root.after loop
+         └── On quit (quit_clicked): _shutdown_bridge(), root.destroy(), sys.exit(69)
 ```
 
 ---
@@ -211,8 +212,8 @@ thread.
 
 `pasyans4.py` is **not unit-tested** directly (it requires a display). Its
 logic is covered indirectly by:
-- `_diag_self_test()` — scripted board interactions validated in CI
-- `_diag_dump_cards()` — deterministic output checked in tests
+- `app.run_self_test()` — scripted board interactions validated in CI
+- `app.dump_card_faces()` — deterministic output checked in tests
 - All business logic lives in `pasyans/` package modules, which are fully tested
 
 ---
@@ -222,7 +223,7 @@ logic is covered indirectly by:
 | ID | Decision | Rationale |
 |----|----------|-----------|
 | D1 | Single-file script, not a class | GUI is a thin view; no state beyond Tk widgets; explicit wiring is clearer than DI |
-| D2 | Composition root pattern | All wiring happens in `main()`; no hidden imports or singletons |
+| D2 | Composition root pattern | All wiring happens in `run(args)`; no hidden imports or singletons |
 | D3 | `root.after()` for cross-thread updates | Standard Tkinter pattern; avoids thread-unsafe widget access |
 | D4 | Dialogs talk to web server via HTTP | Decouples dialog code from server internals; testable independently |
 | D5 | Diagnostic modes exit before GUI | `--self-test` and `--dump-cards` run headlessly; no display needed |

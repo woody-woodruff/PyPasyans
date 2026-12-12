@@ -16,7 +16,7 @@ START
   │
   ├──[DECISION: --dry-run?]──YES──▶ Print resolved config → EXIT(0)
   │
-  ├──[DECISION: --self-test?]──YES──▶ Run _diag_self_test() → EXIT(0|1)
+  ├──[DECISION: --self-test?]──YES──▶ Run app.run_self_test() → EXIT(0|1)
   │
   ├──[DECISION: --dump-cards?]──YES──▶ Generate deck → Print matrix → EXIT(0)
   │
@@ -67,7 +67,7 @@ START
   │      Update status bar with URL
   │
   ▼
-[11] Enter Tk mainloop  ───────────────────────────────────────  [GUI]
+[11] Enter pump loop  ───────────────────────────────────────  [GUI]
   │
   ▼
 END (on quit_clicked or window close)

@@ -17,7 +17,7 @@ means here, how the project got here (milestones and lineage), where it stands,
 the design decisions behind it, and an inventory of its artifacts — both the
 ones archived in-tree and the ones that have been retired but remain recoverable
 from git. It complements the per-phase design plans in `docs/` and the
-human-facing narrative in the [README](../README.md).
+human-facing narrative in the [README](../../README.md).
 
 ## What "enterprise" means here
 
@@ -35,10 +35,10 @@ hobby codebase because they make it better:
 | Continuous integration | ✅ GitHub Actions (lint + test on 3.12/3.13) |
 | Pre-commit quality gates | ✅ `.pre-commit-config.yaml` |
 | Documentation | ✅ this doc, phase plans, README, CHANGELOG |
-| Security model | ✅ pairing + operator approval + role separation; see [SECURITY.md](../SECURITY.md) |
-| Release management | ✅ semver + [CHANGELOG.md](../CHANGELOG.md) |
+| Security model | ✅ pairing + operator approval + role separation; see [SECURITY.md](../../SECURITY.md) |
+| Release management | ✅ semver + [CHANGELOG.md](../../CHANGELOG.md) |
 | Licensing | ✅ PolyForm Noncommercial (code) + PolyForm NC (card art) |
-| Contributing guide | ✅ [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| Contributing guide | ✅ [CONTRIBUTING.md](../../CONTRIBUTING.md) |
 | CI-enforced code review | ✅ PRs run the same lint/test gates as `main` |
 | Type checking | ⏳ type hints present, no mypy gate yet |
 | Packaging / distribution | ⏳ editable install + console entry point; no PyPI publish |
@@ -198,7 +198,7 @@ request a slot by integer `(x, y)` coordinate, never an arbitrary path.
 
 The web bridge is a **collaborative viewing layer for a trusted local network**
 ("walled garden"), not a public web service. That assumption is by design and is
-documented in full in [SECURITY.md](../SECURITY.md). The accepted limitations of
+documented in full in [SECURITY.md](../../SECURITY.md). The accepted limitations of
 that model — no transport encryption (plain HTTP), operator-supplied asset paths
 served as-is to approved peers, and localhost-only operator controls — are
 called out there rather than hidden.

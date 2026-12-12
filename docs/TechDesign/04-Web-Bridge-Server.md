@@ -21,14 +21,14 @@ handled exactly like a click on the Tk canvas.
 Browser (board.html)                Tk app (pasyans4.py)
 ────────────────────                ──────────────────────
 POST /pair ──► pending queue ──►   operator approves (wizard / /operator/*)
-POST /op   ──► click queue    ──►  _event_pump (single root.after loop):
-                                     ├─ _publish_queued_remote_clicks()
-                                     │     └─ RemoteClick ─► events bus
-                                     ├─ _dispatch_commands() ─► _apply_command
-                                     │     └─ click_card(x, y)  # same path as a
-                                     │        local Tk click: face build, repaint,
-                                     │        store.notify_changed()
-                                     └─ _poll_remote_changes_step()  # version-guarded repaint
+POST /op   ──► click queue    ──►  _event_pump (root.after loop, scheduled only while bridged):
+                                     └─ AppController.step():
+                                          ├─ publish_queued_remote_clicks()
+                                          │     └─ RemoteClick ─► events bus
+                                          ├─ pump.dispatch(bus) ─► click_card(x, y)
+                                          │     # same path as a local Tk click: face build,
+                                          │     # repaint, store.notify_changed()
+                                          └─ reconcile_remote()  # version-guarded repaint
 GET /events ◄── SSE watcher ◄────  change signal (threading.Event)
 ```
 
@@ -137,9 +137,10 @@ the click through the same `click_card` path as a local click.
 
 - HTTP server: `ThreadingHTTPServer`, one thread per connection.
 - Web threads: auth, rights check, enqueue, payload snapshots (reads).
-- Tk thread: `_drain_web_clicks` plays queued clicks via `click_card`,
-  then `notify_changed()`; `_poll_remote_changes` is the safety-net
-  repaint for changes from other mutators (operator actions, reseed).
+- Tk thread: `AppController.step()` drains queued clicks onto the bus
+  (`pump.dispatch`), playing them through the same `click_card` path as local
+  clicks; `reconcile_remote()` is the safety-net repaint for changes from other
+  mutators (operator actions, reseed).
 - Sync: `PairingStore`'s lock guards sessions/queue; the change signal is
   a `threading.Condition`-backed event. The model itself is only touched
   on the Tk thread.
@@ -167,9 +168,9 @@ each watcher with a bounded grace), then `root.destroy()` and
 `sys.exit(69)`. The browser therefore sees a cleanly closed socket rather
 than one dropped mid-request.
 
-`main()` still ends with its own `_shutdown_bridge()` call. It is
+`run_gui_loop()`'s teardown keeps its own `_shutdown_bridge()` call. It is
 idempotent -- `_web_server` is cleared on the first pass -- so it costs
-nothing on the Quit path and still cleans up when `main()` returns by some
+nothing on the Quit path and still cleans up when the loop returns by some
 other route. Signal handlers route through `quit_clicked()` for the same
-reason; SIGINT keeps its own handler only while the Tk mainloop has not
+reason; SIGINT keeps its own handler only while the pump loop has not
 started yet, where `root.after` would raise.

@@ -54,6 +54,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Rollback escape hatch retired.** `PASYANS_LEGACY_LOOPS=1` and the pre-refactor two-loop
+  scheduler are removed; the pump registered from `run()` (`_face_pump`, plus `_event_pump`
+  while a browser bridge is up) is now the only event loop.
+
 - **Composing a card face no longer blocks reading the others.** `FaceStore.ensure()` held its lock across the whole composite, so a browser revealing a card could hold up the Tk main thread for as long as PIL took to draw that face -- and every painted frame makes such a read. Composition now runs under a lock of its own, leaving lookups free; two callers still compose any one face exactly once. Composition itself has since moved off the main thread entirely -- see *Card faces are composed on a background thread* above.
 
 ### Fixed
