@@ -130,7 +130,7 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 	`--session-ttl`, `--no-card-back-images`, and the short aliases `-b` / `-s`. Deliberate omission so far -- the wizard
 	covers common options -- but `--back-seed` is the one worth reconsidering, because a procedural back the user cannot
 	repeat is a bug report waiting to happen.
-- [ ] **Retired claim**: this file used to say the wizard "duplicates four of these helpers instead of importing them".
+- [x] **Retired claim**: this file used to say the wizard "duplicates four of these helpers instead of importing them".
 	It does not -- its `_Choice` / `_combo_row` / `_dir_row` are form widgets with no counterpart in `pasyans/app.py`, and
 	it has no status bar, busy bar or label table at all. Nothing shared, nothing to consolidate.
 

@@ -49,7 +49,7 @@ connection draining. Required if viewer count grows beyond ~20.
 
 ### B1 — Duplicate `DeckError` classes (`errors` vs `compose`)
 
-**Status:** 🔴 Open (found 2026-11-23, during P5)
+**Status:** ✅ Resolved (fixed 2026-12-04, commit `67747b0`; `compose` now raises `pasyans.errors.DeckError`)
 
 **What:** Two unrelated `DeckError` classes coexist in the package:
 - `pasyans.errors.DeckError(PasyansError, ValueError)` — the canonical one,
@@ -198,7 +198,7 @@ a desktop app, it signals operational maturity.
 
 **Effort:** M
 
-**Prereqs:** B2 (`/health` endpoint) should exist first.
+**Prereqs:** none — the `/health` endpoint (former B2) shipped in v0.9.0.
 
 **Notes:**
 - Keep it practical — numbered steps, not prose
@@ -245,7 +245,7 @@ endpoint. Even a minimal one shows observability awareness.
 
 **Effort:** M
 
-**Prereqs:** B2 (`/health`) establishes the pattern.
+**Prereqs:** `/health` (former B2, shipped v0.9.0) establishes the pattern.
 
 **Notes:**
 - No external library needed — format the text manually
@@ -325,12 +325,13 @@ compliance. Also just good practice.
 | 2026-11-24 | W1 | Open | Click drain is a 100 ms `root.after` poll; could be event-signalled via `root.event_generate` + a condition wait for sub-frame latency |
 | 2026-11-24 | W2 | Open | Browser `/card.png` 404-retry path is now nearly dead code (frames promise faces only after compositing); keep as safety net, remove if it never fires in the field |
 | 2026-11-24 | W3 | Open | No wizard button to close the board — closing is localhost `POST /operator/close` only; add a Close Board toggle to the wizard |
+| 2026-12-12 | B1 | Done | Duplicate `DeckError` removed (`67747b0`); `/health` live since v0.9.0, closing former B2 |
 
 
 ---
 
 ### P3 — Animated back-of-card GIFs
-**Status:** Not started — deferred by design (backs are GUI-only & fully disconnected today)
+**Status:** ✅ Done (v0.9.0–v0.10.0) — `gifs` folder support with a random variant per deal; Tk animates via `BackAnimator`, web animates over the bridge. Plan archived at `archive/PLAN-backs.md`.
 **What:** Allow a card back to be an *animated* GIF that actually plays in both the
 Tkinter GUI and the web view, with multiple back variants chosen randomly per deal.
 **Why:** Backs are the primary deck-customisation surface ("a place for serious
