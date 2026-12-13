@@ -14,6 +14,7 @@ existed:
 
 from __future__ import annotations
 
+import pathlib
 import threading
 import time
 from tkinter import StringVar
@@ -291,6 +292,7 @@ def _install_fake_model(spread: _Grid, rots: _Grid, *, void_cells=frozenset(), d
 		status_msg=cast("StringVar", _Var()),
 		status_revealed=cast("StringVar", _Var()),
 		status_matches=cast("StringVar", _Var()),
+		sessions_dir=pathlib.Path(""),
 	)
 	return saved, store, state
 

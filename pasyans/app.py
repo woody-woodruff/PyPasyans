@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import pathlib
 import random
 import sys
 import time
@@ -504,6 +505,8 @@ class GuiState:
 	status_msg: tk.StringVar
 	status_revealed: tk.StringVar
 	status_matches: tk.StringVar
+	#: Directory holding saved-session JSON files; shared by save/load.
+	sessions_dir: pathlib.Path
 
 
 @dataclass(frozen=True)

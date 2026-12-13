@@ -669,7 +669,7 @@ def show_match_details(st: GuiState) -> None:
 	st.status_msg.set(f"Details shown for {len(st.model.matches)} match(es).")
 
 
-def save_session() -> None:
+def save_session(st: GuiState) -> None:
 	"""Dump the current session to a timestamped JSON file for debugging and
 	reload/continue.
 
@@ -686,20 +686,19 @@ def save_session() -> None:
 	"""
 	stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 	payload = build_payload(
-		card_list,
-		model.spread,
-		model.rots,
+		st.model.card_list,
+		st.model.spread,
+		st.model.rots,
 		grid_rows=GRID_ROWS,
 		grid_cols=GRID_COLS,
-		deck_size=model.deck_size,
+		deck_size=st.model.deck_size,
 		saved_at=datetime.now().isoformat(timespec="seconds"),
 		stamp=stamp,
 	)
-	sessions_dir = pathlib.Path(__file__).resolve().parent / "sessions"
-	sessions_dir.mkdir(exist_ok=True)
-	out_path = sessions_dir / f"pasyans_{stamp}.json"
+	st.sessions_dir.mkdir(exist_ok=True)
+	out_path = st.sessions_dir / f"pasyans_{stamp}.json"
 	out_path.write_text(json.dumps(payload, indent=2))
-	_status_msg.set(f"Session saved → {out_path.name}")
+	st.status_msg.set(f"Session saved → {out_path.name}")
 
 
 def load_session(st: GuiState) -> None:
@@ -713,10 +712,9 @@ def load_session(st: GuiState) -> None:
 	does not match this build is refused with a status message.
 	"""
 	global card_list, mystic_seed
-	sessions_dir = pathlib.Path(__file__).resolve().parent / "sessions"
 	path = filedialog.askopenfilename(
 		title="Open session",
-		initialdir=str(sessions_dir),
+		initialdir=str(st.sessions_dir),
 		filetypes=[("JSON sessions", "*.json"), ("All files", "*")],
 	)
 	if not path:
@@ -1046,6 +1044,7 @@ def run(args: argparse.Namespace) -> None:
 	# (docs/PLAN-modular-event-loop-refactor.md section 14.3).  The module globals
 	# stay populated until the last reader migrates out of them; from here on this
 	# object is the single source the board callbacks read.
+	sessions_dir = pathlib.Path(__file__).resolve().parent / "sessions"
 	gui_state = GuiState(
 		model=model,
 		faces=_faces,
@@ -1058,6 +1057,7 @@ def run(args: argparse.Namespace) -> None:
 		status_msg=_status_msg,
 		status_revealed=_status_revealed,
 		status_matches=_status_matches,
+		sessions_dir=sessions_dir,
 	)
 
 	############################################################################################################################
@@ -1081,7 +1081,7 @@ def run(args: argparse.Namespace) -> None:
 			zero=lambda: zero_cards(gui_state),
 			matches=lambda: match_cards(gui_state),
 			details=None if card_defs is None else lambda: show_match_details(gui_state),  # no definitions CSV -> button built but disabled
-			save=save_session,
+			save=lambda: save_session(gui_state),
 			open_session=lambda: load_session(gui_state),
 			friends=(lambda: open_pairing_dialog(root, store, _web_server)) if store is not None else None,
 			quit=quit_clicked,
