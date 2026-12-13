@@ -225,7 +225,7 @@ slot_images: dict = {}
 # IDLE or PythonLauncher a second Tk mainloop can beachball the shell, so every
 # check worth running has to be reachable without ever creating a window.
 # ---------------------------------------------------------------------------
-def _show_loading(x: int, y: int) -> None:
+def _show_loading(st: GuiState, x: int, y: int) -> None:
 	"""Display the loading overlay on card button *(x, y)* and start the
 	indeterminate progress bar in the status bar.
 
@@ -239,13 +239,13 @@ def _show_loading(x: int, y: int) -> None:
 	    y: Row index.
 	"""
 	idx = (y * GRID_COLS) + x
-	pimages[idx].paste(_loading_overlay)
-	show_busy(_status_bar, "Generating card image…")
+	st.pimages[idx].paste(st.loading_overlay)
+	show_busy(st.status_bar, "Generating card image…")
 
 
-def _hide_loading() -> None:
+def _hide_loading(st: GuiState) -> None:
 	"""Stop the progress bar and remove it from the status bar."""
-	clear_busy(_status_bar)
+	clear_busy(st.status_bar)
 
 
 ############################################################################################################################
@@ -301,15 +301,15 @@ _face_worker: "FaceWorker | None" = None
 _waiting_faces: dict[int, tuple[int, int]] = {}
 
 
-def _stamp_version() -> None:
+def _stamp_version(st: GuiState) -> None:
 	"""Tell the pump that Tk has painted the current model state.
 
 	Tk mutators call this after they repaint so :class:`~pasyans.app.AppController`
 	skips its own redundant full-grid refresh.  A no-op when there is no web bridge, since
 	then nothing reads the version cursor.
 	"""
-	if _app is not None:
-		_app.stamp_version()
+	if st.app is not None:
+		st.app.stamp_version()
 
 
 def _debug_dump(st: GuiState, x: int, y: int) -> None:
@@ -320,27 +320,29 @@ def _debug_dump(st: GuiState, x: int, y: int) -> None:
 	(``match_count``/``match_rotations``) and the image source.  Safe to call before
 	the widget exists (no-op).
 	"""
-	if _debug_text is None:
+	dt = st.debug_text
+	if dt is None:
 		return
 	card = int(st.model.spread[x, y])
 	if card == UNSET_CARD:
 		line = f"({x},{y}) hidden"
 	else:
-		edges = list(map(int, card_list[card])) if card_list is not None else "?"
+		cl = st.model.card_list
+		edges = list(map(int, cl[card])) if cl is not None else "?"
 		line = f"({x},{y}) card={card} edges={edges} rots={int(st.model.rots[x, y])} org={int(st.model.org_rots[x, y])} mat={int(st.model.match_count[x, y])}/{int(st.model.match_rotations[x, y])} src={st.faces.source_of(card)}"
 		# Compositor cards carry the *source* image numbers in their corners
 		# (baked before the wedge split), which are a different ID space from
 		# the card-list index above.  Report the plan entry so the dump line
 		# names the numbers actually visible on the card.  ``WedgeCompositor``
 		# fills its plan at build time; until then this part is absent.
-		comp = globals().get("compositor")
+		comp = st.compositor
 		plan = getattr(comp, "plan", None)
 		if plan is not None and card < len(plan):
 			line += f" wedges={[int(w) for w in plan[card]]}"
-	_debug_text.configure(state="normal")
-	_debug_text.insert("1.0", line + "\n")
-	_debug_text.see("1.0")
-	_debug_text.configure(state="disabled")
+	dt.configure(state="normal")
+	dt.insert("1.0", line + "\n")
+	dt.see("1.0")
+	dt.configure(state="disabled")
 
 
 ############################################################################################################################
@@ -411,7 +413,7 @@ def reset_cards(st: GuiState) -> None:
 			show_card_rot(st, x, y, st.model.rots[x, y])
 	st.status_msg.set("Cards reset to deal rotation.")
 	st.model.version += 1  # push Tk change to all web views via the SSE poll
-	_stamp_version()
+	_stamp_version(st)
 
 
 def zero_cards(st: GuiState) -> None:
@@ -433,7 +435,7 @@ def zero_cards(st: GuiState) -> None:
 			show_card_rot(st, x, y, st.model.rots[x, y])
 	st.status_msg.set("All cards zeroed.")
 	st.model.version += 1  # push Tk change to all web views via the SSE poll
-	_stamp_version()
+	_stamp_version(st)
 
 
 def set_bttn_clrs(st: GuiState) -> None:
@@ -499,7 +501,7 @@ def match_cards(st: GuiState) -> None:
 	_update_status(st)
 	st.status_msg.set(f"{len(st.model.matches)} match(es) found.")
 	st.model.version += 1  # push Tk change to all web views via the SSE poll
-	_stamp_version()
+	_stamp_version(st)
 
 
 def find_matches(st: GuiState) -> None:
@@ -569,9 +571,9 @@ def click_card(st: GuiState, x: int, y: int) -> None:
 		# The model bumped version (option (a)); Tk has nothing to paint, so
 		# stamp our poll cursor.  The SSE watcher keeps its own cursor, so
 		# wake it to push the new deck state to browsers now.
-		_stamp_version()
-		if _pairing_store is not None:
-			_pairing_store.notify_changed()
+		_stamp_version(st)
+		if st.pairing_store is not None:
+			st.pairing_store.notify_changed()
 		return
 
 	if result.kind == "drawn":
@@ -582,18 +584,18 @@ def click_card(st: GuiState, x: int, y: int) -> None:
 		# ``_face_pump`` paints the finished card, and if it is cached nothing
 		# is queued -- either way the common tail below draws whatever exists
 		# right now, instantly in the cached case.
-		_request_face(x, y)
+		_request_face(st, x, y)
 		st.status_msg.set(f"Card {card} revealed at ({x}, {y}).")
 
 	_update_status(st)
 	show_card_rot(st, x, y, st.model.rots[x, y])
 	_debug_dump(st, x, y)
-	_stamp_version()
-	if _pairing_store is not None:
+	_stamp_version(st)
+	if st.pairing_store is not None:
 		# Browser-visible state settled: push it.  A face still being composed
 		# may briefly 404 its PNG; ``_face_pump`` bumps the version when one
 		# lands, which re-pushes the board so browsers re-fetch and find it.
-		_pairing_store.notify_changed()
+		st.pairing_store.notify_changed()
 
 
 def show_match_details(st: GuiState) -> None:
@@ -614,7 +616,7 @@ def show_match_details(st: GuiState) -> None:
 	INTENTIONAL: User timing when clicking "Show Details" influences the reading
 	by re-seeding the RNG, consistent with the "mystical connection" design.
 	"""
-	if card_defs is None:
+	if st.card_defs is None:
 		st.status_msg.set("No card definitions loaded (RGTCards.csv not found).")
 		return
 
@@ -638,20 +640,20 @@ def show_match_details(st: GuiState) -> None:
 		_loc = int(c[2]) - 1
 		_nat = st.model.natural_matches[_loc % GRID_COLS, _loc // GRID_COLS]
 		_nat_tag = "  ·  NATURAL" if _nat else ""
-		_head = f"{c[0]} - {card_defs[c[0] - 1, 6]} in position {c[1]}    (location {c[2]}){_nat_tag}"
-		_body = f"{card_defs[c[0] - 1, c[1]]}  [{card_defs[c[0] - 1, 5]}]"
+		_head = f"{c[0]} - {st.card_defs[c[0] - 1, 6]} in position {c[1]}    (location {c[2]}){_nat_tag}"
+		_body = f"{st.card_defs[c[0] - 1, c[1]]}  [{st.card_defs[c[0] - 1, 5]}]"
 		# Structured record for the browser: the same text Tk paints, but in
 		# named fields so the page can lay it out (and read ``natural``) rather
 		# than parse a blob.  Derived once, here, on the Details click.
 		records.append(
 			{
 				"card": int(c[0]),
-				"name": str(card_defs[c[0] - 1, 6]),
+				"name": str(st.card_defs[c[0] - 1, 6]),
 				"position": int(c[1]),
 				"location": int(c[2]),
 				"natural": bool(_nat),
-				"interpretation": str(card_defs[c[0] - 1, c[1]]),
-				"short_title": str(card_defs[c[0] - 1, 5]),
+				"interpretation": str(st.card_defs[c[0] - 1, c[1]]),
+				"short_title": str(st.card_defs[c[0] - 1, 5]),
 			}
 		)
 		rows.append((_head, _body))
@@ -660,8 +662,8 @@ def show_match_details(st: GuiState) -> None:
 	# Per Q1 the match table itself stays Tk-only; the browser only ever sees
 	# this revealed text.  Re-clicking recomputes against the cards on the board
 	# now and pushes the fresh table.  No-op when the web bridge is off.
-	if _pairing_store is not None:
-		_pairing_store.set_details(records)
+	if st.pairing_store is not None:
+		st.pairing_store.set_details(records)
 
 	render_label_table(frm, rows, columns=GRID_COLS, start_row=start_row)
 
@@ -748,7 +750,7 @@ def load_session(st: GuiState) -> None:
 	set_bttn_clrs(st)
 	st.status_msg.set(f"Session opened \u2190 {pathlib.Path(path).name}")
 	st.model.version += 1  # push Tk change to all web views via the SSE poll
-	_stamp_version()
+	_stamp_version(st)
 
 
 #: How often the Tk thread runs :func:`_event_pump`. This is the browser's
@@ -795,12 +797,12 @@ def repaint_after_remote_change(st: GuiState) -> None:
 			if card >= st.faces.deck_size:  # see click_card: same guard
 				print(f"[warn] repaint: card {card} outside face store", file=sys.stderr)
 				continue
-			_request_face(x, y)
+			_request_face(st, x, y)
 			show_card_rot(st, x, y, r)  # skips slots whose face is still being composed
 	_update_status(st)
 
 
-def _request_face(x: int, y: int) -> bool:
+def _request_face(st: GuiState, x: int, y: int) -> bool:
 	"""Ask the face worker for *slot*'s card face; never block the UI on it.
 
 	Empty and out-of-range slots are left alone.  When this call queues real work the
@@ -812,13 +814,13 @@ def _request_face(x: int, y: int) -> bool:
 	    face yet.  ``False`` means the face already exists (or someone asked first),
 	    and drawing now works as well as ever.
 	"""
-	assert model is not None and _face_worker is not None
-	card = int(model.spread[x, y])
-	if card == UNSET_CARD or card >= _faces.deck_size:
+	assert st.model is not None and st.face_worker is not None
+	card = int(st.model.spread[x, y])
+	if card == UNSET_CARD or card >= st.faces.deck_size:
 		return False
-	if _face_worker.request(card):
-		_waiting_faces[card] = (x, y)
-		_show_loading(x, y)
+	if st.face_worker.request(card):
+		st.waiting_faces[card] = (x, y)
+		_show_loading(st, x, y)
 		return True
 	return False
 
@@ -835,11 +837,11 @@ def _paint_ready_faces(st: GuiState) -> int:
 	that briefly 404'd, and only a new version makes the SSE writers re-push so they
 	can re-fetch and find it.
 	"""
-	assert st.model is not None and _face_worker is not None
-	ready = _face_worker.take_ready()
+	assert st.model is not None and st.face_worker is not None
+	ready = st.face_worker.take_ready()
 	painted = 0
 	for card in ready:
-		slot = _waiting_faces.pop(card, None)
+		slot = st.waiting_faces.pop(card, None)
 		if slot is None:
 			continue
 		x, y = slot
@@ -848,16 +850,16 @@ def _paint_ready_faces(st: GuiState) -> int:
 		show_card_rot(st, x, y, abs(int(st.model.rots[x, y])))
 		painted += 1
 	if ready:
-		if _waiting_faces:
+		if st.waiting_faces:
 			# more faces still landing; keep the bar alive past this batch
-			show_busy(_status_bar, "Generating card faces...")
+			show_busy(st.status_bar, "Generating card faces...")
 		else:
-			clear_busy(_status_bar)  # last waiter served
+			clear_busy(st.status_bar)  # last waiter served
 	if painted:
 		st.model.version += 1
-		_stamp_version()
-		if _pairing_store is not None:
-			_pairing_store.notify_changed()
+		_stamp_version(st)
+		if st.pairing_store is not None:
+			st.pairing_store.notify_changed()
 	return painted
 
 
@@ -1040,26 +1042,6 @@ def run(args: argparse.Namespace) -> None:
 	_back_assigner = _art.assigner
 	pimages, _loading_overlay = _art.pimages, _art.overlay
 
-	# Board-side state handed explicitly to every callback that touches the board
-	# (docs/PLAN-modular-event-loop-refactor.md section 14.3).  The module globals
-	# stay populated until the last reader migrates out of them; from here on this
-	# object is the single source the board callbacks read.
-	sessions_dir = pathlib.Path(__file__).resolve().parent / "sessions"
-	gui_state = GuiState(
-		model=model,
-		faces=_faces,
-		pimages=pimages,
-		slot_images=slot_images,
-		card_size=card_size,
-		mat_border=mat_border,
-		nat_border=nat_border,
-		seed_var=_seed_var,
-		status_msg=_status_msg,
-		status_revealed=_status_revealed,
-		status_matches=_status_matches,
-		sessions_dir=sessions_dir,
-	)
-
 	############################################################################################################################
 	# Widget construction
 	############################################################################################################################
@@ -1103,33 +1085,67 @@ def run(args: argparse.Namespace) -> None:
 		slot_images=slot_images,
 		card_size=card_size,
 		back_assigner=_back_assigner,
-		click_sink=partial(click_card, gui_state),
-		reset_sink=partial(reset_cards, gui_state),
-		repaint_fn=partial(repaint_after_remote_change, gui_state),
+		# Late-bound on ``gui_state``: the state object carries the bridge, so
+		# it can only be built once this call returns; the sinks fire later.
+		click_sink=lambda x, y: click_card(gui_state, x, y),
+		reset_sink=lambda: reset_cards(gui_state),
+		repaint_fn=lambda: repaint_after_remote_change(gui_state),
 	)
 	if _bridge is not None:
 		_web_server, _pairing_store, _app = _bridge.server, _bridge.pairing_store, _bridge.controller
 		body.enable_pairing(lambda: open_pairing_dialog(root, _pairing_store, _web_server))
 		print(f"[web] bridge listening on http://127.0.0.1:{args.port}/", file=sys.stderr)
+	# Board-side state handed explicitly to every callback that touches the board
+	# (docs/PLAN-modular-event-loop-refactor.md section 14.3).  Built once the whole
+	# cluster exists -- deck, shell, bridge -- because it is frozen and carries the
+	# web layer too; from here on the board callbacks read only through it.  The
+	# module globals stay populated until the shutdown paths migrate off them.
+	sessions_dir = pathlib.Path(__file__).resolve().parent / "sessions"
+	gui_state = GuiState(
+		model=model,
+		faces=_faces,
+		pimages=pimages,
+		slot_images=slot_images,
+		card_size=card_size,
+		mat_border=mat_border,
+		nat_border=nat_border,
+		seed_var=_seed_var,
+		status_msg=_status_msg,
+		status_revealed=_status_revealed,
+		status_matches=_status_matches,
+		sessions_dir=sessions_dir,
+		face_worker=_face_worker,
+		waiting_faces=_waiting_faces,
+		loading_overlay=_loading_overlay,
+		status_bar=_status_bar,
+		debug_text=_debug_text,
+		pairing_store=_pairing_store,
+		web_server=_web_server,
+		bridge=_bridge,
+		app=_app,
+		card_defs=card_defs,
+		compositor=compositor,
+	)
+
 	# Two timers tick while the window is open, both re-arming themselves so a burst of moves cannot stack
 	# callbacks against state that has already moved on.  The face pump paints faces the worker finishes
 	# composing and always runs, because not waiting on PIL matters with or without viewers; the event pump
 	# only exists once a bridge is up, and then owns remote clicks by moving them off the store onto the bus.
 	pumps: list[tuple[int, Callable[[], None]]] = [(FACE_PUMP_MS, partial(_face_pump, gui_state))]
 	if _bridge is not None:
-		pumps.append((EVENT_PUMP_MS, _event_pump))
+		pumps.append((EVENT_PUMP_MS, partial(_event_pump, gui_state)))
 	run_gui_loop(root, pumps)
 
 
-def _event_pump() -> None:
+def _event_pump(st: GuiState) -> None:
 	"""Run one :class:`~pasyans.app.AppController` pass, then re-arm.
 
 	The ordering, the FIFO drain and the version guard all live in the controller so they can
 	be exercised headlessly; this function only keeps the Tk ``after`` loop turning. It is
 	scheduled solely while the web bridge is up, so ``_app`` is always set when it fires.
 	"""
-	_app.step()  # type: ignore[union-attr]  # scheduled only while the bridge is up
-	root.after(EVENT_PUMP_MS, _event_pump)
+	st.app.step()  # type: ignore[union-attr]  # scheduled only while the bridge is up
+	root.after(EVENT_PUMP_MS, partial(_event_pump, st))
 
 
 def main() -> None:

@@ -28,7 +28,7 @@ import sys
 import time
 import tkinter as tk
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from tkinter import ttk
@@ -507,6 +507,23 @@ class GuiState:
 	status_matches: tk.StringVar
 	#: Directory holding saved-session JSON files; shared by save/load.
 	sessions_dir: pathlib.Path
+	#: Face-composition worker and the slots waiting on it (face pipeline).
+	#: Defaults cover headless test fixtures that build only the board half.
+	face_worker: FaceWorker | None = None
+	waiting_faces: dict[int, tuple[int, int]] = field(default_factory=dict)
+	#: RGBA loading overlay pasted over a slot while its face composes.
+	loading_overlay: Any = None
+	#: Status bar hosting the busy indicator; debug transcript when --debug.
+	status_bar: StatusBar | None = None
+	debug_text: tk.Text | None = None
+	#: Web layer (all ``None`` without --port); controller drives the pump.
+	pairing_store: PairingStore | None = None
+	web_server: Any = None
+	bridge: Bridge | None = None
+	app: AppController | None = None
+	#: Deck artifacts the debug dump and match details read.
+	card_defs: np.ndarray | None = None
+	compositor: WedgeCompositor | None = None
 
 
 @dataclass(frozen=True)

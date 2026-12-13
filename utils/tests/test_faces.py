@@ -283,6 +283,7 @@ def _install_fake_model(spread: _Grid, rots: _Grid, *, void_cells=frozenset(), d
 	state = GuiState(
 		model=patch["model"],
 		faces=cast(FaceStore, store),
+		face_worker=cast(FaceWorker, worker),
 		pimages=[],
 		slot_images={},
 		card_size=10,
