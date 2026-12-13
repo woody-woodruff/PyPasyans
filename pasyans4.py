@@ -253,15 +253,15 @@ def _hide_loading() -> None:
 ############################################################################################################################
 
 
-def _update_status() -> None:
+def _update_status(st: GuiState) -> None:
 	"""Refresh the status bar counts from current game state.
 
 	Counts revealed cards (``spread != UNSET_CARD``) and total found matches
 	(``len(matches)``).  Safe to call at any point; reads only global state.
 	"""
-	revealed = int(np.sum(model.spread != UNSET_CARD))
-	_status_revealed.set(f"Revealed: {revealed} / {model.deck_size}")
-	_status_matches.set(f"Matches: {len(model.matches)}")
+	revealed = int(np.sum(st.model.spread != UNSET_CARD))
+	st.status_revealed.set(f"Revealed: {revealed} / {st.model.deck_size}")
+	st.status_matches.set(f"Matches: {len(st.model.matches)}")
 
 
 ############################################################################################################################
@@ -312,7 +312,7 @@ def _stamp_version() -> None:
 		_app.stamp_version()
 
 
-def _debug_dump(x: int, y: int) -> None:
+def _debug_dump(st: GuiState, x: int, y: int) -> None:
 	"""Append one line of debug info about the card at *(x, y)*.
 
 	Reports card index, native edge values ``[T,L,B,R]``, display rotation
@@ -322,12 +322,12 @@ def _debug_dump(x: int, y: int) -> None:
 	"""
 	if _debug_text is None:
 		return
-	card = int(model.spread[x, y])
+	card = int(st.model.spread[x, y])
 	if card == UNSET_CARD:
 		line = f"({x},{y}) hidden"
 	else:
 		edges = list(map(int, card_list[card])) if card_list is not None else "?"
-		line = f"({x},{y}) card={card} edges={edges} rots={int(model.rots[x, y])} org={int(model.org_rots[x, y])} mat={int(model.match_count[x, y])}/{int(model.match_rotations[x, y])} src={_faces.source_of(card)}"
+		line = f"({x},{y}) card={card} edges={edges} rots={int(st.model.rots[x, y])} org={int(st.model.org_rots[x, y])} mat={int(st.model.match_count[x, y])}/{int(st.model.match_rotations[x, y])} src={st.faces.source_of(card)}"
 		# Compositor cards carry the *source* image numbers in their corners
 		# (baked before the wedge split), which are a different ID space from
 		# the card-list index above.  Report the plan entry so the dump line
@@ -404,12 +404,12 @@ def reset_cards(st: GuiState) -> None:
 	# INTENTIONAL: Re-seed from system entropy on user action
 	# See module docstring "RNG and the mystical connection"
 	random.seed()
-	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
+	st.seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
 			st.model.rots[x, y] = st.model.org_rots[x, y]
 			show_card_rot(st, x, y, st.model.rots[x, y])
-	_status_msg.set("Cards reset to deal rotation.")
+	st.status_msg.set("Cards reset to deal rotation.")
 	st.model.version += 1  # push Tk change to all web views via the SSE poll
 	_stamp_version()
 
@@ -426,12 +426,12 @@ def zero_cards(st: GuiState) -> None:
 	# INTENTIONAL: Re-seed from system entropy on user action
 	# See module docstring "RNG and the mystical connection"
 	random.seed()
-	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
+	st.seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 	st.model.rots.fill(0)
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
 			show_card_rot(st, x, y, st.model.rots[x, y])
-	_status_msg.set("All cards zeroed.")
+	st.status_msg.set("All cards zeroed.")
 	st.model.version += 1  # push Tk change to all web views via the SSE poll
 	_stamp_version()
 
@@ -493,11 +493,11 @@ def match_cards(st: GuiState) -> None:
 	# INTENTIONAL: Re-seed from system entropy on user action
 	# See module docstring "RNG and the mystical connection"
 	random.seed()
-	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
+	st.seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 	find_matches(st)
 	set_bttn_clrs(st)
-	_update_status()
-	_status_msg.set(f"{len(st.model.matches)} match(es) found.")
+	_update_status(st)
+	st.status_msg.set(f"{len(st.model.matches)} match(es) found.")
 	st.model.version += 1  # push Tk change to all web views via the SSE poll
 	_stamp_version()
 
@@ -562,10 +562,10 @@ def click_card(st: GuiState, x: int, y: int) -> None:
 		# no reseed, no draw, no bump.  They are permanently-unassigned slots.
 		return
 
-	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
+	st.seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 
 	if result.kind == "deck_empty":
-		_status_msg.set("Deck empty — no cards left to deal")
+		st.status_msg.set("Deck empty — no cards left to deal")
 		# The model bumped version (option (a)); Tk has nothing to paint, so
 		# stamp our poll cursor.  The SSE watcher keeps its own cursor, so
 		# wake it to push the new deck state to browsers now.
@@ -583,11 +583,11 @@ def click_card(st: GuiState, x: int, y: int) -> None:
 		# is queued -- either way the common tail below draws whatever exists
 		# right now, instantly in the cached case.
 		_request_face(x, y)
-		_status_msg.set(f"Card {card} revealed at ({x}, {y}).")
+		st.status_msg.set(f"Card {card} revealed at ({x}, {y}).")
 
-	_update_status()
+	_update_status(st)
 	show_card_rot(st, x, y, st.model.rots[x, y])
-	_debug_dump(x, y)
+	_debug_dump(st, x, y)
 	_stamp_version()
 	if _pairing_store is not None:
 		# Browser-visible state settled: push it.  A face still being composed
@@ -615,13 +615,13 @@ def show_match_details(st: GuiState) -> None:
 	by re-seeding the RNG, consistent with the "mystical connection" design.
 	"""
 	if card_defs is None:
-		_status_msg.set("No card definitions loaded (RGTCards.csv not found).")
+		st.status_msg.set("No card definitions loaded (RGTCards.csv not found).")
 		return
 
 	# INTENTIONAL: Re-seed from system entropy on user action
 	# See module docstring "RNG and the mystical connection"
 	random.seed()
-	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
+	st.seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 	clear_labels(frm)
 	find_matches(st)
 
@@ -665,8 +665,8 @@ def show_match_details(st: GuiState) -> None:
 
 	render_label_table(frm, rows, columns=GRID_COLS, start_row=start_row)
 
-	_update_status()
-	_status_msg.set(f"Details shown for {len(st.model.matches)} match(es).")
+	_update_status(st)
+	st.status_msg.set(f"Details shown for {len(st.model.matches)} match(es).")
 
 
 def save_session() -> None:
@@ -720,13 +720,13 @@ def load_session(st: GuiState) -> None:
 		filetypes=[("JSON sessions", "*.json"), ("All files", "*")],
 	)
 	if not path:
-		_status_msg.set("Open cancelled")
+		st.status_msg.set("Open cancelled")
 		return
 	try:
 		data = json.loads(pathlib.Path(path).read_text())
 		parsed = parse_session(data, grid_rows=GRID_ROWS, grid_cols=GRID_COLS, deck_size=st.model.deck_size)
 	except (OSError, ValueError, KeyError) as exc:
-		_status_msg.set(f"Open failed: {exc}")
+		st.status_msg.set(f"Open failed: {exc}")
 		return
 	card_list = parsed.card_list
 	st.model.card_list = card_list
@@ -742,13 +742,13 @@ def load_session(st: GuiState) -> None:
 		st.model.org_rots[x, y] = int(entry["rot"])
 	if parsed.seed is not None:
 		mystic_seed = parsed.seed
-		_seed_var.set(f"seed: {mystic_seed:010d}")
+		st.seed_var.set(f"seed: {mystic_seed:010d}")
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
 			if st.model.spread[x, y] != UNSET_CARD:
 				show_card_rot(st, x, y, abs(int(st.model.rots[x, y])))
 	set_bttn_clrs(st)
-	_status_msg.set(f"Session opened \u2190 {pathlib.Path(path).name}")
+	st.status_msg.set(f"Session opened \u2190 {pathlib.Path(path).name}")
 	st.model.version += 1  # push Tk change to all web views via the SSE poll
 	_stamp_version()
 
@@ -799,7 +799,7 @@ def repaint_after_remote_change(st: GuiState) -> None:
 				continue
 			_request_face(x, y)
 			show_card_rot(st, x, y, r)  # skips slots whose face is still being composed
-	_update_status()
+	_update_status(st)
 
 
 def _request_face(x: int, y: int) -> bool:
@@ -1054,6 +1054,10 @@ def run(args: argparse.Namespace) -> None:
 		card_size=card_size,
 		mat_border=mat_border,
 		nat_border=nat_border,
+		seed_var=_seed_var,
+		status_msg=_status_msg,
+		status_revealed=_status_revealed,
+		status_matches=_status_matches,
 	)
 
 	############################################################################################################################

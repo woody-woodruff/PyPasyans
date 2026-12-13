@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import threading
 import time
+from tkinter import StringVar
 from typing import cast
 
 import pytest
@@ -286,6 +287,10 @@ def _install_fake_model(spread: _Grid, rots: _Grid, *, void_cells=frozenset(), d
 		card_size=10,
 		mat_border=1,
 		nat_border=1,
+		seed_var=cast("StringVar", _Var()),
+		status_msg=cast("StringVar", _Var()),
+		status_revealed=cast("StringVar", _Var()),
+		status_matches=cast("StringVar", _Var()),
 	)
 	return saved, store, state
 

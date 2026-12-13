@@ -500,6 +500,10 @@ class GuiState:
 	card_size: int
 	mat_border: int
 	nat_border: int
+	seed_var: tk.StringVar
+	status_msg: tk.StringVar
+	status_revealed: tk.StringVar
+	status_matches: tk.StringVar
 
 
 @dataclass(frozen=True)
