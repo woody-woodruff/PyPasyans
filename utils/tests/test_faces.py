@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import threading
 import time
+from typing import cast
 
 import pytest
 from PIL import Image
 
 import pasyans4  # host module for the repaint tests; main() is never called
+from pasyans.app import GuiState
 from pasyans.deck import UNSET_CARD
 from pasyans.faces import FaceStore, FaceWorker
 
@@ -223,7 +225,7 @@ class _RotRecorder:
 	def __init__(self) -> None:
 		self.calls: list[tuple[int, int, int]] = []
 
-	def __call__(self, x: int, y: int, r: int) -> None:
+	def __call__(self, st: object, x: int, y: int, r: int) -> None:
 		self.calls.append((x, y, r))
 
 	def clear(self) -> None:
@@ -276,7 +278,16 @@ def _install_fake_model(spread: _Grid, rots: _Grid, *, void_cells=frozenset(), d
 	}
 	for name, value in patch.items():
 		setattr(pasyans4, name, value)
-	return saved, store
+	state = GuiState(
+		model=patch["model"],
+		faces=cast(FaceStore, store),
+		pimages=[],
+		slot_images={},
+		card_size=10,
+		mat_border=1,
+		nat_border=1,
+	)
+	return saved, store, state
 
 
 def _restore(saved: dict[str, object]) -> None:
@@ -323,10 +334,10 @@ def test_repaint_after_remote_change_survives_a_missing_face():
 	spread, rots = _Grid(UNSET_CARD), _Grid(0)
 	spread[0, 0] = 0
 	rots[0, 0] = -2  # locked at rotation 2
-	saved, store = _install_fake_model(spread, rots)
+	saved, store, state = _install_fake_model(spread, rots)
 	_ROT.clear()
 	try:
-		_call_within(5, pasyans4.repaint_after_remote_change)
+		_call_within(5, lambda: pasyans4.repaint_after_remote_change(state))
 		assert store.worker.requests == [0], "the browser-revealed card was never queued"
 		assert _ROT.calls == [(0, 0, 2)], f"drew the wrong cells: {_ROT.calls}"
 	finally:
@@ -337,11 +348,11 @@ def test_repaint_after_remote_change_does_not_regenerate_existing_faces():
 	spread, rots = _Grid(UNSET_CARD), _Grid(0)
 	spread[0, 0] = 0
 	rots[0, 0] = 1
-	saved, store = _install_fake_model(spread, rots)
+	saved, store, state = _install_fake_model(spread, rots)
 	store.faces[0] = object()  # already loaded
 	_ROT.clear()
 	try:
-		_call_within(5, pasyans4.repaint_after_remote_change)
+		_call_within(5, lambda: pasyans4.repaint_after_remote_change(state))
 		assert store.worker.requests == [], "repaint re-queued a face that was already loaded"
 		assert _ROT.calls == [(0, 0, 1)], f"drew the wrong cells: {_ROT.calls}"
 	finally:
@@ -352,10 +363,10 @@ def test_repaint_after_remote_change_leaves_voids_and_gaps_alone():
 	"""Void slots belong to the slot art, and empty slots keep whatever they show."""
 	spread, rots = _Grid(UNSET_CARD), _Grid(0)
 	spread[1, 1] = 0  # the only real card
-	saved, store = _install_fake_model(spread, rots, void_cells={(0, 0)})
+	saved, store, state = _install_fake_model(spread, rots, void_cells={(0, 0)})
 	_ROT.clear()
 	try:
-		_call_within(5, pasyans4.repaint_after_remote_change)
+		_call_within(5, lambda: pasyans4.repaint_after_remote_change(state))
 		assert store.worker.requests == [0]
 		assert _ROT.calls == [(1, 1, 0)], f"drew void or empty cells: {_ROT.calls}"
 	finally:

@@ -135,6 +135,7 @@ import sys
 import tkinter as tk
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from tkinter import filedialog
 from typing import Protocol
 
@@ -147,6 +148,7 @@ from pasyans.app import (
 	AppController,
 	BodyCallbacks,
 	Bridge,
+	GuiState,
 	StatusBar,
 	build_board,
 	build_game_state,
@@ -361,7 +363,7 @@ def quit_clicked() -> None:
 	sys.exit(69)
 
 
-def show_card_rot(x: int, y: int, r: int) -> None:
+def show_card_rot(st: GuiState, x: int, y: int, r: int) -> None:
 	"""Rotate the card face at *(x, y)* and paste the result into ``pimages``.
 
 		The :class:`~PIL.ImageTk.PhotoImage` is mutated in-place so the
@@ -380,16 +382,16 @@ def show_card_rot(x: int, y: int, r: int) -> None:
 		      image before calling here).  It deliberately does not generate one itself: this
 		      runs from repaint loops that must not block behind a composite.
 	"""
-	card = model.spread[x, y]
+	card = st.model.spread[x, y]
 	if card == UNSET_CARD:
 		return
-	face = _faces.get(card)
+	face = st.faces.get(card)
 	if face is None:
 		return
-	paint_rotation(pimages[(y * GRID_COLS) + x], face, r)
+	paint_rotation(st.pimages[(y * GRID_COLS) + x], face, r)
 
 
-def reset_cards() -> None:
+def reset_cards(st: GuiState) -> None:
 	"""Restore all placed cards to the rotation assigned at deal time.
 
 	Re-seeds the RNG (mystical connection — user's timing of clicking Reset
@@ -405,14 +407,14 @@ def reset_cards() -> None:
 	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			model.rots[x, y] = model.org_rots[x, y]
-			show_card_rot(x, y, model.rots[x, y])
+			st.model.rots[x, y] = st.model.org_rots[x, y]
+			show_card_rot(st, x, y, st.model.rots[x, y])
 	_status_msg.set("Cards reset to deal rotation.")
-	model.version += 1  # push Tk change to all web views via the SSE poll
+	st.model.version += 1  # push Tk change to all web views via the SSE poll
 	_stamp_version()
 
 
-def zero_cards() -> None:
+def zero_cards(st: GuiState) -> None:
 	"""Set every revealed card to rotation ``0`` (upright).
 
 	Re-seeds the RNG for the same mystical-coupling reason as
@@ -425,16 +427,16 @@ def zero_cards() -> None:
 	# See module docstring "RNG and the mystical connection"
 	random.seed()
 	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
-	model.rots.fill(0)
+	st.model.rots.fill(0)
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			show_card_rot(x, y, model.rots[x, y])
+			show_card_rot(st, x, y, st.model.rots[x, y])
 	_status_msg.set("All cards zeroed.")
-	model.version += 1  # push Tk change to all web views via the SSE poll
+	st.model.version += 1  # push Tk change to all web views via the SSE poll
 	_stamp_version()
 
 
-def set_bttn_clrs() -> None:
+def set_bttn_clrs(st: GuiState) -> None:
 	"""Apply match-highlight borders to all matched cards.
 
 	INTENTIONAL OVERLOAD: Uses sign encoding in ``rots`` to lock match-highlighted
@@ -453,30 +455,30 @@ def set_bttn_clrs() -> None:
 	"""
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			if model.match_count[x, y] > 0:
-				card = model.spread[x, y]
-				native = _faces.get(card)
+			if st.model.match_count[x, y] > 0:
+				card = st.model.spread[x, y]
+				native = st.faces.get(card)
 				if native is None:
 					continue
-				r = model.match_rotations[x, y]
+				r = st.model.match_rotations[x, y]
 				if r == 0:
 					r = 4  # Negative zero is still zero; encode locked-zero rotations distinctly
-				model.rots[x, y] = -r
-				color = MATCH_COLORS.get(int(model.match_count[x, y]), (200, 200, 200))
+				st.model.rots[x, y] = -r
+				color = MATCH_COLORS.get(int(st.model.match_count[x, y]), (200, 200, 200))
 				timg = compose_match_face(
 					native,
-					abs(int(model.rots[x, y])),
-					card_size=card_size,
-					mat_border=mat_border,
-					nat_border=nat_border,
-					natural=model.natural_matches[x, y],
+					abs(int(st.model.rots[x, y])),
+					card_size=st.card_size,
+					mat_border=st.mat_border,
+					nat_border=st.nat_border,
+					natural=st.model.natural_matches[x, y],
 					color=color,
 					natural_color=NATURAL_COLOR,
 				)
-				pimages[(y * GRID_COLS) + x].paste(timg)
+				st.pimages[(y * GRID_COLS) + x].paste(timg)
 
 
-def match_cards() -> None:
+def match_cards(st: GuiState) -> None:
 	"""Find all matches and apply highlight borders.
 
 	Re-seeds the RNG (user's timing of clicking Show Matches is part of the
@@ -492,15 +494,15 @@ def match_cards() -> None:
 	# See module docstring "RNG and the mystical connection"
 	random.seed()
 	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
-	find_matches()
-	set_bttn_clrs()
+	find_matches(st)
+	set_bttn_clrs(st)
 	_update_status()
-	_status_msg.set(f"{len(model.matches)} match(es) found.")
-	model.version += 1  # push Tk change to all web views via the SSE poll
+	_status_msg.set(f"{len(st.model.matches)} match(es) found.")
+	st.model.version += 1  # push Tk change to all web views via the SSE poll
 	_stamp_version()
 
 
-def find_matches() -> None:
+def find_matches(st: GuiState) -> None:
 	"""Scan all placed cards for adjacent edge-complement matches.
 
 	Clears and repopulates :data:`matches`, :data:`match_count`, :data:`match_rotations`,
@@ -519,10 +521,10 @@ def find_matches() -> None:
 	* ``3`` — negative edge faces down    (vertical,   top card)
 	* ``2`` — positive edge faces down    (vertical,   top card)
 	"""
-	model.find_matches()
+	st.model.find_matches()
 
 
-def click_card(x: int, y: int) -> None:
+def click_card(st: GuiState, x: int, y: int) -> None:
 	"""Handle a player click on the card at grid position *(x, y)*.
 
 	**Re-seeds the RNG on every call** — this is the "mystical connection"
@@ -553,7 +555,7 @@ def click_card(x: int, y: int) -> None:
 	# draw and the version bump -- including the deck-empty bump, so Tk and
 	# web clicks behave identically and remote views get a (state-neutral)
 	# SSE repaint after a deck-empty click.
-	result = model.click(x, y)
+	result = st.model.click(x, y)
 
 	if result.kind == "void":
 		# Void cells are out of play: a click on one does nothing at all —
@@ -584,7 +586,7 @@ def click_card(x: int, y: int) -> None:
 		_status_msg.set(f"Card {card} revealed at ({x}, {y}).")
 
 	_update_status()
-	show_card_rot(x, y, model.rots[x, y])
+	show_card_rot(st, x, y, st.model.rots[x, y])
 	_debug_dump(x, y)
 	_stamp_version()
 	if _pairing_store is not None:
@@ -594,7 +596,7 @@ def click_card(x: int, y: int) -> None:
 		_pairing_store.notify_changed()
 
 
-def show_match_details() -> None:
+def show_match_details(st: GuiState) -> None:
 	"""Clear existing interpretation labels and render a fresh match table.
 
 	Hidden when ``card_defs`` is ``None`` (definitions CSV not found).
@@ -621,20 +623,20 @@ def show_match_details() -> None:
 	random.seed()
 	_seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 	clear_labels(frm)
-	find_matches()
+	find_matches(st)
 
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			show_card_rot(x, y, abs(model.rots[x, y]))
+			show_card_rot(st, x, y, abs(st.model.rots[x, y]))
 
 	start_row = 10  # the table starts below the cards
 	records: list[dict] = []
 	rows: list[tuple[str, str]] = []
-	for c in sorted(model.matches):
+	for c in sorted(st.model.matches):
 		# ``location`` encodes the cell as ``GRID_COLS * y + (x + 1)``; decode it
 		# and read ``natural_matches`` so the marker matches the purple inset border.
 		_loc = int(c[2]) - 1
-		_nat = model.natural_matches[_loc % GRID_COLS, _loc // GRID_COLS]
+		_nat = st.model.natural_matches[_loc % GRID_COLS, _loc // GRID_COLS]
 		_nat_tag = "  ·  NATURAL" if _nat else ""
 		_head = f"{c[0]} - {card_defs[c[0] - 1, 6]} in position {c[1]}    (location {c[2]}){_nat_tag}"
 		_body = f"{card_defs[c[0] - 1, c[1]]}  [{card_defs[c[0] - 1, 5]}]"
@@ -664,7 +666,7 @@ def show_match_details() -> None:
 	render_label_table(frm, rows, columns=GRID_COLS, start_row=start_row)
 
 	_update_status()
-	_status_msg.set(f"Details shown for {len(model.matches)} match(es).")
+	_status_msg.set(f"Details shown for {len(st.model.matches)} match(es).")
 
 
 def save_session() -> None:
@@ -700,7 +702,7 @@ def save_session() -> None:
 	_status_msg.set(f"Session saved → {out_path.name}")
 
 
-def load_session() -> None:
+def load_session(st: GuiState) -> None:
 	"""Open a previously saved session and restore the board from it.
 
 	Shows a file dialog over the ``sessions/`` directory, then restores
@@ -722,32 +724,32 @@ def load_session() -> None:
 		return
 	try:
 		data = json.loads(pathlib.Path(path).read_text())
-		parsed = parse_session(data, grid_rows=GRID_ROWS, grid_cols=GRID_COLS, deck_size=model.deck_size)
+		parsed = parse_session(data, grid_rows=GRID_ROWS, grid_cols=GRID_COLS, deck_size=st.model.deck_size)
 	except (OSError, ValueError, KeyError) as exc:
 		_status_msg.set(f"Open failed: {exc}")
 		return
 	card_list = parsed.card_list
-	model.card_list = card_list
-	model.spread.fill(UNSET_CARD)
-	model.rots.fill(UNSET_ROT)
-	model.org_rots.fill(UNSET_ROT)
+	st.model.card_list = card_list
+	st.model.spread.fill(UNSET_CARD)
+	st.model.rots.fill(UNSET_ROT)
+	st.model.org_rots.fill(UNSET_ROT)
 	for entry in parsed.board:
 		if entry is None:
 			continue
 		x, y = int(entry["x"]), int(entry["y"])
-		model.spread[x, y] = int(entry["card"])
-		model.rots[x, y] = int(entry["rot"])
-		model.org_rots[x, y] = int(entry["rot"])
+		st.model.spread[x, y] = int(entry["card"])
+		st.model.rots[x, y] = int(entry["rot"])
+		st.model.org_rots[x, y] = int(entry["rot"])
 	if parsed.seed is not None:
 		mystic_seed = parsed.seed
 		_seed_var.set(f"seed: {mystic_seed:010d}")
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			if model.spread[x, y] != UNSET_CARD:
-				show_card_rot(x, y, abs(int(model.rots[x, y])))
-	set_bttn_clrs()
+			if st.model.spread[x, y] != UNSET_CARD:
+				show_card_rot(st, x, y, abs(int(st.model.rots[x, y])))
+	set_bttn_clrs(st)
 	_status_msg.set(f"Session opened \u2190 {pathlib.Path(path).name}")
-	model.version += 1  # push Tk change to all web views via the SSE poll
+	st.model.version += 1  # push Tk change to all web views via the SSE poll
 	_stamp_version()
 
 
@@ -763,7 +765,7 @@ EVENT_PUMP_MS = 100
 FACE_PUMP_MS = 100
 
 
-def repaint_after_remote_change() -> None:
+def repaint_after_remote_change(st: GuiState) -> None:
 	"""Bring the Tk board up to date with a model changed off this paint path.
 
 	In the click-through-the-loop flow every mutation runs on this thread (see
@@ -781,22 +783,22 @@ def repaint_after_remote_change() -> None:
 	It deliberately does NOT call ``set_bttn_clrs`` or ``find_matches``: those mutate
 	state and belong to the click path, not to a repaint.
 	"""
-	if model is None or root is None:
+	if st.model is None or root is None:
 		return
 
 	for x in range(GRID_COLS):
 		for y in range(GRID_ROWS):
-			card = int(model.spread[x, y])
+			card = int(st.model.spread[x, y])
 			if card == UNSET_CARD:
 				continue  # empty slot: left as drawn
 			# ``rots`` sign-encodes state: positive is free, negative is match-locked,
 			# so the magnitude is the rotation and every placed card shows its face.
-			r = abs(int(model.rots[x, y]))
-			if card >= _faces.deck_size:  # see click_card: same guard
+			r = abs(int(st.model.rots[x, y]))
+			if card >= st.faces.deck_size:  # see click_card: same guard
 				print(f"[warn] repaint: card {card} outside face store", file=sys.stderr)
 				continue
 			_request_face(x, y)
-			show_card_rot(x, y, r)  # skips slots whose face is still being composed
+			show_card_rot(st, x, y, r)  # skips slots whose face is still being composed
 	_update_status()
 
 
@@ -823,7 +825,7 @@ def _request_face(x: int, y: int) -> bool:
 	return False
 
 
-def _paint_ready_faces() -> int:
+def _paint_ready_faces(st: GuiState) -> int:
 	"""Draw faces the worker has finished composing; return how many were drawn.
 
 	A slot whose card moved away mid-composite is dropped rather than chased -- the
@@ -835,7 +837,7 @@ def _paint_ready_faces() -> int:
 	that briefly 404'd, and only a new version makes the SSE writers re-push so they
 	can re-fetch and find it.
 	"""
-	assert model is not None and _face_worker is not None
+	assert st.model is not None and _face_worker is not None
 	ready = _face_worker.take_ready()
 	painted = 0
 	for card in ready:
@@ -843,9 +845,9 @@ def _paint_ready_faces() -> int:
 		if slot is None:
 			continue
 		x, y = slot
-		if int(model.spread[x, y]) != card:
+		if int(st.model.spread[x, y]) != card:
 			continue  # the card moved on or away; the cache keeps the face anyway
-		show_card_rot(x, y, abs(int(model.rots[x, y])))
+		show_card_rot(st, x, y, abs(int(st.model.rots[x, y])))
 		painted += 1
 	if ready:
 		if _waiting_faces:
@@ -854,21 +856,21 @@ def _paint_ready_faces() -> int:
 		else:
 			clear_busy(_status_bar)  # last waiter served
 	if painted:
-		model.version += 1
+		st.model.version += 1
 		_stamp_version()
 		if _pairing_store is not None:
 			_pairing_store.notify_changed()
 	return painted
 
 
-def _face_pump() -> None:
+def _face_pump(st: GuiState) -> None:
 	"""Paint arrived faces, then reschedule.
 
 	Unlike :func:`_event_pump` this runs whether or not the web bridge does: keeping
 	the window from waiting on PIL is the whole point, with or without viewers.
 	"""
-	_paint_ready_faces()
-	root.after(FACE_PUMP_MS, _face_pump)
+	_paint_ready_faces(st)
+	root.after(FACE_PUMP_MS, partial(_face_pump, st))
 
 
 def _arm_signal_handlers() -> None:
@@ -1040,6 +1042,20 @@ def run(args: argparse.Namespace) -> None:
 	_back_assigner = _art.assigner
 	pimages, _loading_overlay = _art.pimages, _art.overlay
 
+	# Board-side state handed explicitly to every callback that touches the board
+	# (docs/PLAN-modular-event-loop-refactor.md section 14.3).  The module globals
+	# stay populated until the last reader migrates out of them; from here on this
+	# object is the single source the board callbacks read.
+	gui_state = GuiState(
+		model=model,
+		faces=_faces,
+		pimages=pimages,
+		slot_images=slot_images,
+		card_size=card_size,
+		mat_border=mat_border,
+		nat_border=nat_border,
+	)
+
 	############################################################################################################################
 	# Widget construction
 	############################################################################################################################
@@ -1056,13 +1072,13 @@ def run(args: argparse.Namespace) -> None:
 		void_cells=void_cells,
 		images=pimages,
 		callbacks=BodyCallbacks(
-			click=click_card,
-			reset=reset_cards,
-			zero=zero_cards,
-			matches=match_cards,
-			details=None if card_defs is None else show_match_details,  # no definitions CSV -> button built but disabled
+			click=lambda x, y: click_card(gui_state, x, y),
+			reset=lambda: reset_cards(gui_state),
+			zero=lambda: zero_cards(gui_state),
+			matches=lambda: match_cards(gui_state),
+			details=None if card_defs is None else lambda: show_match_details(gui_state),  # no definitions CSV -> button built but disabled
 			save=save_session,
-			open_session=load_session,
+			open_session=lambda: load_session(gui_state),
 			friends=(lambda: open_pairing_dialog(root, store, _web_server)) if store is not None else None,
 			quit=quit_clicked,
 		),
@@ -1083,9 +1099,9 @@ def run(args: argparse.Namespace) -> None:
 		slot_images=slot_images,
 		card_size=card_size,
 		back_assigner=_back_assigner,
-		click_sink=click_card,
-		reset_sink=reset_cards,
-		repaint_fn=repaint_after_remote_change,
+		click_sink=partial(click_card, gui_state),
+		reset_sink=partial(reset_cards, gui_state),
+		repaint_fn=partial(repaint_after_remote_change, gui_state),
 	)
 	if _bridge is not None:
 		_web_server, _pairing_store, _app = _bridge.server, _bridge.pairing_store, _bridge.controller
@@ -1095,7 +1111,7 @@ def run(args: argparse.Namespace) -> None:
 	# callbacks against state that has already moved on.  The face pump paints faces the worker finishes
 	# composing and always runs, because not waiting on PIL matters with or without viewers; the event pump
 	# only exists once a bridge is up, and then owns remote clicks by moving them off the store onto the bus.
-	pumps = [(FACE_PUMP_MS, _face_pump)]
+	pumps: list[tuple[int, Callable[[], None]]] = [(FACE_PUMP_MS, partial(_face_pump, gui_state))]
 	if _bridge is not None:
 		pumps.append((EVENT_PUMP_MS, _event_pump))
 	run_gui_loop(root, pumps)

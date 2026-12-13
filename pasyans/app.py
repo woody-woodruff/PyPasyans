@@ -483,6 +483,26 @@ class BodyCallbacks:
 
 
 @dataclass(frozen=True)
+class GuiState:
+	"""Board-side state shared by the callbacks wired in ``run()``.
+
+	Built once right after the board exists and passed explicitly to every
+	callback that touches it, replacing the module globals those callbacks used
+	to reach into (docs/PLAN-modular-event-loop-refactor.md section 14.3).
+	Frozen and set-once: the containers themselves keep mutating through their
+	own APIs -- the guarantee is that no field is ever rebound.
+	"""
+
+	model: BoardModel
+	faces: FaceStore
+	pimages: list[ImageTk.PhotoImage]
+	slot_images: dict[str, int]
+	card_size: int
+	mat_border: int
+	nat_border: int
+
+
+@dataclass(frozen=True)
 class BodyWidgets:
 	"""The card grid and control bar.  ``card_buttons`` is in row-major order.
 
