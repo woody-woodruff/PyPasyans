@@ -323,7 +323,8 @@ def show_card_rot(st: GuiState, x: int, y: int, r: int) -> None:
 		Args:
 		    x: Column index ``[0, GRID_SIZE)``.
 		    y: Row index ``[0, GRID_SIZE)``.
-		    r: Rotation in 90° steps (PIL convention: positive = CCW).
+		    r: Rotation in 90° CCW steps; a sign-encoded negative value displays at its
+		       absolute quarter-turn (locked cards read as their unsigned rotation).
 
 	Note:
 		    * Does nothing if ``spread[x, y] == UNSET_CARD``.
@@ -335,6 +336,10 @@ def show_card_rot(st: GuiState, x: int, y: int, r: int) -> None:
 	card = st.model.spread[x, y]
 	if card == UNSET_CARD:
 		return
+	# ``rots`` is sign-encoded (negative = hidden/locked); a caller that reads it straight
+	# must not be able to paint a mirrored quarter-turn.  Display semantics are abs() --
+	# the same rule board.html applies client-side for locked cards.
+	r = abs(int(r)) % 4
 	face = st.faces.get(card)
 	if face is None:
 		return
