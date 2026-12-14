@@ -115,6 +115,7 @@ class BuildShellTest(unittest.TestCase):
 			self.shell.root = None  # type: ignore[misc,assignment]
 
 
+@unittest.skipUnless(_tk_reachable(), "no Tk display available")
 class BuildBoardTest(unittest.TestCase):
 	"""``build_board`` -- grid, controls and transcript from one call, embedded on the way out."""
 
