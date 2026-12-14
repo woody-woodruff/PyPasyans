@@ -140,7 +140,7 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 
 ## ⚪ Release / VCS
 
-- [ ] **Push deferred (local-only by choice), and worth reconsidering.** `v0.9.0` and `v0.10.0` annotated tags exist **locally**; nothing has been pushed since `origin/main` sat at `6dc920f`, which as of 2026-12-09 is **~50 commits behind local `main`**. That is roughly two days' work with no second copy anywhere -- the one item here whose downside is not a bug but losing everything. When ready: `git push origin main && git push origin v0.9.0 v0.10.0`.
+- [x] **Push to GitHub** -- done 2026‑12‑13: `main` pushed to `github.com:woody-woodruff/PyPasyans` (through `fce561a`, closing out ~87 local-only commits; the local `v0.9.0`/`v0.10.0` annotated tags pushed alongside). The deliberate-local era is over -- push after each verified milestone from here on.
 - [ ] Optional **PyPI publish** once E2 release automation exists.
 
 ---
