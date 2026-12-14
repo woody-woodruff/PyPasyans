@@ -58,6 +58,7 @@ SPLIT_AXES = ["random", "h", "v"]
 # or the player's own art found through --sources / --back-dir.  First entry doubles as
 # "leave the flag off".
 BACK_MODES = ["pattern", "gifs", "sources"]
+LOG_LEVELS = ["debug", "info", "warning", "error"]
 
 # Run modes are mutually exclusive in the engine (they are checked in precedence
 # order and each exits before the game window opens), so the wizard exposes them
@@ -133,7 +134,9 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 	    :data:`CARDS_AUTO`, which resolves to rows*cols), ``back_seed`` (int or None; empty means the engine picks one and prints it),
 	    ``seed`` (int or None),
 	    ``split_axis`` (one of :data:`SPLIT_AXES`), ``no_duplicates``,
-	    ``match_once``, ``idle_safe``, ``debug``, ``reset_every``.  Cells out of
+	    ``match_once``, ``idle_safe``, ``debug``, and the advanced/logging keys
+	    ``config``, ``no_card_back_images``, ``log_level``, ``log_file``,
+	    ``log_max_bytes``, ``log_backup_count``, ``session_ttl``.  Cells out of
 	    play: ``void`` is handed to ``--void`` verbatim, and the engine parses that
 	    value with ``json.loads`` -- a JSON list of ``[col, row]`` pairs such as
 	    ``[[0,0],[-1,-1]]``, negative indices counting from the bottom/right;
@@ -204,11 +207,9 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 	if cfg.get("debug"):
 		argv += ["--debug"]
 
-	# --- idle-safe (store_true; engine default is already True) ----------
-	# The engine flag is ``action="store_true", default=True`` so there is no
-	# CLI way to turn it OFF -- emitting it only ever reaffirms the safe
-	# default.  The checkbox is therefore a no-op when checked and a no-op
-	# when cleared; it is exposed for transparency, not control.
+	# --- idle-safe (store_true; engine default False) ---------------------
+	# Checked emits the flag, unchecked omits it -- which matches the engine
+	# default of off, so the checkbox controls both directions.
 	if cfg.get("idle_safe"):
 		argv += ["--idle-safe"]
 
@@ -268,6 +269,8 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 		raise ConfigError(f"Invalid card-back artwork: {back_mode!r}")
 	if back_mode != BACK_MODES[0]:
 		argv += ["--card-backs", back_mode]
+	if cfg.get("no_card_back_images"):
+		argv.append("--no-card-back-images")
 
 	# --- deck size -------------------------------------------------------
 	# The engine defaults the deck to the grid's cell count, so "auto" only
@@ -284,7 +287,32 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 		_require_int(cards, "Cards", 1, 4096)
 		argv += ["--cards", str(cards)]
 
-	# --- run mode --------------------------------------------------------
+	# --- advanced / operator knobs (cli.py parity) ----------------------------
+	config_path = str(cfg.get("config") or "").strip()
+	if config_path:
+		if not pathlib.Path(config_path).is_file():
+			raise ConfigError(f"config file not found: {config_path}")
+		argv += ["--config", config_path]
+	level = str(cfg.get("log_level") or "").strip().lower()
+	if level and level != "info":
+		if level not in {"debug", "info", "warning", "error"}:
+			raise ConfigError(
+				f"log level must be debug, info, warning or error, got {level!r}",
+			)
+		argv += ["--log-level", level]
+	log_file = str(cfg.get("log_file") or "").strip()
+	if log_file:
+		argv += ["--log", log_file]
+	for key, flag, lo, hi in (
+		("log_max_bytes", "--log-max-bytes", 1, 10 ** 12),
+		("log_backup_count", "--log-backup-count", 1, 1000),
+		("session_ttl", "--session-ttl", 1, 86_400 * 365),
+	):
+		raw = str(cfg.get(key) or "").strip()
+		if raw:
+			_require_int(raw, key.replace("_", " "), lo, hi)
+			argv += [flag, raw]
+
 	if mode == "dry-run":
 		argv.append("--dry-run")
 	elif mode == "self-test":
@@ -393,9 +421,16 @@ class _Choice(tk.StringVar):
 class WizardApp(tk.Tk):
 	"""Main wizard window: build a pasyans4.py command and launch it."""
 
-	def __init__(self, cwd: pathlib.Path):
+	def __init__(
+		self,
+		cwd: pathlib.Path,
+		*,
+		launcher: "Callable[[list[str]], object] | None" = None,
+	) -> None:
 		super().__init__()
 		self.cwd = cwd
+		#: How :meth:`_launch` starts the engine; injectable for tests.
+		self._launcher: "Callable[[list[str]], object]" = launcher or self._spawn
 		self.title("Pasyans Wizard")
 		self.resizable(False, False)
 
@@ -415,6 +450,15 @@ class WizardApp(tk.Tk):
 		self.var_matchonce = tk.BooleanVar(value=False)
 		self.var_idle_safe = tk.BooleanVar(value=True)
 		self.var_port = tk.StringVar(value="")
+		self.var_no_back_imgs = tk.BooleanVar(value=False)
+		#: Advanced / operator flags (cli.py parity).  An empty string means
+		#: "leave the engine default alone" -- no flag is emitted.
+		self.var_config = self._file_choice("config")
+		self.var_log_level = tk.StringVar(value="info")
+		self.var_log_file = tk.StringVar(value="")
+		self.var_log_bytes = tk.StringVar(value="")
+		self.var_log_bak = tk.StringVar(value="")
+		self.var_ttl = tk.StringVar(value="")
 		self.var_sources = self._dir_choice(find_source_dirs(cwd), "sources")
 		self.var_back_dir = self._dir_choice(find_output_dirs(cwd), "back_dir")
 		#: Which artwork fills an undealt cell: the drawn lattice, the bundled animated
@@ -513,6 +557,12 @@ class WizardApp(tk.Tk):
 			text="pattern = drawn lattice · gifs = shipped artwork · sources = your own",
 		).grid(row=1, column=0, columnspan=2, sticky="w", padx=6)
 		self._dir_row(frm, 2, "Own art folder (--back-dir)", self.var_back_dir)
+		ttk.Checkbutton(
+			frm,
+			text="Disable card back images (--no-card-back-images)",
+			variable=self.var_no_back_imgs,
+			command=self._refresh_preview,
+		).grid(row=3, column=0, columnspan=2, sticky="w", pady=2)
 		row += 1
 
 		# Deck options
@@ -557,10 +607,27 @@ class WizardApp(tk.Tk):
 		ttk.Entry(frm, textvariable=self.var_port, width=10).grid(row=0, column=1, sticky="w", pady=2)
 		ttk.Checkbutton(
 			frm,
-			text="Idle-safe (engine default; no CLI off-switch)",
+			text="Idle-safe (off unless checked)",
 			variable=self.var_idle_safe,
 			command=self._refresh_preview,
 		).grid(row=1, column=1, sticky="w")
+		row += 1
+
+		# Logging & advanced (cli.py parity)
+		frm = ttk.LabelFrame(self, text="Logging & advanced")
+		frm.grid(row=row, column=0, sticky="we", **pad)
+		frm.columnconfigure(2, weight=1)
+		self._dir_row(frm, 0, "Config file (--config)", self.var_config)
+		self._combo_row(frm, 1, "Log level (--log-level)", self.var_log_level, LOG_LEVELS)
+		ttk.Label(frm, text="Log file (--log)").grid(row=2, column=0, sticky="e", padx=(8, 4), pady=2)
+		ttk.Entry(frm, textvariable=self.var_log_file).grid(row=2, column=1, columnspan=2, sticky="we", padx=(0, 8))
+		ttk.Label(frm, text='"-": stdout · blank: per-user log file').grid(row=3, column=1, columnspan=2, sticky="w", padx=(0, 8))
+		ttk.Label(frm, text="Max bytes").grid(row=4, column=0, sticky="e", padx=(8, 4), pady=2)
+		ttk.Spinbox(frm, from_=1, to=10**12, width=12, textvariable=self.var_log_bytes).grid(row=4, column=1, sticky="w")
+		ttk.Label(frm, text="Backups").grid(row=5, column=0, sticky="e", padx=(8, 4), pady=2)
+		ttk.Spinbox(frm, from_=1, to=1000, width=6, textvariable=self.var_log_bak).grid(row=5, column=1, sticky="w")
+		ttk.Label(frm, text="Session TTL s").grid(row=6, column=0, sticky="e", padx=(8, 4), pady=2)
+		ttk.Spinbox(frm, from_=1, to=31536000, width=10, textvariable=self.var_ttl).grid(row=6, column=1, sticky="w")
 		row += 1
 
 		frm = ttk.LabelFrame(self, text="Command")
@@ -635,6 +702,13 @@ class WizardApp(tk.Tk):
 			"cards": self.var_cards.value(),
 			"back_dir": self.var_back_dir.value(),
 			"back_mode": self.var_back_mode.get(),
+			"no_card_back_images": self.var_no_back_imgs.get(),
+			"config": self.var_config.value(),
+			"log_level": self.var_log_level.get(),
+			"log_file": self.var_log_file.get().strip(),
+			"log_max_bytes": self.var_log_bytes.get().strip(),
+			"log_backup_count": self.var_log_bak.get().strip(),
+			"session_ttl": self.var_ttl.get().strip(),
 			"idle_safe": bool(self.var_idle_safe.get()),
 			"port": self.var_port.get().strip(),
 		}
@@ -654,13 +728,16 @@ class WizardApp(tk.Tk):
 			messagebox.showerror("Cannot launch", str(exc))
 			return
 		try:
-			# Run via the interpreter: pasyans4.py has no execute bit and, by
-			# design, no shebang, so exec'ing it directly raises EACCES.
-			subprocess.Popen([sys.executable, *argv], cwd=str(self.cwd))
+			self._launcher(argv)
 		except OSError as exc:
 			messagebox.showerror("Launch failed", str(exc))
 			return
 		self.destroy()
+
+	def _spawn(self, argv: list[str]) -> subprocess.Popen:  # type: ignore[type-arg]
+		# Run via the interpreter: pasyans4.py has no execute bit and, by
+		# design, no shebang, so exec'ing it directly raises EACCES.
+		return subprocess.Popen([sys.executable, *argv], cwd=str(self.cwd))
 
 
 def main() -> None:

@@ -162,6 +162,168 @@ class RequireIntTest(unittest.TestCase):
 			wizard._require_int(-5, "Delay", 0, None)
 
 
+# --------------------------------------------------------------------------- #
+#  advanced / operator flags (cli.py parity)                                   #
+# --------------------------------------------------------------------------- #
+
+def _adv(**over: object) -> list[str]:
+	return wizard.build_argv({"mode": "play", **over}, ROOT)
+
+
+def _pair(argv: list[str], flag: str) -> str:
+	i = argv.index(flag)
+	return argv[i + 1]
+
+
+class TestAdvancedFlags(unittest.TestCase):
+	def test_defaults_emit_nothing_extra(self) -> None:
+		argv = _adv()
+		for flag in (
+			"--config",
+			"--log-level",
+			"--log",
+			"--log-max-bytes",
+			"--log-backup-count",
+			"--session-ttl",
+			"--no-card-back-images",
+		):
+			self.assertNotIn(flag, argv)
+
+	def test_no_card_back_images(self) -> None:
+		self.assertIn("--no-card-back-images", _adv(no_card_back_images=True))
+		self.assertNotIn("--no-card-back-images", _adv(no_card_back_images=False))
+
+	def test_config_blank_omitted_and_missing_path_rejected(self) -> None:
+		self.assertNotIn("--config", _adv(config=""))
+		with self.assertRaises(wizard.ConfigError):
+			_adv(config="/nonexistent/pasyans.toml")
+
+	def test_config_emitted_when_present(self) -> None:
+		with tempfile.TemporaryDirectory() as d:
+			f = pathlib.Path(d) / "p.toml"
+			f.write_text("", encoding="utf-8")
+			argv = _adv(config=str(f))
+		self.assertEqual(_pair(argv, "--config"), str(f))
+
+	def test_log_level(self) -> None:
+		self.assertNotIn("--log-level", _adv(log_level="info"))
+		self.assertEqual(_pair(_adv(log_level="debug"), "--log-level"), "debug")
+		self.assertEqual(_pair(_adv(log_level="WARNING"), "--log-level"), "warning")
+		with self.assertRaises(wizard.ConfigError):
+			_adv(log_level="verbose")
+
+	def test_log_file_passthrough(self) -> None:
+		self.assertNotIn("--log", _adv(log_file=""))
+		self.assertEqual(_pair(_adv(log_file="-"), "--log"), "-")
+		self.assertEqual(_pair(_adv(log_file="/tmp/p.log"), "--log"), "/tmp/p.log")
+
+	def test_numeric_flags_pass_raw_values(self) -> None:
+		argv = _adv(log_max_bytes="4096", log_backup_count="3", session_ttl="60")
+		self.assertEqual(_pair(argv, "--log-max-bytes"), "4096")
+		self.assertEqual(_pair(argv, "--log-backup-count"), "3")
+		self.assertEqual(_pair(argv, "--session-ttl"), "60")
+
+	def test_numeric_flags_validated(self) -> None:
+		for key in ("log_max_bytes", "log_backup_count", "session_ttl"):
+			with self.subTest(key=key):
+				with self.assertRaises(wizard.ConfigError):
+					_adv(**{key: "abc"})
+				with self.assertRaises(wizard.ConfigError):
+					_adv(**{key: "0"})
+
+
+# --------------------------------------------------------------------------- #
+#  cli.py parity guard                                                         #
+# --------------------------------------------------------------------------- #
+
+#: Parser dests the wizard deliberately never exposes.
+WIZARD_EXEMPT_DESTS = {"version"}
+
+
+class TestCliParity(unittest.TestCase):
+	def test_every_cli_option_has_a_wizard_flag(self) -> None:
+		"""Every long option of ``pasyans.cli.build_parser`` must appear as a
+		literal in the wizard source -- either emitted by ``build_argv`` or
+		present as a control.  A new engine flag breaks this test until the
+		wizard grows a matching control."""
+		try:
+			from pasyans.cli import build_parser
+		except ImportError:
+			self.skipTest("pasyans package not importable from the test process")
+		src = (ROOT / "pasyans-wizard.py").read_text(encoding="utf-8")
+		ns = vars(build_parser().parse_args([]))
+		missing = []
+		for dest in ns:
+			if dest in WIZARD_EXEMPT_DESTS:
+				continue
+			flag = "--" + dest.replace("_", "-")
+			if flag not in src:
+				missing.append(flag)
+		self.assertEqual(missing, [], f"wizard cannot express: {missing}")
+
+
+# --------------------------------------------------------------------------- #
+#  WizardApp GUI smoke (skipped when no display is available)                  #
+# --------------------------------------------------------------------------- #
+
+class TestWizardApp(unittest.TestCase):
+	@classmethod
+	def setUpClass(cls) -> None:
+		import tkinter
+
+		try:
+			app = wizard.WizardApp(pathlib.Path.cwd())
+		except tkinter.TclError:
+			raise unittest.SkipTest("no display available") from None
+		cls.app = app
+
+	@classmethod
+	def tearDownClass(cls) -> None:
+		cls.app.destroy()
+
+	def test_collect_returns_full_config(self) -> None:
+		cfg = self.app._collect()
+		for key in (
+			"mode",
+			"sources",
+			"rows",
+			"cols",
+			"idle_safe",
+			"back_mode",
+			"log_level",
+			"session_ttl",
+			"no_card_back_images",
+		):
+			self.assertIn(key, cfg)
+
+	def test_collected_config_feeds_build_argv(self) -> None:
+		argv = wizard.build_argv(self.app._collect(), pathlib.Path.cwd())
+		self.assertIn("--sources", argv)
+
+	def test_new_controls_round_trip(self) -> None:
+		self.app.var_no_back_imgs.set(True)
+		self.app.var_log_level.set("debug")
+		self.app.var_ttl.set("60")
+		cfg = self.app._collect()
+		self.assertTrue(cfg["no_card_back_images"])
+		self.assertEqual(cfg["log_level"], "debug")
+		self.assertEqual(cfg["session_ttl"], "60")
+		argv = wizard.build_argv(cfg, pathlib.Path.cwd())
+		self.assertIn("--no-card-back-images", argv)
+		self.assertEqual(_pair(argv, "--session-ttl"), "60")
+		self.app.var_no_back_imgs.set(False)
+		self.app.var_log_level.set("info")
+		self.app.var_ttl.set("")
+
+	# Runs last (unittest sorts by name): _launch destroys the app.
+	def test_zz_launch_calls_injected_launcher(self) -> None:
+		calls: list[list[str]] = []
+		app = wizard.WizardApp(pathlib.Path.cwd(), launcher=calls.append)
+		app._launch()
+		self.assertEqual(len(calls), 1)
+		self.assertIn("--sources", calls[0])
+
+
 if __name__ == "__main__":
 	unittest.main()
 
