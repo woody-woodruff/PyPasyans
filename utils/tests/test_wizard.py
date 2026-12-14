@@ -69,6 +69,26 @@ class TestVoidSlotImageFlags(unittest.TestCase):
 		self.assertNotIn("--slot-img-file", argv)
 
 
+class TestBackSeedFlag(unittest.TestCase):
+	"""--back-seed (the reproducibility knob) passes through build_argv when set."""
+
+	def test_absent_when_unset(self):
+		self.assertNotIn("--back-seed", _argv({"mode": "play"}))
+		self.assertNotIn("--back-seed", _argv({"mode": "play", "back_seed": ""}))
+
+	def test_present_after_seed_when_set(self):
+		argv = _argv({"mode": "play", "seed": 7, "back_seed": 42})
+		self.assertIn("--back-seed", argv)
+		self.assertEqual(argv[argv.index("--back-seed") + 1], "42")
+		self.assertLess(argv.index("--seed"), argv.index("--back-seed"))
+
+	def test_string_value_passes_and_garbage_is_rejected(self):
+		argv = _argv({"mode": "play", "back_seed": "99"})
+		self.assertEqual(argv[argv.index("--back-seed") + 1], "99")
+		with self.assertRaises(wizard.ConfigError):
+			_argv({"mode": "play", "back_seed": "nope"})
+
+
 class FindDirsTest(unittest.TestCase):
 	"""Directory discovery drives the wizard's browse defaults, so its filters matter."""
 

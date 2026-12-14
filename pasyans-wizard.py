@@ -130,7 +130,8 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 	    cfg: Mapping of collected values, keyed as :meth:`App._collect` sends them --
 	    every key is optional except ``mode``.  Deck and board: ``mode``, ``size``,
 	    ``border``, ``edge_range``, ``rows``, ``cols``, ``cards`` (int, or
-	    :data:`CARDS_AUTO`, which resolves to rows*cols), ``seed`` (int or None),
+	    :data:`CARDS_AUTO`, which resolves to rows*cols), ``back_seed`` (int or None; empty means the engine picks one and prints it),
+	    ``seed`` (int or None),
 	    ``split_axis`` (one of :data:`SPLIT_AXES`), ``no_duplicates``,
 	    ``match_once``, ``idle_safe``, ``debug``, ``reset_every``.  Cells out of
 	    play: ``void`` is handed to ``--void`` verbatim, and the engine parses that
@@ -180,6 +181,11 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 	if seed not in (None, ""):
 		_require_int(seed, "Seed", lo=None, hi=None)
 		argv += ["--seed", str(seed)]
+
+	back_seed = cfg.get("back_seed")
+	if back_seed not in (None, ""):
+		_require_int(back_seed, "Back seed", lo=None, hi=None)
+		argv += ["--back-seed", str(back_seed)]
 
 	# --- void cells & debug panel (pass-through; the engine validates) ----
 	void = cfg.get("void")
@@ -401,6 +407,7 @@ class WizardApp(tk.Tk):
 		self.var_cols = self._int_choice(GRID_DIM_PRESETS, 1, 64, "Grid columns", default=5)
 		self.var_cards = self._int_choice(CARDS_PRESETS, 1, 4096, "Cards", default=CARDS_AUTO)
 		self.var_seed = tk.StringVar(value="")
+		self.var_back_seed = tk.StringVar(value="")
 		self.var_void = tk.StringVar(value="")
 		self.var_debug = tk.BooleanVar(value=False)
 		self.var_split = tk.StringVar(value="random")
@@ -517,27 +524,29 @@ class WizardApp(tk.Tk):
 		self._combo_row(frm, 3, "Edge range", self.var_edge)
 		ttk.Label(frm, text="Seed").grid(row=4, column=0, sticky="e", padx=6, pady=2)
 		ttk.Entry(frm, textvariable=self.var_seed, width=12).grid(row=4, column=1, sticky="w", pady=2)
+		ttk.Label(frm, text="Back seed").grid(row=5, column=0, sticky="e", padx=6, pady=2)
+		ttk.Entry(frm, textvariable=self.var_back_seed, width=12).grid(row=5, column=1, sticky="w", pady=2)
 		ttk.Checkbutton(
 			frm,
 			text="No duplicates",
 			variable=self.var_nodup,
 			command=self._refresh_preview,
-		).grid(row=5, column=1, sticky="w")
+		).grid(row=6, column=1, sticky="w")
 		ttk.Checkbutton(
 			frm,
 			text="Match once",
 			variable=self.var_matchonce,
 			command=self._refresh_preview,
-		).grid(row=6, column=1, sticky="w")
-		self._combo_row(frm, 7, "Cards (--cards)", self.var_cards)
-		self._combo_row(frm, 8, "Grid rows", self.var_rows)
-		self._combo_row(frm, 9, "Grid cols", self.var_cols)
-		ttk.Label(frm, text="Void cells").grid(row=10, column=0, sticky="e", padx=6, pady=2)
-		ttk.Entry(frm, textvariable=self.var_void, width=24).grid(row=10, column=1, sticky="w", pady=2)
+		).grid(row=7, column=1, sticky="w")
+		self._combo_row(frm, 8, "Cards (--cards)", self.var_cards)
+		self._combo_row(frm, 9, "Grid rows", self.var_rows)
+		self._combo_row(frm, 10, "Grid cols", self.var_cols)
+		ttk.Label(frm, text="Void cells").grid(row=11, column=0, sticky="e", padx=6, pady=2)
+		ttk.Entry(frm, textvariable=self.var_void, width=24).grid(row=11, column=1, sticky="w", pady=2)
 		# The engine runs this string through json.loads, so a bare "0,0" is rejected there;
 		# the example has to show the brackets as well as the pair, or the field lies.
-		ttk.Label(frm, text="JSON, e.g. [[0,0],[-1,-1]]").grid(row=10, column=2, sticky="w", padx=(6, 0))
-		ttk.Checkbutton(frm, text="Show debug text", variable=self.var_debug).grid(row=11, column=1, sticky="w")
+		ttk.Label(frm, text="JSON, e.g. [[0,0],[-1,-1]]").grid(row=11, column=2, sticky="w", padx=(6, 0))
+		ttk.Checkbutton(frm, text="Show debug text", variable=self.var_debug).grid(row=12, column=1, sticky="w")
 		row += 1
 
 		# Preview + actions
@@ -613,6 +622,7 @@ class WizardApp(tk.Tk):
 			"rows": int(self.var_rows.value()),
 			"cols": int(self.var_cols.value()),
 			"seed": int(seed) if seed else None,
+			"back_seed": self.var_back_seed.get().strip() or None,
 			"void": self.var_void.get().strip(),
 			"debug": bool(self.var_debug.get()),
 			"split_axis": self.var_split.get(),
