@@ -36,5 +36,8 @@ jobs:
       - name: Lint (pyflakes + ruff check + ruff format)
         run: bash lint.sh
 
-      - name: Test (pytest)
-        run: python -m pytest -q
+      # A virtual X display so the Tk GUI tests actually execute instead of
+      # skipping -- without it every widget/entry-point test silently skips
+      # headless and their coverage evaporates from CI numbers.
+      - name: Test (pytest under Xvfb)
+        run: xvfb-run -a python -m pytest -q
