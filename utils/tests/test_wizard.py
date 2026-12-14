@@ -18,6 +18,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from typing import Any
 
 # Repo root: utils/tests/test_wizard.py -> parents[2]
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -166,8 +167,9 @@ class RequireIntTest(unittest.TestCase):
 #  advanced / operator flags (cli.py parity)                                   #
 # --------------------------------------------------------------------------- #
 
+
 def _adv(**over: object) -> list[str]:
-	return wizard.build_argv({"mode": "play", **over}, ROOT)
+	return list(wizard.build_argv({"mode": "play", **over}, ROOT))
 
 
 def _pair(argv: list[str], flag: str) -> str:
@@ -181,7 +183,7 @@ class TestAdvancedFlags(unittest.TestCase):
 		for flag in (
 			"--config",
 			"--log-level",
-			"--log",
+			"--log-file",
 			"--log-max-bytes",
 			"--log-backup-count",
 			"--session-ttl",
@@ -213,9 +215,9 @@ class TestAdvancedFlags(unittest.TestCase):
 			_adv(log_level="verbose")
 
 	def test_log_file_passthrough(self) -> None:
-		self.assertNotIn("--log", _adv(log_file=""))
-		self.assertEqual(_pair(_adv(log_file="-"), "--log"), "-")
-		self.assertEqual(_pair(_adv(log_file="/tmp/p.log"), "--log"), "/tmp/p.log")
+		self.assertNotIn("--log-file", _adv(log_file=""))
+		self.assertEqual(_pair(_adv(log_file="-"), "--log-file"), "-")
+		self.assertEqual(_pair(_adv(log_file="/tmp/p.log"), "--log-file"), "/tmp/p.log")
 
 	def test_numeric_flags_pass_raw_values(self) -> None:
 		argv = _adv(log_max_bytes="4096", log_backup_count="3", session_ttl="60")
@@ -236,8 +238,8 @@ class TestAdvancedFlags(unittest.TestCase):
 #  cli.py parity guard                                                         #
 # --------------------------------------------------------------------------- #
 
-#: Parser dests the wizard deliberately never exposes.
-WIZARD_EXEMPT_DESTS = {"version"}
+#: Long options the wizard deliberately never exposes.
+WIZARD_EXEMPT_FLAGS = {"--version"}
 
 
 class TestCliParity(unittest.TestCase):
@@ -251,14 +253,10 @@ class TestCliParity(unittest.TestCase):
 		except ImportError:
 			self.skipTest("pasyans package not importable from the test process")
 		src = (ROOT / "pasyans-wizard.py").read_text(encoding="utf-8")
-		ns = vars(build_parser().parse_args([]))
-		missing = []
-		for dest in ns:
-			if dest in WIZARD_EXEMPT_DESTS:
-				continue
-			flag = "--" + dest.replace("_", "-")
-			if flag not in src:
-				missing.append(flag)
+		long_opts: set[str] = set()
+		for action in build_parser()._actions:
+			long_opts.update(o for o in action.option_strings if o.startswith("--"))
+		missing = sorted(o for o in long_opts - {"--help"} - WIZARD_EXEMPT_FLAGS if o not in src)
 		self.assertEqual(missing, [], f"wizard cannot express: {missing}")
 
 
@@ -266,7 +264,11 @@ class TestCliParity(unittest.TestCase):
 #  WizardApp GUI smoke (skipped when no display is available)                  #
 # --------------------------------------------------------------------------- #
 
+
 class TestWizardApp(unittest.TestCase):
+	#: Set in setUpClass; the module object is untyped (importlib).
+	app: Any
+
 	@classmethod
 	def setUpClass(cls) -> None:
 		import tkinter

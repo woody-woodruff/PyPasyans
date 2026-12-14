@@ -302,9 +302,9 @@ def build_argv(cfg: dict, cwd: pathlib.Path) -> list[str]:
 		argv += ["--log-level", level]
 	log_file = str(cfg.get("log_file") or "").strip()
 	if log_file:
-		argv += ["--log", log_file]
+		argv += ["--log-file", log_file]
 	for key, flag, lo, hi in (
-		("log_max_bytes", "--log-max-bytes", 1, 10 ** 12),
+		("log_max_bytes", "--log-max-bytes", 1, 10**12),
 		("log_backup_count", "--log-backup-count", 1, 1000),
 		("session_ttl", "--session-ttl", 1, 86_400 * 365),
 	):
@@ -425,12 +425,12 @@ class WizardApp(tk.Tk):
 		self,
 		cwd: pathlib.Path,
 		*,
-		launcher: "Callable[[list[str]], object] | None" = None,
+		launcher: Callable[[list[str]], object] | None = None,
 	) -> None:
 		super().__init__()
 		self.cwd = cwd
 		#: How :meth:`_launch` starts the engine; injectable for tests.
-		self._launcher: "Callable[[list[str]], object]" = launcher or self._spawn
+		self._launcher: Callable[[list[str]], object] = launcher or self._spawn
 		self.title("Pasyans Wizard")
 		self.resizable(False, False)
 
@@ -619,7 +619,7 @@ class WizardApp(tk.Tk):
 		frm.columnconfigure(2, weight=1)
 		self._dir_row(frm, 0, "Config file (--config)", self.var_config)
 		self._combo_row(frm, 1, "Log level (--log-level)", self.var_log_level, LOG_LEVELS)
-		ttk.Label(frm, text="Log file (--log)").grid(row=2, column=0, sticky="e", padx=(8, 4), pady=2)
+		ttk.Label(frm, text="Log file (--log-file)").grid(row=2, column=0, sticky="e", padx=(8, 4), pady=2)
 		ttk.Entry(frm, textvariable=self.var_log_file).grid(row=2, column=1, columnspan=2, sticky="we", padx=(0, 8))
 		ttk.Label(frm, text='"-": stdout · blank: per-user log file').grid(row=3, column=1, columnspan=2, sticky="w", padx=(0, 8))
 		ttk.Label(frm, text="Max bytes").grid(row=4, column=0, sticky="e", padx=(8, 4), pady=2)
@@ -734,7 +734,7 @@ class WizardApp(tk.Tk):
 			return
 		self.destroy()
 
-	def _spawn(self, argv: list[str]) -> subprocess.Popen:  # type: ignore[type-arg]
+	def _spawn(self, argv: list[str]) -> subprocess.Popen:
 		# Run via the interpreter: pasyans4.py has no execute bit and, by
 		# design, no shebang, so exec'ing it directly raises EACCES.
 		return subprocess.Popen([sys.executable, *argv], cwd=str(self.cwd))
