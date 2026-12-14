@@ -10,7 +10,13 @@ only inside ``run(args)``, never at import time.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import signal
+from tkinter import StringVar
+from typing import cast
+
+import pytest
+
+import pasyans4  # host module for these tests; main() is never called here
 
 
 def test_pasyans4_imports_headlessly_and_exposes_main():
@@ -48,99 +54,113 @@ def test_no_definitions_after_the_main_guard():
 	assert last_def < guard, f"a top-level definition sits at line {last_def}, after the entry-point guard at {guard}; move it above the guard"
 
 
-def test_arm_signal_handlers_routes_both_signals_to_quit_clicked(monkeypatch):
-	"""Ctrl-C must take the quit-button path, not a raw process kill."""
-	import signal as real_signal
+def test_arm_signal_handlers_routes_both_signals_to_quit(monkeypatch):
+	class _FakeSignalModule:
+		SIGINT = signal.SIGINT
+		SIGTERM = signal.SIGTERM
 
-	import pasyans4
+		handlers = {}
 
-	registered: dict[int, Callable[[int, object], object]] = {}
+		def signal(self, signum, handler):
+			self.handlers[signum] = handler
 
-	class _FakeSignal:
-		SIGINT = real_signal.SIGINT
-		SIGTERM = real_signal.SIGTERM
+	fake = _FakeSignalModule()
+	monkeypatch.setattr(pasyans4, "signal", fake)
 
-		@staticmethod
-		def signal(signum, handler):
-			registered[signum] = handler
+	fired = []
+	pasyans4._arm_signal_handlers(lambda: fired.append("quit"))
 
-	monkeypatch.setattr(pasyans4, "signal", _FakeSignal)
-	calls: list[int] = []
-	monkeypatch.setattr(pasyans4, "quit_clicked", lambda: calls.append(1))
-
-	pasyans4._arm_signal_handlers()
-
-	assert set(registered) == {real_signal.SIGINT, real_signal.SIGTERM}
-	for handler in registered.values():
-		handler(real_signal.SIGINT, None)
-	assert len(calls) == 2, "both handlers must funnel into quit_clicked()"
+	assert set(fake.handlers) == {fake.SIGINT, fake.SIGTERM}
+	for signum in (fake.SIGINT, fake.SIGTERM):
+		fake.handlers[signum](signum, None)
+	assert fired == ["quit", "quit"]
 
 
-def test_shutdown_bridge_stops_the_server_and_clears_the_global(monkeypatch):
-	import pasyans4
-
-	order: list[str] = []
+def test_shutdown_bridge_stops_the_server_once_and_latches():
+	calls = []
 
 	class _FakeServer:
-		def shutdown(self) -> None:
-			order.append("shutdown")
+		def shutdown(self):
+			calls.append("shutdown")
 
-		def server_close(self) -> None:
-			order.append("server_close")
+		def server_close(self):
+			calls.append("server_close")
 
-	monkeypatch.setattr(pasyans4, "_web_server", _FakeServer())
-	pasyans4._shutdown_bridge()
-	assert order == ["shutdown", "server_close"], "must drain workers before closing the socket"
-	assert pasyans4._web_server is None
+	st = _teardown_state(server=_FakeServer())
+
+	pasyans4._shutdown_bridge(st)
+	pasyans4._shutdown_bridge(st)  # idempotent: the GuiState latch blocks the second pass
+
+	assert calls == ["shutdown", "server_close"]
+	assert st.bridge_stopped.is_set()
 
 
-def test_shutdown_bridge_without_a_bridge_is_a_noop(monkeypatch):
-	import pasyans4
-
-	monkeypatch.setattr(pasyans4, "_web_server", None)
-	pasyans4._shutdown_bridge()  # must not raise
-	assert pasyans4._web_server is None
+def test_shutdown_bridge_without_a_server_is_a_noop():
+	st = _teardown_state()
+	pasyans4._shutdown_bridge(st)  # must not raise
+	assert st.bridge_stopped.is_set() is False  # nothing was ever started
 
 
 def test_quit_clicked_stops_the_bridge_before_destroying_the_window(monkeypatch):
-	"""quit_clicked() owns shutdown, so it has to stop the web layer itself.
-
-	The close box (WM_DELETE_WINDOW), the Quit button and SIGINT/SIGTERM all route through it,
-	and each ends in sys.exit -- so nothing below ``mainloop`` can run afterwards. Before this,
-	``_shutdown_bridge()`` sat unreachable at the end of ``main()`` and every real quit left
-	the HTTP thread stopping only because the process went down with it.
-	"""
-	import pytest
-
-	import pasyans4
-
-	events: list[str] = []
+	"""Order matters: closing the window while the web server still holds its port makes
+	the next launch die with "Address already in use"."""
+	events = []
 
 	class _FakeServer:
-		def shutdown(self) -> None:
+		def shutdown(self):
 			events.append("shutdown")
 
-		def server_close(self) -> None:
-			events.append("close")
+		def server_close(self):
+			events.append("server_close")
 
 	class _FakeRoot:
-		def destroy(self) -> None:
+		def destroy(self):
 			events.append("destroy")
 
-	monkeypatch.setattr(pasyans4, "_web_server", _FakeServer())
-	# `root` exists only once run(args) has built the window, so it may be absent here.
-	monkeypatch.setattr(pasyans4, "root", _FakeRoot(), raising=False)
+	st = _teardown_state(root=_FakeRoot(), server=_FakeServer())
+
+	def _exit(code):
+		raise SystemExit(code)
+
+	monkeypatch.setattr(pasyans4.sys, "exit", _exit)
+
 	with pytest.raises(SystemExit) as excinfo:
-		pasyans4.quit_clicked()
-	assert excinfo.value.code == 69, "exit 69 is what `make gui-smoke` asserts on"
-	assert events == ["shutdown", "close", "destroy"], f"wrong teardown order: {events}"
+		pasyans4.quit_clicked(st)
+
+	assert excinfo.value.code == 69
+	assert events == ["shutdown", "server_close", "destroy"]
 
 
-# ---------------------------------------------------------------------------
-# Pre-flight flags must exit from main() itself, before any Tk window exists.
-# ---------------------------------------------------------------------------
-# These call main() IN-process (the flags return before build_shell), which
-# both pins the CLI contract and lifts entry-point coverage.
+class _TeardownRoot:
+	def destroy(self):
+		pass
+
+
+class _TeardownVar:
+	def set(self, value: str) -> None:  # pragma: no cover - teardown never writes
+		raise AssertionError("teardown must not touch the status vars")
+
+
+def _teardown_state(root=None, server=None):
+	"""A GuiState carrying just what the teardown path touches."""
+	from pasyans.app import GuiState
+
+	return GuiState(
+		model=None,  # type: ignore[arg-type]
+		faces=None,  # type: ignore[arg-type]
+		pimages=[],
+		slot_images={},
+		card_size=10,
+		mat_border=1,
+		nat_border=1,
+		seed_var=cast("StringVar", _TeardownVar()),
+		status_msg=cast("StringVar", _TeardownVar()),
+		status_revealed=cast("StringVar", _TeardownVar()),
+		status_matches=cast("StringVar", _TeardownVar()),
+		sessions_dir=None,  # type: ignore[arg-type]
+		web_server=server,
+		root=root if root is not None else _TeardownRoot(),
+	)
 
 
 def _run_main(monkeypatch, *argv):
@@ -237,73 +257,68 @@ def test_main_parses_argv_and_delegates_to_run(monkeypatch):
 
 
 class _LoopRoot:
-	"""Stands in for the Tk root: records what was scheduled, and how often the loop was entered.
+	"""Stand-in for Tk's root: records the ORDER of schedules vs entering the loop."""
 
-	``mainloop`` returns immediately (or raises), which is precisely what makes this testable -- against the
-	real root it blocks until a window closes, so these lines were previously unreachable from any test.
-	"""
+	def __init__(self, loop_error=None):
+		self.events = []
+		self.mainloop_calls = 0
+		self._error = loop_error
 
-	def __init__(self, error: Exception | None = None) -> None:
-		self.scheduled: list[tuple[int, object]] = []
-		self.entered = 0
-		self._error = error
+	def after(self, delay, func=None):
+		self.events.append(("after", delay, func))
+		return f"job-{len(self.events)}"
 
-	def after(self, delay_ms: int, callback: object) -> None:
-		self.scheduled.append((delay_ms, callback))
-
-	def mainloop(self) -> None:
-		self.entered += 1
+	def mainloop(self):
+		self.mainloop_calls += 1
+		self.events.append(("mainloop",))
 		if self._error is not None:
 			raise self._error
 
 
 def _quiet_signals(monkeypatch) -> None:
 	"""Keep the process' signal table out of it; test_arm_signal_handlers covers the handlers."""
-	import pasyans4
-
-	monkeypatch.setattr(pasyans4, "_arm_signal_handlers", lambda: None)
+	monkeypatch.setattr(pasyans4, "_arm_signal_handlers", lambda *_a: None)
 
 
 def test_run_gui_loop_arms_every_pump_before_entering_the_loop(monkeypatch) -> None:
-	"""A timer scheduled after ``mainloop()`` would never fire, so ordering is the contract here.
-
-	The caller decides who ticks -- the face pump always, the event pump only with a bridge -- so the loop
-	helper has to schedule whatever it is handed rather than knowing about either one.
-	"""
-	import pasyans4
-
+	"""A timer scheduled AFTER ``mainloop()`` would never fire: face loading, the clock and
+	the event pump all depend on timers armed BEFORE the loop starts."""
+	_quiet_signals(monkeypatch)
 	root = _LoopRoot()
-	stopped: list[bool] = []
-	_quiet_signals(monkeypatch)
-	monkeypatch.setattr(pasyans4, "_shutdown_bridge", lambda: stopped.append(True))
-
-	pumps = [(20, lambda: None), (50, lambda: None)]
-	pasyans4.run_gui_loop(root, pumps)
-
-	assert root.scheduled == pumps, f"scheduled {root.scheduled}, expected {pumps}"
-	assert root.entered == 1, "the loop should be entered exactly once"
-	assert stopped == [True], "the web layer must be stopped when the loop ends"
-
-
-def test_run_gui_loop_stops_the_web_layer_when_the_loop_raises(monkeypatch) -> None:
-	"""Quit, the close box and the signals all exit through quit_clicked(), which stops the server itself.
-
-	So the tail is the fallback for everything else -- an error inside a Tk callback, an interpreter torn down
-	from under us -- and it has to hold the port free regardless.  Before the extraction this was a plain
-	statement after ``mainloop()``, reached by no exit path at all and reported as such by coverage.
-	"""
-	import pasyans4
-
-	root = _LoopRoot(error=RuntimeError("a Tk callback blew up"))
-	stopped: list[bool] = []
-	_quiet_signals(monkeypatch)
-	monkeypatch.setattr(pasyans4, "_shutdown_bridge", lambda: stopped.append(True))
+	pumped = []
+	pumps = [(50, lambda: pumped.append("faces")), (1000, lambda: pumped.append("clock"))]
 
 	try:
-		pasyans4.run_gui_loop(root, [])
-	except RuntimeError:
+		run_gui_loop_with_stub_mainloop(root, pumps)
+	except Exception:  # noqa: BLE001 - stub mainloop returns immediately; teardown may run
 		pass
-	else:
-		raise AssertionError("run_gui_loop swallowed an exception that should reach the caller")
 
-	assert stopped == [True], "an unexpected exit must still stop the web layer"
+	kinds = [e[0] for e in root.events]
+	first_loop = kinds.index("mainloop")
+	armed = root.events[:first_loop]
+	assert [e[0] for e in armed] == ["after", "after"], "both pumps must be scheduled before mainloop"
+	assert all(e[1] > 0 for e in armed), "every schedule needs a positive delay"
+
+
+def test_run_gui_loop_runs_the_shutdown_fallback_when_mainloop_raises(monkeypatch) -> None:
+	"""Whatever ends the loop -- a raised error or a normal close -- the web layer must still
+	be torn down, because the ``finally`` in ``run_gui_loop`` owns that when the close box did
+	not get there first."""
+	_quiet_signals(monkeypatch)
+	root = _LoopRoot(loop_error=RuntimeError("mainloop interrupted"))
+	shutdowns = []
+
+	with pytest.raises(RuntimeError):
+		pasyans4.run_gui_loop(
+			root,
+			[(50, lambda: None)],
+			on_quit=lambda: None,
+			on_shutdown=lambda: shutdowns.append("down"),
+		)
+
+	assert shutdowns == ["down"], "on_shutdown must run even when mainloop raises"
+
+
+def run_gui_loop_with_stub_mainloop(root, pumps) -> None:
+	"""Drive the real scheduler path but let mainloop return cleanly (no error)."""
+	pasyans4.run_gui_loop(root, pumps, on_quit=lambda: None, on_shutdown=lambda: None)

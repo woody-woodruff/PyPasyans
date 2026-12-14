@@ -25,6 +25,7 @@ import logging
 import pathlib
 import random
 import sys
+import threading
 import time
 import tkinter as tk
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -59,6 +60,8 @@ from pasyans.deck import (
 	CLR_SURFACE,
 	CLR_TEXT,
 	DECK_SIZE,
+	DEFAULT_GRID_COLS,
+	DEFAULT_GRID_ROWS,
 	GRID_SIZE,
 	WedgeCompositor,
 )
@@ -524,6 +527,16 @@ class GuiState:
 	#: Deck artifacts the debug dump and match details read.
 	card_defs: np.ndarray | None = None
 	compositor: WedgeCompositor | None = None
+	#: The Tk root; teardown destroys it and every ``after`` reschedule ticks on it.
+	root: Any = None
+	#: Parent frame the match-details label table is rebuilt inside.
+	frm: Any = None
+	#: Board geometry from the chosen deck variant.
+	grid_rows: int = DEFAULT_GRID_ROWS
+	grid_cols: int = DEFAULT_GRID_COLS
+	#: Teardown latch: set once the web server has been stopped (T5 replaces the
+	#: module-global re-entry guard; frozen fields cannot be reset to ``None``).
+	bridge_stopped: threading.Event = field(default_factory=threading.Event)
 
 
 @dataclass(frozen=True)

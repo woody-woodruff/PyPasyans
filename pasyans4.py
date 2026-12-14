@@ -132,12 +132,11 @@ import pathlib
 import random
 import signal
 import sys
-import tkinter as tk
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial
 from tkinter import filedialog
-from typing import Protocol
+from typing import Any, Protocol
 
 # ---------------------------------------------------------------------------
 # Third-party
@@ -147,9 +146,7 @@ import numpy as np
 from pasyans.app import (
 	AppController,
 	BodyCallbacks,
-	Bridge,
 	GuiState,
-	StatusBar,
 	build_board,
 	build_game_state,
 	build_shell,
@@ -178,13 +175,10 @@ from pasyans.cli import (
 	parse_args,
 )
 from pasyans.deck import (
-	DEFAULT_GRID_COLS,
-	DEFAULT_GRID_ROWS,
 	MATCH_COLORS,
 	UNSET_CARD,
 	UNSET_ROT,
 )
-from pasyans.faces import FaceStore, FaceWorker
 from pasyans.gui_dialogs import open_pairing_dialog
 from pasyans.log import configure_logging, level_from_name
 from pasyans.session_store import build_payload, parse_session
@@ -195,28 +189,10 @@ from pasyans.webserver import PairingStore
 # ---------------------------------------------------------------------------
 __all__: list[str] = []  # nothing is intended to be imported from this module
 
-#: Board geometry (rows x cols).  Defaults to a square GRID_SIZE grid and is
-#: overwritten from --rows/--cols in run(args).  Independent of DECK_SIZE: cards
-#: run out (cells > cards) or go unused (cards > cells).
-GRID_ROWS: int = DEFAULT_GRID_ROWS
-GRID_COLS: int = DEFAULT_GRID_COLS
-
 #: Purple inset ring drawn just inside the match-count border on a *natural*
 #: match (a pair dealt already in its matching rotation).  Thinner than the
 #: match border so both rings stay visible.
 NATURAL_COLOR = (128, 0, 128)
-nat_border: int = 3
-
-#: Cells excluded from play via ``--void`` (normalised in run(args)).  A set of
-#: ``(x, y)`` tuples; void cells never hold a card.  They show the bundled rain
-#: image (:data:`~pasyans.backs.DEFAULT_VOID_IMAGE_NAME`) unless an explicit
-#: ``--slot-img`` covers them -- see :func:`~pasyans.cli.default_void_slot_images`.
-void_cells: set = set()
-
-#: Background images for individual slots, loaded from ``--slot-img-file``.
-#: Maps ``(x, y)`` -> ``pathlib.Path`` of an image scaled to fit that slot and
-#: shown in place of the card back.  Independent of the deck and grid.
-slot_images: dict = {}
 
 
 # ---------------------------------------------------------------------------
@@ -238,7 +214,7 @@ def _show_loading(st: GuiState, x: int, y: int) -> None:
 	    x: Column index.
 	    y: Row index.
 	"""
-	idx = (y * GRID_COLS) + x
+	idx = (y * st.grid_cols) + x
 	st.pimages[idx].paste(st.loading_overlay)
 	show_busy(st.status_bar, "Generating card image…")
 
@@ -257,7 +233,7 @@ def _update_status(st: GuiState) -> None:
 	"""Refresh the status bar counts from current game state.
 
 	Counts revealed cards (``spread != UNSET_CARD``) and total found matches
-	(``len(matches)``).  Safe to call at any point; reads only global state.
+	(``len(matches)``).  Safe to call at any point; touches only ``st``.
 	"""
 	revealed = int(np.sum(st.model.spread != UNSET_CARD))
 	st.status_revealed.set(f"Revealed: {revealed} / {st.model.deck_size}")
@@ -267,38 +243,6 @@ def _update_status(st: GuiState) -> None:
 ############################################################################################################################
 # Debug dump helpers
 ############################################################################################################################
-
-#: Status strip (created in ``run(args)``; ``None`` until then).  The busy bar hangs off this.
-_status_bar: StatusBar | None = None
-
-#: Debug text widget (created in ``run(args)``; ``None`` until then).
-_debug_text: tk.Text | None = None
-
-#: Web bridge pairing store + server (created in ``run(args)`` only when
-#: ``--port`` is supplied; ``None`` means the web layer is off).  The operator
-#: approval dialog reads the store to list/approve/deny pending friends.
-_pairing_store: "PairingStore | None" = None
-_web_server = None
-#: Everything the web layer needs installed as one unit -- server, store, bus, controller
-#: (see :func:`pasyans.app.start_bridge`).  Set in ``run(args)`` only when ``--port`` is given;
-#: ``None`` means there is no loop to notify and version stamping is a no-op.
-_bridge: "Bridge | None" = None
-#: The pump itself, so callbacks can wake it after stamping a model version.
-_app: "AppController | None" = None
-# Owned by run(args): set from the status bar once the shell exists.
-_status_msg: "tk.StringVar"
-
-#: Native-resolution PIL faces, composed the first time a card is revealed and shared with
-#: the web bridge's HTTP worker threads.  Owned by run(args); see :mod:`pasyans.faces` for why
-#: this is one object with its own lock rather than a list plus a module-level lock.
-_faces: "FaceStore"
-#: Composes faces off the UI thread once :func:`main` builds it; ``_face_pump`` paints
-#: what arrives.  Same lifecycle as ``_faces``, so just as non-Optional in practice.
-_face_worker: "FaceWorker | None" = None
-#: Slots waiting on a composed face: card index -> ``(x, y)``.  Touched from the Tk
-#: thread only -- by :func:`_request_face` and :func:`_paint_ready_faces` -- so it
-#: needs no lock of its own.
-_waiting_faces: dict[int, tuple[int, int]] = {}
 
 
 def _stamp_version(st: GuiState) -> None:
@@ -350,7 +294,7 @@ def _debug_dump(st: GuiState, x: int, y: int) -> None:
 ############################################################################################################################
 
 
-def quit_clicked() -> None:
+def quit_clicked(st: GuiState) -> None:
 	"""Stop the web layer, destroy the Tk root and exit the process.
 
 	The bridge is stopped first and from here rather than after ``mainloop``, because this is
@@ -359,9 +303,13 @@ def quit_clicked() -> None:
 	leave the server answering browser requests whose widgets had already been destroyed.
 	:func:`_shutdown_bridge` is idempotent, so the fallback in :func:`run_gui_loop`'s teardown stays
 	harmless if some future path does return instead.
+
+	Args:
+	    st: The live state; its ``web_server``/``bridge_stopped`` drive the teardown and
+	        its ``root`` is destroyed before exiting with EX_UNAVAILABLE (69).
 	"""
-	_shutdown_bridge()
-	root.destroy()
+	_shutdown_bridge(st)
+	st.root.destroy()
 	sys.exit(69)
 
 
@@ -390,7 +338,7 @@ def show_card_rot(st: GuiState, x: int, y: int, r: int) -> None:
 	face = st.faces.get(card)
 	if face is None:
 		return
-	paint_rotation(st.pimages[(y * GRID_COLS) + x], face, r)
+	paint_rotation(st.pimages[(y * st.grid_cols) + x], face, r)
 
 
 def reset_cards(st: GuiState) -> None:
@@ -407,8 +355,8 @@ def reset_cards(st: GuiState) -> None:
 	# See module docstring "RNG and the mystical connection"
 	random.seed()
 	st.seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
-	for x in range(GRID_COLS):
-		for y in range(GRID_ROWS):
+	for x in range(st.grid_cols):
+		for y in range(st.grid_rows):
 			st.model.rots[x, y] = st.model.org_rots[x, y]
 			show_card_rot(st, x, y, st.model.rots[x, y])
 	st.status_msg.set("Cards reset to deal rotation.")
@@ -430,8 +378,8 @@ def zero_cards(st: GuiState) -> None:
 	random.seed()
 	st.seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
 	st.model.rots.fill(0)
-	for x in range(GRID_COLS):
-		for y in range(GRID_ROWS):
+	for x in range(st.grid_cols):
+		for y in range(st.grid_rows):
 			show_card_rot(st, x, y, st.model.rots[x, y])
 	st.status_msg.set("All cards zeroed.")
 	st.model.version += 1  # push Tk change to all web views via the SSE poll
@@ -455,8 +403,8 @@ def set_bttn_clrs(st: GuiState) -> None:
 	    When compositor is active, verify that the composite seam stays visually centred
 	    after the ``(inner × inner)`` resize.
 	"""
-	for x in range(GRID_COLS):
-		for y in range(GRID_ROWS):
+	for x in range(st.grid_cols):
+		for y in range(st.grid_rows):
 			if st.model.match_count[x, y] > 0:
 				card = st.model.spread[x, y]
 				native = st.faces.get(card)
@@ -477,7 +425,7 @@ def set_bttn_clrs(st: GuiState) -> None:
 					color=color,
 					natural_color=NATURAL_COLOR,
 				)
-				st.pimages[(y * GRID_COLS) + x].paste(timg)
+				st.pimages[(y * st.grid_cols) + x].paste(timg)
 
 
 def match_cards(st: GuiState) -> None:
@@ -543,7 +491,7 @@ def click_card(st: GuiState, x: int, y: int) -> None:
 	Lazy image generation
 	~~~~~~~~~~~~~~~~~~~~~
 	When a new card slot is filled, its face is requested from the worker thread
-	hanging off :data:`_faces` and painted when it lands; see
+	hanging off ``st.faces`` and painted when it lands; see
 	:class:`pasyans.faces.FaceWorker`.  The window never waits on PIL: the slot
 	wears a loading overlay while the composite runs, and cached cards draw
 	immediately as ever.
@@ -604,7 +552,7 @@ def show_match_details(st: GuiState) -> None:
 	Hidden when ``card_defs`` is ``None`` (definitions CSV not found).
 
 	For each entry in :data:`matches` (sorted by edge value), two rows are
-	added to ``frm``:
+	added to ``st.frm``:
 
 	* Row A: edge value, card name (``card_defs[:, 6]``), position code, location.
 	* Row B: interpretation text (``card_defs[:, pos_code]``) + short title
@@ -624,11 +572,11 @@ def show_match_details(st: GuiState) -> None:
 	# See module docstring "RNG and the mystical connection"
 	random.seed()
 	st.seed_var.set(f"seed: {random.getstate()[1][0]:010d}")
-	clear_labels(frm)
+	clear_labels(st.frm)
 	find_matches(st)
 
-	for x in range(GRID_COLS):
-		for y in range(GRID_ROWS):
+	for x in range(st.grid_cols):
+		for y in range(st.grid_rows):
 			show_card_rot(st, x, y, abs(st.model.rots[x, y]))
 
 	start_row = 10  # the table starts below the cards
@@ -638,7 +586,7 @@ def show_match_details(st: GuiState) -> None:
 		# ``location`` encodes the cell as ``GRID_COLS * y + (x + 1)``; decode it
 		# and read ``natural_matches`` so the marker matches the purple inset border.
 		_loc = int(c[2]) - 1
-		_nat = st.model.natural_matches[_loc % GRID_COLS, _loc // GRID_COLS]
+		_nat = st.model.natural_matches[_loc % st.grid_cols, _loc // st.grid_cols]
 		_nat_tag = "  ·  NATURAL" if _nat else ""
 		_head = f"{c[0]} - {st.card_defs[c[0] - 1, 6]} in position {c[1]}    (location {c[2]}){_nat_tag}"
 		_body = f"{st.card_defs[c[0] - 1, c[1]]}  [{st.card_defs[c[0] - 1, 5]}]"
@@ -665,7 +613,7 @@ def show_match_details(st: GuiState) -> None:
 	if st.pairing_store is not None:
 		st.pairing_store.set_details(records)
 
-	render_label_table(frm, rows, columns=GRID_COLS, start_row=start_row)
+	render_label_table(st.frm, rows, columns=st.grid_cols, start_row=start_row)
 
 	_update_status(st)
 	st.status_msg.set(f"Details shown for {len(st.model.matches)} match(es).")
@@ -691,8 +639,8 @@ def save_session(st: GuiState) -> None:
 		st.model.card_list,
 		st.model.spread,
 		st.model.rots,
-		grid_rows=GRID_ROWS,
-		grid_cols=GRID_COLS,
+		grid_rows=st.grid_rows,
+		grid_cols=st.grid_cols,
 		deck_size=st.model.deck_size,
 		saved_at=datetime.now().isoformat(timespec="seconds"),
 		stamp=stamp,
@@ -713,7 +661,6 @@ def load_session(st: GuiState) -> None:
 	highlights are recomputed afterwards.  A file whose grid or deck size
 	does not match this build is refused with a status message.
 	"""
-	global card_list, mystic_seed
 	path = filedialog.askopenfilename(
 		title="Open session",
 		initialdir=str(st.sessions_dir),
@@ -724,12 +671,11 @@ def load_session(st: GuiState) -> None:
 		return
 	try:
 		data = json.loads(pathlib.Path(path).read_text())
-		parsed = parse_session(data, grid_rows=GRID_ROWS, grid_cols=GRID_COLS, deck_size=st.model.deck_size)
+		parsed = parse_session(data, grid_rows=st.grid_rows, grid_cols=st.grid_cols, deck_size=st.model.deck_size)
 	except (OSError, ValueError, KeyError) as exc:
 		st.status_msg.set(f"Open failed: {exc}")
 		return
-	card_list = parsed.card_list
-	st.model.card_list = card_list
+	st.model.card_list = parsed.card_list
 	st.model.spread.fill(UNSET_CARD)
 	st.model.rots.fill(UNSET_ROT)
 	st.model.org_rots.fill(UNSET_ROT)
@@ -741,10 +687,9 @@ def load_session(st: GuiState) -> None:
 		st.model.rots[x, y] = int(entry["rot"])
 		st.model.org_rots[x, y] = int(entry["rot"])
 	if parsed.seed is not None:
-		mystic_seed = parsed.seed
-		st.seed_var.set(f"seed: {mystic_seed:010d}")
-	for x in range(GRID_COLS):
-		for y in range(GRID_ROWS):
+		st.seed_var.set(f"seed: {parsed.seed:010d}")
+	for x in range(st.grid_cols):
+		for y in range(st.grid_rows):
 			if st.model.spread[x, y] != UNSET_CARD:
 				show_card_rot(st, x, y, abs(int(st.model.rots[x, y])))
 	set_bttn_clrs(st)
@@ -783,11 +728,11 @@ def repaint_after_remote_change(st: GuiState) -> None:
 	It deliberately does NOT call ``set_bttn_clrs`` or ``find_matches``: those mutate
 	state and belong to the click path, not to a repaint.
 	"""
-	if st.model is None or root is None:
+	if st.model is None or st.root is None:
 		return
 
-	for x in range(GRID_COLS):
-		for y in range(GRID_ROWS):
+	for x in range(st.grid_cols):
+		for y in range(st.grid_rows):
 			card = int(st.model.spread[x, y])
 			if card == UNSET_CARD:
 				continue  # empty slot: left as drawn
@@ -870,31 +815,39 @@ def _face_pump(st: GuiState) -> None:
 	the window from waiting on PIL is the whole point, with or without viewers.
 	"""
 	_paint_ready_faces(st)
-	root.after(FACE_PUMP_MS, partial(_face_pump, st))
+	st.root.after(FACE_PUMP_MS, partial(_face_pump, st))
 
 
-def _arm_signal_handlers() -> None:
-	"""Route SIGINT/SIGTERM through :func:`quit_clicked`.
+def _arm_signal_handlers(on_quit: Callable[[], None]) -> None:
+	"""Route SIGINT/SIGTERM through ``on_quit``.
 
 	A Ctrl-C in the terminal then takes the same path as clicking the close box: the web layer
 	is stopped, the window destroyed and the process exited with 69 -- so it leaves no port
 	bound and prints no traceback, which is also what `make gui-smoke` asserts on SIGTERM.
+
+	Args:
+	    on_quit: Zero-argument teardown callback; ``run()`` binds it to
+	        :func:`quit_clicked` over the live :class:`GuiState`.
 	"""
 
 	def _signal_handler(signum: int, frame: object) -> None:
-		quit_clicked()
+		on_quit()
 
 	signal.signal(signal.SIGINT, _signal_handler)
 	signal.signal(signal.SIGTERM, _signal_handler)
 
 
-def _shutdown_bridge() -> None:
-	"""Stop the web layer after the mainloop exits; no-op when it never started."""
-	global _web_server
-	if _web_server is not None:
-		_web_server.shutdown()
-		_web_server.server_close()
-		_web_server = None
+def _shutdown_bridge(st: GuiState) -> None:
+	"""Stop the web layer after the mainloop exits; no-op when it never started or ran already.
+
+	The latch lives on ``st.bridge_stopped`` rather than by resetting a global to ``None``,
+	so quit_clicked() and the loop's fallback may both call this without double-closing.
+	"""
+	if st.web_server is None or st.bridge_stopped.is_set():
+		return
+	st.bridge_stopped.set()
+	st.web_server.shutdown()
+	st.web_server.server_close()
 
 
 class _PumpHost(Protocol):
@@ -909,26 +862,33 @@ class _PumpHost(Protocol):
 	def mainloop(self) -> None: ...
 
 
-def run_gui_loop(root: _PumpHost, pumps: list[tuple[int, Callable[[], None]]]) -> None:
+def run_gui_loop(
+	root: _PumpHost,
+	pumps: list[tuple[int, Callable[[], None]]],
+	on_quit: Callable[[], None],
+	on_shutdown: Callable[[], None],
+) -> None:
 	"""Arm the signal handlers and the periodic timers, block until the window closes, stop the web layer.
 
 	``pumps`` are ``(delay_ms, callback)`` pairs scheduled on ``root`` before the loop starts.  The caller
 	decides who ticks: the face pump always runs, the event pump only exists when a bridge was started.
+	``on_quit`` is what SIGINT/SIGTERM become (the real :func:`quit_clicked` over the live state);
+	``on_shutdown`` is the teardown fallback -- both arrive from ``run()``, which owns the state they close over.
 
 	Every normal way out of the loop -- Quit button, close box, SIGINT/SIGTERM -- funnels into quit_clicked(),
 	which stops the web layer itself and exits the process, so this tail is the fallback for a mainloop that
 	returns or raises without them: an error inside a Tk callback, or an interpreter torn down from under us.
 	Hence ``finally``, where the original had a straight-line call no exit path reached -- which is also why
 	those two lines show as uncovered.  Stopping the web layer must not depend on which exit route was taken,
-	and quit_clicked() usually got here first anyway; _shutdown_bridge() is idempotent, so twice costs nothing.
+	and quit_clicked() usually got here first anyway; the shutdown callback latches, so twice costs nothing.
 	"""
-	_arm_signal_handlers()  # Ctrl-C and SIGTERM take the quit path instead of killing us mid-write
+	_arm_signal_handlers(on_quit)  # Ctrl-C and SIGTERM take the quit path instead of killing us mid-write
 	for delay_ms, pump in pumps:
 		root.after(delay_ms, pump)
 	try:
 		root.mainloop()
 	finally:
-		_shutdown_bridge()
+		on_shutdown()
 
 
 def run(args: argparse.Namespace) -> None:
@@ -936,33 +896,10 @@ def run(args: argparse.Namespace) -> None:
 
 	Everything that used to be reached only by running the script is now callable: hand it an
 	argument namespace -- from :func:`parse_args`, from a config file, or built directly in a
-	test -- and it prepares the deck, opens the window and blocks until the loop ends. State
-	that another scope resolves by name is still published to module globals below, because the
-	Tk callbacks read those at call time.
+	test -- and it prepares the deck, opens the window and blocks until the loop ends.  All
+	board state lives in locals here and reaches the Tk callbacks through the frozen
+	:class:`~pasyans.app.GuiState` built once the widgets exist -- there are no module globals.
 	"""
-	global \
-		_app, \
-		_bridge, \
-		_debug_text, \
-		_face_worker, \
-		_faces, \
-		_loading_overlay, \
-		_pairing_store, \
-		_status_bar, \
-		_seed_var, \
-		_status_matches, \
-		_status_msg, \
-		_status_revealed, \
-		_web_server, \
-		card_defs, \
-		card_list, \
-		card_size, \
-		compositor, \
-		frm, \
-		mat_border, \
-		model, \
-		pimages, \
-		root
 
 	# Route the package's diagnostics (deck build, defs loading, web bridge) to
 	# stdout/stderr.  Library modules log via pasyans.log; the app configures here.
@@ -981,14 +918,17 @@ def run(args: argparse.Namespace) -> None:
 	_deck = prepare_deck(build_parser(), args)
 
 	GRID_ROWS, GRID_COLS = _deck.grid_rows, _deck.grid_cols
-	# The live dicts are cleared before republishing so a second call (a test driving ``run()``
-	# twice in one process) cannot inherit the previous run's overrides.
-	void_cells.clear()
-	void_cells.update(_deck.void_cells)
-	slot_images.clear()
-	slot_images.update(_deck.slot_images)
+	# Fresh copies of the deck's dicts: nothing survives this function any more, so a second
+	# ``run()`` in one process starts clean without clearing shared state.
+	# ``Any`` mirrors what these were while they lived as untyped module globals:
+	# the deck's shapes predate the typed consumers' signatures, which still carry
+	# stale legacy annotations (tracked for the PLAN-mypy-full-typing follow-up).
+	void_cells: Any = dict(_deck.void_cells)
+	slot_images: Any = dict(_deck.slot_images)
 	card_size = _deck.card_size
 	mat_border = _deck.mat_border
+	# Width of the purple inset ring drawn by ``NATURAL_COLOR``; fixed since before the CLI.
+	nat_border = 3
 	card_list = _deck.card_list
 	card_defs = _deck.card_defs
 	compositor = _deck.compositor
@@ -1001,7 +941,7 @@ def run(args: argparse.Namespace) -> None:
 	# Tkinter window, theme, and layout
 	############################################################################################################################
 
-	shell = build_shell(on_close=quit_clicked)
+	shell = build_shell(on_close=lambda: quit_clicked(gui_state))
 	root = shell.root
 	frm = shell.content_frame
 	_seed_var = shell.seed_var
@@ -1025,7 +965,7 @@ def run(args: argparse.Namespace) -> None:
 	# "RNG and the mystical connection"); what the three objects are for is documented on
 	# :class:`pasyans.app.GameState`.
 	_game = build_game_state(card_list, GRID_ROWS, GRID_COLS, void_cells, compositor)
-	model, _faces, _face_worker = _game.model, _game.faces, _game.worker
+	model, faces, face_worker = _game.model, _game.faces, _game.worker
 
 	# One provider for every face-down slot, shared by the Tk view and any web viewer so both agree
 	# on which art a slot shows; app.prepare_board_art covers the order these three steps have to
@@ -1049,6 +989,11 @@ def run(args: argparse.Namespace) -> None:
 	# ---------------------------------------------------------------------------
 	# Card grid, control bar and debug transcript (pasyans.app.build_board)
 	# ---------------------------------------------------------------------------
+	# Bridge artifacts start empty; ``enable_web_bridge`` fills them further down and the
+	# late-bound lambdas read whatever ended up here.
+	_pairing_store: PairingStore | None = None
+	_web_server: Any = None
+	_app: AppController | None = None
 	store = _pairing_store  # local alias: mypy keeps the None-guard inside the closure below
 	_widgets = build_board(
 		shell,
@@ -1066,7 +1011,7 @@ def run(args: argparse.Namespace) -> None:
 			save=lambda: save_session(gui_state),
 			open_session=lambda: load_session(gui_state),
 			friends=(lambda: open_pairing_dialog(root, store, _web_server)) if store is not None else None,
-			quit=quit_clicked,
+			quit=lambda: quit_clicked(gui_state),
 		),
 		debug=args.debug,
 	)
@@ -1080,7 +1025,7 @@ def run(args: argparse.Namespace) -> None:
 	_bridge = enable_web_bridge(
 		args,
 		model=model,
-		faces=_faces,
+		faces=faces,
 		card_defs=card_defs,
 		slot_images=slot_images,
 		card_size=card_size,
@@ -1103,7 +1048,7 @@ def run(args: argparse.Namespace) -> None:
 	sessions_dir = pathlib.Path(__file__).resolve().parent / "sessions"
 	gui_state = GuiState(
 		model=model,
-		faces=_faces,
+		faces=faces,
 		pimages=pimages,
 		slot_images=slot_images,
 		card_size=card_size,
@@ -1113,9 +1058,13 @@ def run(args: argparse.Namespace) -> None:
 		status_msg=_status_msg,
 		status_revealed=_status_revealed,
 		status_matches=_status_matches,
+		root=root,
+		frm=frm,
+		grid_rows=GRID_ROWS,
+		grid_cols=GRID_COLS,
 		sessions_dir=sessions_dir,
-		face_worker=_face_worker,
-		waiting_faces=_waiting_faces,
+		face_worker=face_worker,
+		waiting_faces={},
 		loading_overlay=_loading_overlay,
 		status_bar=_status_bar,
 		debug_text=_debug_text,
@@ -1134,7 +1083,7 @@ def run(args: argparse.Namespace) -> None:
 	pumps: list[tuple[int, Callable[[], None]]] = [(FACE_PUMP_MS, partial(_face_pump, gui_state))]
 	if _bridge is not None:
 		pumps.append((EVENT_PUMP_MS, partial(_event_pump, gui_state)))
-	run_gui_loop(root, pumps)
+	run_gui_loop(root, pumps, partial(quit_clicked, gui_state), partial(_shutdown_bridge, gui_state))
 
 
 def _event_pump(st: GuiState) -> None:
@@ -1145,7 +1094,7 @@ def _event_pump(st: GuiState) -> None:
 	scheduled solely while the web bridge is up, so ``_app`` is always set when it fires.
 	"""
 	st.app.step()  # type: ignore[union-attr]  # scheduled only while the bridge is up
-	root.after(EVENT_PUMP_MS, partial(_event_pump, st))
+	st.root.after(EVENT_PUMP_MS, partial(_event_pump, st))
 
 
 def main() -> None:

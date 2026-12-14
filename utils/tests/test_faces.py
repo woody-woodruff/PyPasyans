@@ -238,26 +238,23 @@ _ROT = _RotRecorder()
 _SAVED: dict[str, object] = {}
 
 
+class _IdleRoot:
+	"""Stand-in Tk root: repaint only needs a working ``after`` for its idle reschedule."""
+
+	def after(self, delay_ms, func=None):
+		return f"job-{delay_ms}"
+
+
 def _install_fake_model(spread: _Grid, rots: _Grid, *, void_cells=frozenset(), deck_size=2):
-	"""Point the GUI globals at fakes; return the previous values for :func:`_restore`."""
+	"""Build a GuiState backed by fakes; return saved module attrs for :func:`_restore`."""
 	store = _FakeStore(deck_size, [None] * deck_size)
 	worker = _FakeWorker(store)
 	store.worker = worker
-	names = (
-		"root",
-		"model",
-		"_faces",
-		"_face_worker",
-		"_status_revealed",
-		"_status_matches",
-		"GRID_COLS",
-		"GRID_ROWS",
-		"show_card_rot",
-		"_pairing_store",
-	)
+	# Only ``show_card_rot`` is still patched as a module attribute: repaint looks it
+	# up by name at call time, so swapping the module global intercepts the draws.
+	names = ("show_card_rot",)
 	saved = {name: getattr(pasyans4, name, "__unset__") for name in names}
 	patch = {
-		"root": object(),  # truthiness is all repaint asks for
 		"model": type(
 			"M",
 			(),
@@ -269,14 +266,7 @@ def _install_fake_model(spread: _Grid, rots: _Grid, *, void_cells=frozenset(), d
 				"matches": (),
 			},
 		)(),
-		"_faces": store,
-		"_face_worker": worker,
-		"_status_revealed": _Var(),
-		"_status_matches": _Var(),
-		"GRID_COLS": 2,
-		"GRID_ROWS": 2,
 		"show_card_rot": _ROT,
-		"_pairing_store": None,  # keeps the notify branch inert
 	}
 	for name, value in patch.items():
 		setattr(pasyans4, name, value)
@@ -284,6 +274,9 @@ def _install_fake_model(spread: _Grid, rots: _Grid, *, void_cells=frozenset(), d
 		model=patch["model"],
 		faces=cast(FaceStore, store),
 		face_worker=cast(FaceWorker, worker),
+		root=_IdleRoot(),
+		grid_rows=2,
+		grid_cols=2,
 		pimages=[],
 		slot_images={},
 		card_size=10,
