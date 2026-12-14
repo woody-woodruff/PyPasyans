@@ -40,7 +40,8 @@ def _tk_reachable() -> bool:
 def _px(root: tk.Tk | None, img: object, x: int, y: int) -> tuple[int, ...]:
 	"""Pixel read that works on both PIL images and Tk ``PhotoImage``s."""
 	if isinstance(img, Image.Image):
-		return tuple(img.convert("RGB").getpixel((x, y)))
+		pixel: Any = img.convert("RGB").getpixel((x, y))  # stubs type this per-mode; pixel is RGB here
+		return tuple(pixel)
 	assert root is not None
 	return tuple(int(v) for v in root.tk.splitlist(root.tk.call(str(img), "get", x, y)))
 

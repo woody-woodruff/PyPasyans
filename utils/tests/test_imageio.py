@@ -17,6 +17,7 @@ functions are not one function with a flag.
 import io
 import os
 import pathlib
+from typing import Any, cast
 
 import pytest
 from PIL import Image
@@ -129,7 +130,9 @@ class TestReadable:
 		lie = tmp_path / "lie.gif"
 		lie.write_bytes(data[: int(len(data) * 0.97)])
 		with Image.open(lie) as im:
-			assert im.n_frames > 1  # the promise
+			# ``n_frames`` is set dynamically by GIF/_open; newer Pillow stubs do not
+			# declare it on ImageFile, so read it through Any.
+			assert cast("Any", im).n_frames > 1  # the promise
 		assert open_rgb(lie) is not None  # frame zero keeps its end of the bargain
 		assert readable(lie) is False  # the rest of the promise does not
 
@@ -210,7 +213,7 @@ class TestIterFrames:
 		rgb = next(iter(iter_frames(path)))[0]
 		rgba = next(iter(iter_frames(path, mode="RGBA")))[0]
 		assert rgb.mode == "RGB" and rgba.mode == "RGBA"
-		assert rgba.getpixel((0, 0))[3] == 0  # still see-through
+		assert int(cast("tuple[int, ...]", rgba.getpixel((0, 0)))[3]) == 0  # still see-through
 		assert rgb.getpixel((0, 0)) == (0, 0, 0)  # opaque black where nothing was drawn
 
 	def test_frames_are_usable_after_the_file_is_gone(self, tmp_path):
