@@ -118,7 +118,8 @@ Tick boxes as work lands; move finished items to `docs/archive/`.
 	than raising, so a defensive `except TclError` would have been theatre — measured, not assumed.
 	Verified by reading real pixels out of real `PhotoImage` objects: a three-frame GIF cycles at precisely
 	its declared 60/70/90 ms boundaries, and stays bit-for-bit still across 18 samples once something covers
-	the slot. Motion and protection are proven; how the motion *looks* has had no human eye.
+ 	the slot. Motion and protection are proven, and the look was signed off in person on 2026-12-14:
+ 	animated backs were GUI-tested and behave as expected.
 - [x] **Restore `run_gate.sh` or stop citing it** ✅ CLOSED 2026-12-09 without needing either fix: `grep -rn run_gate *.md docs/*.md` now matches only this entry, so AGENTS.md no longer cites the missing wrapper -- the citation was removed at some point and nobody closed the item. Nothing to restore; `make check` (+ the new `make gui-smoke`) is the gate.
 	*Source: `archive/PLAN-backs.md` remaining.*
 - [ ] **Wedge geometry (four triangular wedges)** — `make_set.py:139`, **Deferred Until
