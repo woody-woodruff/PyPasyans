@@ -160,8 +160,7 @@ class AppStub:
 		self.version_stamped += 1
 
 
-def make_state(tmp_path=None, deck=DECK_SIZE, rows=GRID_SIZE, cols=GRID_SIZE,
-               faces=None, root=False, worker=False):
+def make_state(tmp_path=None, deck=DECK_SIZE, rows=GRID_SIZE, cols=GRID_SIZE, faces=None, root=False, worker=False):
 	"""Build a :class:`GuiState` whose every field is a cheap stand-in.
 
 	Default ``faces`` is pre-seeded with one shared image per card so paint
@@ -190,8 +189,7 @@ def make_state(tmp_path=None, deck=DECK_SIZE, rows=GRID_SIZE, cols=GRID_SIZE,
 		status_revealed=Var(""),
 		status_matches=Var(""),
 		sessions_dir=tmp_path if tmp_path is not None else pathlib.Path("."),
-		face_worker=(FakeWorker(cached={c for c in range(deck) if faces.get(c) is not None})
-		            if worker else None),
+		face_worker=(FakeWorker(cached={c for c in range(deck) if faces.get(c) is not None}) if worker else None),
 		waiting_faces={},
 		loading_overlay=Image.new("RGBA", (64, 96), (255, 0, 0, 128)),
 		status_bar=None,
@@ -255,8 +253,6 @@ class QuitClickedTest(unittest.TestCase):
 		st = make_state()
 		pasyans4._shutdown_bridge(st)  # must not raise
 		self.assertFalse(st.bridge_stopped.is_set())  # nothing was ever up
-
-
 
 
 # ===========================================================================
@@ -351,8 +347,7 @@ class ClickCardTest(unittest.TestCase):
 class MatchCardsTest(unittest.TestCase):
 	def test_engine_pass_then_highlight(self):
 		st = make_state()
-		with mock.patch.object(pasyans4, "find_matches") as fm, \
-		     mock.patch.object(pasyans4, "set_bttn_clrs") as clrs:
+		with mock.patch.object(pasyans4, "find_matches") as fm, mock.patch.object(pasyans4, "set_bttn_clrs") as clrs:
 			pasyans4.match_cards(st)
 		fm.assert_called_once_with(st)
 		clrs.assert_called_once_with(st)
@@ -449,8 +444,7 @@ class SessionRoundTripTest(unittest.TestCase):
 		pasyans4.save_session(saver)
 		path = next(iter(self.dirpath.glob("pasyans_*.json")))
 		fresh = make_state(tmp_path=self.dirpath)
-		with mock.patch.object(pasyans4.filedialog, "askopenfilename",
-		                       return_value=str(path)):
+		with mock.patch.object(pasyans4.filedialog, "askopenfilename", return_value=str(path)):
 			pasyans4.load_session(fresh)
 		self.assertEqual(int(fresh.model.spread[1, 2]), 4)
 		self.assertEqual(int(fresh.model.rots[1, 2]), -1)
@@ -458,8 +452,7 @@ class SessionRoundTripTest(unittest.TestCase):
 
 	def test_load_cancelled_reports_cancel(self):
 		st = make_state()
-		with mock.patch.object(pasyans4.filedialog, "askopenfilename",
-		                       return_value=""):
+		with mock.patch.object(pasyans4.filedialog, "askopenfilename", return_value=""):
 			pasyans4.load_session(st)
 		self.assertIn("cancelled", st.status_msg.get().lower())
 		self.assertEqual(int(st.model.spread[1, 2]), UNSET_CARD)
@@ -468,8 +461,7 @@ class SessionRoundTripTest(unittest.TestCase):
 		path = self.dirpath / "bad.json"
 		path.write_text("{not json")
 		st = make_state(tmp_path=self.dirpath)
-		with mock.patch.object(pasyans4.filedialog, "askopenfilename",
-		                       return_value=str(path)):
+		with mock.patch.object(pasyans4.filedialog, "askopenfilename", return_value=str(path)):
 			pasyans4.load_session(st)
 		self.assertIn("failed", st.status_msg.get().lower())
 
@@ -496,8 +488,7 @@ class RepaintPollTest(unittest.TestCase):
 		self.assertEqual(st.waiting_faces, {})
 
 	def test_uncached_cell_queues_generation(self):
-		st = make_state(root=True, worker=True,
-		                faces=FaceStore(DECK_SIZE, compositor=None))
+		st = make_state(root=True, worker=True, faces=FaceStore(DECK_SIZE, compositor=None))
 		reveal(st, 0, 0, 4)
 		pasyans4.repaint_after_remote_change(st)
 		self.assertEqual(st.face_worker.requested, [4])
@@ -582,29 +573,28 @@ class FacePipelineTest(unittest.TestCase):
 class ShowMatchDetailsTest(unittest.TestCase):
 	def test_no_definitions_shortcircuits_before_rendering(self):
 		st = make_state()
-		with mock.patch.object(pasyans4, "render_label_table") as render, \
-		     mock.patch.object(pasyans4, "find_matches"):
+		with mock.patch.object(pasyans4, "render_label_table") as render, mock.patch.object(pasyans4, "find_matches"):
 			pasyans4.show_match_details(st)  # card_defs None
 		render.assert_not_called()
 
 	def test_full_render_feeds_natural_flagged_rows(self):
-		st = with_(make_state(),
-		           card_defs=np.full((DECK_SIZE, 8), "X", dtype=object),
-		           frm=FakeFrame())
+		st = with_(make_state(), card_defs=np.full((DECK_SIZE, 8), "X", dtype=object), frm=FakeFrame())
 		st.model.matches = [[7, 3, 5]]
 		st.model.natural_matches[(5 - 1) % GRID_SIZE, (5 - 1) // GRID_SIZE] = 1
-		with mock.patch.object(pasyans4, "clear_labels") as cleared, \
-		     mock.patch.object(pasyans4, "render_label_table") as render, \
-		     mock.patch.object(pasyans4, "find_matches"), \
-		     mock.patch.object(pasyans4, "show_card_rot"), \
-		     mock.patch.object(pasyans4, "_update_status"):
+		with (
+			mock.patch.object(pasyans4, "clear_labels") as cleared,
+			mock.patch.object(pasyans4, "render_label_table") as render,
+			mock.patch.object(pasyans4, "find_matches"),
+			mock.patch.object(pasyans4, "show_card_rot"),
+			mock.patch.object(pasyans4, "_update_status"),
+		):
 			pasyans4.show_match_details(st)
 		cleared.assert_called_once_with(st.frm)
 		render.assert_called_once()
 		blob = str(render.call_args)
-		self.assertIn("in position 3", blob)   # head line names the position code
-		self.assertIn("(location 5)", blob)    # raw location echoed
-		self.assertIn("NATURAL", blob)         # natural-match suffix present
+		self.assertIn("in position 3", blob)  # head line names the position code
+		self.assertIn("(location 5)", blob)  # raw location echoed
+		self.assertIn("NATURAL", blob)  # natural-match suffix present
 
 
 if __name__ == "__main__":

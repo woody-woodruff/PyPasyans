@@ -41,11 +41,17 @@ class MetricsTest(unittest.TestCase):
 		status, ctype, body = self._get("/metrics")
 		self.assertEqual(status, 200)
 		self.assertTrue(ctype.startswith("text/plain"))
-		for name in ("pypasyans_up", "pypasyans_uptime_seconds",
-		             "pypasyans_session_open", "pypasyans_clients_approved",
-		             "pypasyans_clients_pending", "pypasyans_pair_requests_total",
-		             "pypasyans_clicks_total", "pypasyans_sse_connections",
-		             "pypasyans_blocked_ips"):
+		for name in (
+			"pypasyans_up",
+			"pypasyans_uptime_seconds",
+			"pypasyans_session_open",
+			"pypasyans_clients_approved",
+			"pypasyans_clients_pending",
+			"pypasyans_pair_requests_total",
+			"pypasyans_clicks_total",
+			"pypasyans_sse_connections",
+			"pypasyans_blocked_ips",
+		):
 			self.assertIn(f"# TYPE {name} ", body, f"missing TYPE for {name}")
 			self._value(body, name)  # parses => well-formed sample line
 
@@ -55,8 +61,7 @@ class MetricsTest(unittest.TestCase):
 		client = self.store.pair("metric-phone", "10.0.0.9")
 		self.store.approve(client.token)
 		_, _, after = self._get("/metrics")
-		self.assertEqual(self._value(after, "pypasyans_pair_requests_total"),
-		                 pairs_before + 1)
+		self.assertEqual(self._value(after, "pypasyans_pair_requests_total"), pairs_before + 1)
 		self.assertGreaterEqual(self._value(after, "pypasyans_clients_approved"), 1)
 		self.assertEqual(self._value(after, "pypasyans_session_open"), 1)
 

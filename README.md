@@ -3,7 +3,7 @@
 [![CI](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml/badge.svg)](https://github.com/woody-woodruff/PyPasyans/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](https://www.python.org/downloads/)
 [![License: PolyForm NC](https://img.shields.io/badge/code-PolyForm%20NC%201.0.0-lightgrey)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-518%20passing-brightgreen)](utils/tests/)
+[![Tests](https://img.shields.io/badge/tests-614%20passing-brightgreen)](utils/tests/)
 [![Style: ruff](https://img.shields.io/badge/code%20style-ruff-blue)](https://github.com/astral-sh/ruff)
 
 A Python engine for **Pasyans** — a cartomancy (fortune-telling) deck. It pairs a
