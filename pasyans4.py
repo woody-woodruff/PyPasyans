@@ -685,7 +685,7 @@ def load_session(st: GuiState) -> None:
 	st.model.rots.fill(UNSET_ROT)
 	st.model.org_rots.fill(UNSET_ROT)
 	for entry in parsed.board:
-		if entry is None:
+		if entry is None or entry.get("card") is None:
 			continue
 		x, y = int(entry["x"]), int(entry["y"])
 		st.model.spread[x, y] = int(entry["card"])
