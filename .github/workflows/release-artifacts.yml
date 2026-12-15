@@ -41,7 +41,7 @@ jobs:
 
       - name: Build sdist and wheel
         run: |
-          python -m pip install --upgrade build cyclonedx-bom
+          python -m pip install --upgrade build "cyclonedx-bom<10"
           python -m build
 
       - name: CycloneDX SBOM of the built wheel
@@ -49,8 +49,8 @@ jobs:
           python -m venv /tmp/sbomenv
           /tmp/sbomenv/bin/pip install dist/*.whl
           cyclonedx-py environment /tmp/sbomenv/bin/python \
-            --format json --schema-version 1.5 \
-            --outfile dist/pypasyans.cyclonedx.json
+            --of json --sv 1.5 \
+            -o dist/pypasyans.cyclonedx.json
 
       - name: Attach artifacts to GitHub Release
         uses: softprops/action-gh-release@v2
