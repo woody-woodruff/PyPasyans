@@ -18,6 +18,14 @@
   .cell img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .cell.empty { cursor: default; }
   .hidden { display: none; }
+  /* Keyboard users must see where they are: a high-contrast ring that works
+     on both cell and page backgrounds (E10). */
+  .cell:focus-visible { outline: 3px solid #ffd76a; outline-offset: -3px; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #ffd76a; }
+  .cell[role="button"]:hover { outline: 1px solid #6c63a5; }
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px;
+             padding: 0; overflow: hidden; clip: rect(0 0 0 0);
+             white-space: nowrap; border: 0; }
 </style>
 </head>
 <body>
@@ -27,22 +35,23 @@
 <div id="pair">
   <p>Enter your name to request access to the board.</p>
   <form id="pairForm" autocomplete="off">
-    <input id="name" name="name" placeholder="Your name" required>
+    <label class="sr-only" for="name">Your name</label>
+    <input id="name" name="name" placeholder="Your name" aria-label="Your name" required>
     <button type="submit">Request access</button>
   </form>
   <!-- Why we bounced back here; empty for a first-time visitor. -->
-  <p id="pairNote"></p>
+  <p id="pairNote" role="alert"></p>
 </div>
 
 <!-- waiting: shown when paired but not yet able to see the board -->
 <div id="waiting" class="hidden">
-  <p id="status">Waiting for approval…</p>
+  <p id="status" role="status" aria-live="polite">Waiting for approval…</p>
 </div>
 
 <!-- board: shown once the operator has opened the session and approved us -->
 <div id="boardView" class="hidden">
-  <p id="role"></p>
-  <div id="board"></div>
+  <p id="role" role="status" aria-live="polite"></p>
+  <div id="board" role="grid" aria-label="Card board"></div>
   <!-- Match Details revealed by the Tk user, pushed over SSE as
        ``event: details``.  Plain text; stays up and refreshes on re-click. -->
   <pre id="details" class="hidden"></pre>
@@ -126,7 +135,8 @@ function render(payload) {
       // the sign, so a raw negative rot would land on the wrong quarter-turn.
       const face = '/card/' + cell.card + '.png?rot=' + (Math.abs(cell.rot) % 4) + '&token=' + encodeURIComponent(token);
       img.src = face;
-      img.alt = 'card ' + cell.card;
+      img.alt = 'card ' + cell.card + ' at column ' + cell.x + ', row ' + cell.y +
+                ', rotated ' + (Math.abs(cell.rot) % 4) * 90 + ' degrees';
       // A freshly-played card's face is generated lazily on the Tk main thread,
       // so the first request can 503 until that paint lands.  Retry a few times
       // with a cache-buster so the image appears without needing another click.
@@ -137,7 +147,16 @@ function render(payload) {
         }
       };
       box.appendChild(img);
+      // Cards are buttons to assistive tech: same activation by click, Enter
+      // or Space (E10 -- mouse-free operation of the whole board).
+      box.setAttribute('role', 'button');
+      box.setAttribute('tabindex', '0');
+      box.setAttribute('aria-label', 'Turn card ' + cell.card +
+                       ' at column ' + cell.x + ', row ' + cell.y);
       box.addEventListener('click', () => onCell(cell.x, cell.y, cell.card));
+      box.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onCell(cell.x, cell.y, cell.card); }
+      });
     } else if (cell.slot) {
       // Slot art, served straight from the file the Tk app paints: either the
       // --slot-img-file override or the packaged rain GIF that marks a void.
@@ -160,7 +179,14 @@ function render(payload) {
     } else if (cell.card === null) {
       // Empty slots are clickable too: clicking one *plays* a card into it
       // (draws from the deck).  The server decides play vs. edit by cell state.
+      box.setAttribute('role', 'button');
+      box.setAttribute('tabindex', '0');
+      box.setAttribute('aria-label', 'Play a card into the empty slot at column ' +
+                       cell.x + ', row ' + cell.y);
       box.addEventListener('click', () => onCell(cell.x, cell.y, null));
+      box.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onCell(cell.x, cell.y, null); }
+      });
     }
     grid.appendChild(box);
   }
