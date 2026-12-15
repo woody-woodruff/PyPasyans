@@ -28,10 +28,16 @@ jobs:
 
       - name: Tag must match _version.py
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          src="$(python -c "import re,pathlib; print(re.search(r\"__version__ = '([^']+)'\", pathlib.Path('pasyans/_version.py').read_text()).group(1))")"
-          echo "tag=$tag  source=$src"
-          test "$tag" = "$src" || { echo "::error::tag version != pasyans/_version.py"; exit 1; }
+          python - "${GITHUB_REF_NAME#v}" <<'PYEOF'
+          import pathlib, re, sys
+          text = pathlib.Path("pasyans/_version.py").read_text()
+          m = re.search(r"""__version__\s*=\s*['"]([^'"]+)['"]""", text)
+          if not m:
+              raise SystemExit("could not find __version__ in pasyans/_version.py")
+          if m.group(1) != sys.argv[1]:
+              raise SystemExit(f"tag v{sys.argv[1]} != source version {m.group(1)}")
+          print(f"tag matches source version {m.group(1)}")
+          PYEOF
 
       - name: Build sdist and wheel
         run: |
