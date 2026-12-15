@@ -62,6 +62,7 @@ thread, so there is no cross-thread model locking.
 | Method | Path                  | Auth        | Purpose                                        |
 |--------|-----------------------|-------------|------------------------------------------------|
 | GET    | `/health`             | none        | Liveness                                       |
+| GET    | `/metrics`            | localhost   | Prometheus text exposition (E8)                |
 | GET    | `/`                   | none        | The single-page client (`web/board.html`)      |
 | POST   | `/pair`               | none        | `{name}` → `{id, status:"pending"}`; 423 while the session is closed |
 | GET    | `/board`              | token       | Full board payload (see §5)                    |
@@ -80,6 +81,13 @@ thread, so there is no cross-thread model locking.
 Tokens are handed out at approval and sent as `x-auth-token` (or
 `?token=` for `EventSource`, which cannot set headers). The `/operator/*`
 routes take no token: they are reachable from localhost only.
+
+`GET /metrics` (E8) serves Prometheus text format (`text/plain;
+version=0.0.4`) — uptime, session state, client/click/pair gauges and
+counters, all snapshotted under one lock so a scrape is internally
+consistent. It is localhost-only like the operator surface and exempt from
+the rate limiter, so a remote Prometheus needs an explicit tunnel — a
+decision, not a default.
 
 ## 5. Board payload
 

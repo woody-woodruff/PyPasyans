@@ -138,6 +138,9 @@ class PairingStore:
 		#: (the Tk app polls, matching the SSE version-poll convention).
 		self._clicks: deque[ClickEvent] = deque(maxlen=_CLICK_LOG_MAX)
 		self._click_seq: int = 0
+		#: E8 metrics counters: pairing requests served and live SSE streams.
+		self._pair_requests: int = 0
+		self._sse_connections: int = 0
 		#: Operator replies awaiting delivery, keyed by client token.
 		self._replies: dict[str, list[str]] = {}
 		#: Broadcast match-details text (Tk "Show Details"), plus a sequence so
@@ -162,6 +165,7 @@ class PairingStore:
 		client = Client(token=token, name=name, ip=ip, first_seen=time.time())
 		with self._lock:
 			self._by_token[token] = client
+			self._pair_requests += 1
 		return client
 
 	def approve(self, token: str, allow_edits: bool = False, allow_play: bool = False) -> Client | None:
@@ -277,6 +281,25 @@ class PairingStore:
 			if client is None:
 				return False
 			return self._active_locked(client, time.time()) and client.allow_play
+
+	def stats(self, uptime_s: float) -> dict:
+		"""Snapshot of live counters for ``GET /metrics`` (E8).
+
+		One lock acquisition so every number in the snapshot belongs to the
+		same instant -- a Prometheus scrape whose numbers disagree with each
+		other is worse than no scrape at all.
+		"""
+		with self._lock:
+			return {
+				"uptime_seconds": uptime_s,
+				"session_open": self._session_open,
+				"clients_approved": sum(1 for c in self._by_token.values() if c.approved_at is not None),
+				"clients_pending": sum(1 for c in self._by_token.values() if c.approved_at is None),
+				"pair_requests_total": self._pair_requests,
+				"clicks_total": self._click_seq,
+				"sse_connections": self._sse_connections,
+				"blocked_ips": len(self._blocked_ips),
+			}
 
 	def pending(self) -> list[Client]:
 		"""Snapshot of pending clients (for the operator surface)."""
@@ -486,7 +509,7 @@ def _make_handler(
 	limiter = RateLimiter(rate_limit_max, rate_limit_window)
 
 	def _rate_exempt(path: str) -> bool:
-		return path == "/health" or path.startswith("/operator/")
+		return path in ("/health", "/metrics") or path.startswith("/operator/")
 
 	class Handler(BaseHTTPRequestHandler):
 		# Silence the default stderr access log; the Tk app owns the console.
@@ -806,6 +829,50 @@ def _make_handler(
 					{"status": "ok", "version": __version__, "uptime_s": round(uptime, 1)},
 				)
 				return
+			if path == "/metrics":
+				# E8: Prometheus text exposition, localhost-only like every other
+				# operator surface (D6 posture) -- a remote Prometheus needs an
+				# explicit tunnel, which is a decision rather than a default.
+				if not self._is_local():
+					self._send_json(403, {"error": "operator route is localhost-only"})
+					return
+				st = store.stats(time.monotonic() - self.server._start_time)  # type: ignore[attr-defined]
+				lines = [
+					"# HELP pypasyans_up Server process is up.",
+					"# TYPE pypasyans_up gauge",
+					"pypasyans_up 1",
+					"# HELP pypasyans_uptime_seconds Seconds since server start.",
+					"# TYPE pypasyans_uptime_seconds gauge",
+					f"pypasyans_uptime_seconds {st['uptime_seconds']:.1f}",
+					"# HELP pypasyans_session_open Bridge session window is open.",
+					"# TYPE pypasyans_session_open gauge",
+					f"pypasyans_session_open {1 if st['session_open'] else 0}",
+					"# HELP pypasyans_clients_approved Approved bridge clients.",
+					"# TYPE pypasyans_clients_approved gauge",
+					f"pypasyans_clients_approved {st['clients_approved']}",
+					"# HELP pypasyans_clients_pending Clients awaiting approval.",
+					"# TYPE pypasyans_clients_pending gauge",
+					f"pypasyans_clients_pending {st['clients_pending']}",
+					"# HELP pypasyans_pair_requests_total Pairing requests served.",
+					"# TYPE pypasyans_pair_requests_total counter",
+					f"pypasyans_pair_requests_total {st['pair_requests_total']}",
+					"# HELP pypasyans_clicks_total Click events recorded.",
+					"# TYPE pypasyans_clicks_total counter",
+					f"pypasyans_clicks_total {st['clicks_total']}",
+					"# HELP pypasyans_sse_connections Live SSE event streams.",
+					"# TYPE pypasyans_sse_connections gauge",
+					f"pypasyans_sse_connections {st['sse_connections']}",
+					"# HELP pypasyans_blocked_ips IPs blocked by the rate limiter.",
+					"# TYPE pypasyans_blocked_ips gauge",
+					f"pypasyans_blocked_ips {st['blocked_ips']}",
+				]
+				data = ("\n".join(lines) + "\n").encode()
+				self.send_response(200)
+				self.send_header("Content-Type", "text/plain; version=0.0.4")
+				self.send_header("Content-Length", str(len(data)))
+				self.end_headers()
+				self.wfile.write(data)
+				return
 			if path == "/":
 				self._send_html(200, _load_board_html())
 				return
@@ -885,7 +952,11 @@ def _make_handler(
 				if model is None:
 					self._send_json(503, {"error": "no board attached"})
 					return
-				self._send_sse(model)
+				store._sse_connections += 1
+				try:
+					self._send_sse(model)
+				finally:
+					store._sse_connections -= 1
 				return
 			if path.startswith("/card/"):
 				# Native-resolution card face (D11).  Gated like the board: the
