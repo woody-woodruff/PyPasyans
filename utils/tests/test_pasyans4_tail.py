@@ -179,17 +179,17 @@ def make_state(tmp_path=None, deck=DECK_SIZE, rows=GRID_SIZE, cols=GRID_SIZE, fa
 	return GuiState(
 		model=model,
 		faces=faces,
-		pimages=pimages,
-		slot_images=slots,
+		pimages=pimages,  # type: ignore[arg-type]
+		slot_images=slots,  # type: ignore[arg-type]
 		card_size=64,
 		mat_border=2,
 		nat_border=1,
-		seed_var=Var(),
-		status_msg=Var(""),
-		status_revealed=Var(""),
-		status_matches=Var(""),
+		seed_var=Var(),  # type: ignore[arg-type]
+		status_msg=Var(""),  # type: ignore[arg-type]
+		status_revealed=Var(""),  # type: ignore[arg-type]
+		status_matches=Var(""),  # type: ignore[arg-type]
 		sessions_dir=tmp_path if tmp_path is not None else pathlib.Path("."),
-		face_worker=(FakeWorker(cached={c for c in range(deck) if faces.get(c) is not None}) if worker else None),
+		face_worker=(FakeWorker(cached={c for c in range(deck) if faces.get(c) is not None}) if worker else None),  # type: ignore[arg-type]
 		waiting_faces={},
 		loading_overlay=Image.new("RGBA", (64, 96), (255, 0, 0, 128)),
 		status_bar=None,

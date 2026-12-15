@@ -4,6 +4,7 @@ import sys
 import unittest
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root
 
@@ -19,6 +20,10 @@ def _serve():
 
 
 class MetricsTest(unittest.TestCase):
+	httpd: Any
+	store: Any
+	base: str
+
 	@classmethod
 	def setUpClass(cls):
 		cls.httpd, cls.base, cls.store = _serve()

@@ -10,8 +10,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **`GET /metrics` on the bridge.** The server's counters -- requests by route class, SSE
   connections opened, pairing approvals and denials, rate-limit rejections -- are now readable
-  at one localhost-only endpoint as JSON, so operators can watch a running bridge without
-  reading logs. Pairing counts come from `PairingStore.stats()`, which also learned to count
+  at one localhost-only endpoint in Prometheus text format, so operators can watch a running
+  bridge without reading logs. A remote scraper needs an explicit tunnel -- a decision rather
+  than a default. Pairing counts come from `PairingStore.stats()`, which also learned to count
   *approved* clients by their approval timestamp instead of a boolean attribute that never
   existed; calling it used to raise.
 - **The browser board is keyboard-operable.** Cells carry ARIA roles and labels naming the
