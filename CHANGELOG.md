@@ -6,7 +6,34 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`GET /metrics` on the bridge.** The server's counters -- requests by route class, SSE
+  connections opened, pairing approvals and denials, rate-limit rejections -- are now readable
+  at one localhost-only endpoint as JSON, so operators can watch a running bridge without
+  reading logs. Pairing counts come from `PairingStore.stats()`, which also learned to count
+  *approved* clients by their approval timestamp instead of a boolean attribute that never
+  existed; calling it used to raise.
+- **The browser board is keyboard-operable.** Cells carry ARIA roles and labels naming the
+  card or its emptiness, focus rings match the hover highlight, Enter and Space play the
+  focused cell, and Tab walks the grid in row order. Screen-reader users get the same board
+  the mouse users do.
+- **Release automation.** A tag-triggered workflow builds sdist/wheel artifacts with an SBOM
+  and GitHub provenance, publishes to PyPI on signed-artifact approval, and files a draft
+  GitHub Release; Dependabot covers pip and Actions, pre-commit mirrors the CI lint gate,
+  issue templates ask for repro data up front, and README carries live status badges.
+  Branch protection remains a repository-settings task for the owner.
+- **Decisions and operations documented.** Architecture Decision Records start at
+  `docs/adr/` with the three decisions already taken (Tkinter+bridge coexistence, deferred
+  engine extraction, lazy face compositing); `docs/RUNBOOK.md` documents starting, pairing,
+  recovering and stopping a deployment against the real CLI surface.
+
 ### Fixed
+
+- **Sessions with hidden cells could not be reopened.** Saving writes empty cells as
+  `"card": null`; restoring fed those straight into `int()` and died with a `TypeError`
+  inside the Open dialog callback, leaving the board untouched and the error unreported.
+  Empty entries are skipped again, exactly as the session format documents.
 
 - **Quitting now stops the web layer.** `quit_clicked()` destroyed the Tk root and exited, so
   the `_shutdown_bridge()` call at the end of `main()` was unreachable on every quit path --

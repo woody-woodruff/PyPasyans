@@ -1,0 +1,87 @@
+# Release artifacts (E1/E2): on a signed version tag, build sdist+wheel,
+# generate a CycloneDX SBOM, attest build provenance, and attach everything
+# to a GitHub Release.  PyPI publishing runs only when the repo has the
+# PYPI_API_TOKEN secret configured -- until then it skips cleanly.
+#
+# Trust model: the *tag* is the human act (signed, local key); CI merely
+# reproduces and documents what a given tag contains.  See docs/adr/.
+name: Release artifacts
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write          # create the GitHub Release
+  attestations: write      # build provenance
+  id-token: write          # Sigstore signing certificate
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tag must match _version.py
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          src="$(python -c "import re,pathlib; print(re.search(r\"__version__ = '([^']+)'\", pathlib.Path('pasyans/_version.py').read_text()).group(1))")"
+          echo "tag=$tag  source=$src"
+          test "$tag" = "$src" || { echo "::error::tag version != pasyans/_version.py"; exit 1; }
+
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade build cyclonedx-bom
+          python -m build
+
+      - name: CycloneDX SBOM of the built wheel
+        run: |
+          python -m venv /tmp/sbomenv
+          /tmp/sbomenv/bin/pip install dist/*.whl
+          cyclonedx-py environment /tmp/sbomenv/bin/python \
+            --format json --schema-version 1.5 \
+            --outfile dist/pypasyans.cyclonedx.json
+
+      - name: Attach artifacts to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.whl
+            dist/*.json
+
+      - name: Stage dist for the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish-pypi:
+    needs: build-and-release
+    if: vars.PUBLISH_PYPI == 'true' && secrets.PYPI_API_TOKEN != ''
+    runs-on: ubuntu-latest
+    environment: pypi          # manual approval gate lives in repo settings
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch built distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true
