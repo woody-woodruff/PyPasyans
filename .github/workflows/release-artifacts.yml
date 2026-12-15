@@ -69,11 +69,15 @@ jobs:
 
   publish-pypi:
     needs: build-and-release
-    if: vars.PUBLISH_PYPI == 'true' && secrets.PYPI_API_TOKEN != ''
+    # The secrets context is unavailable in job-level if, so the token-presence
+    # check happens at the step below via env instead.
+    if: vars.PUBLISH_PYPI == 'true'
     runs-on: ubuntu-latest
     environment: pypi          # manual approval gate lives in repo settings
     permissions:
       contents: read
+    env:
+      PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
     steps:
       - name: Fetch built distributions
         uses: actions/download-artifact@v4
@@ -81,7 +85,8 @@ jobs:
           name: dist
           path: dist
       - name: Publish to PyPI
+        if: ${{ env.PYPI_API_TOKEN != '' }}
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
+          password: ${{ env.PYPI_API_TOKEN }}
           skip-existing: true
