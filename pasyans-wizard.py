@@ -363,6 +363,16 @@ def _require_int(value: object, label: str, lo: int | None, hi: int | None) -> i
 # ---------------------------------------------------------------------------
 # GUI
 # ---------------------------------------------------------------------------
+def _dialog_str(result: object) -> str | None:
+	"""Normalise a tkinter file-dialog result.
+
+	Some typeshed revisions type ``askdirectory``/``askopenfilename`` as possibly
+	returning an empty tuple (legacy Tk behaviour); collapse anything that is not a
+	string -- including that tuple -- to ``None`` so callers see ``str | None``.
+	"""
+	return result if isinstance(result, str) else None
+
+
 class _Choice(tk.StringVar):
 	"""A combobox value that also remembers a prompted 'Other...' entry.
 
@@ -496,7 +506,7 @@ class WizardApp(tk.Tk):
 		var = _Choice(
 			self,
 			presets,
-			prompt=lambda: filedialog.askdirectory(title=f"Choose {kind} directory", parent=self, initialdir=str(self.cwd)),
+			prompt=lambda: _dialog_str(filedialog.askdirectory(title=f"Choose {kind} directory", parent=self, initialdir=str(self.cwd))),
 			validate=lambda raw: raw,
 		)
 		if options:
@@ -511,11 +521,13 @@ class WizardApp(tk.Tk):
 		var = _Choice(
 			self,
 			[_OTHER],
-			prompt=lambda: filedialog.askopenfilename(
-				title=f"Choose the {kind} file",
-				parent=self,
-				initialdir=str(self.cwd),
-				filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+			prompt=lambda: _dialog_str(
+				filedialog.askopenfilename(
+					title=f"Choose the {kind} file",
+					parent=self,
+					initialdir=str(self.cwd),
+					filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+				)
 			),
 			validate=lambda raw: raw,
 		)
