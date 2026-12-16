@@ -64,6 +64,11 @@ view over the single authoritative `BoardModel`.
   `x-auth-token` header, or a `?token=` query parameter.
 - **Operator routes** (approve/deny/block, pending list) are gated to
   **localhost only** (`client_address[0] in ("127.0.0.1", "::1")`).
+- **`GET /health` and `GET /metrics`** are deliberately token-free but
+  **localhost-only**: any non-loopback client gets `403` before either handler
+  runs. `/metrics` exposes only counters (pairing requests, approvals, denials,
+  blocked clients, SSE connections) plus the `auth_required` flag — no board
+  data, tokens or IPs.
 
 **What is intentionally NOT present (and why):**
 
@@ -71,7 +76,7 @@ view over the single authoritative `BoardModel`.
 |---------|--------|-----------|
 | TLS / HTTPS | absent | LAN-only, low-value; no secrets on the wire worth sniffing |
 | CSRF protection | absent | API is token-header driven, not cookie/session based |
-| Rate limiting | absent | single trusted LAN; DoS of your own toy app is self-inflicted |
+| Rate limiting | present | token-bucket limiter keyed by session token (client-IP fallback) on every paired route and on `/pair` (`/health`/`/metrics` exempt); `429` once exhausted — blunts pairing-code and token brute force |
 | Request logging | absent | privacy-by-design; nothing sensitive to log |
 | Constant-time token compare | absent | tokens are 256-bit random; dict lookup, timing not exploitable here |
 | Input sanitization layer | absent | see below — there is no shell/SQL/exec surface to sanitize |
@@ -115,7 +120,7 @@ SQL injection, command injection, and code injection are not applicable — not
 ## Threat model
 
 ### Assets
-- The board state (ephemeral, regenerated per session).
+| `assets/cards/` | 52 rendered card faces + backs | board state lives in memory; you can explicitly save it as a game-session JSON file (default under `<script_dir>/sessions/`) and reopen it via the Open dialog — nothing is written without your action |
 - The operator's ability to approve/deny pairings.
 - Nothing sensitive is stored or transmitted.
 
@@ -131,8 +136,10 @@ SQL injection, command injection, and code injection are not applicable — not
 | DoS | Low | self-inflicted only; not a concern for this deployment |
 
 ### Assumptions
-1. **No sensitive data is stored.** The engine generates random decks and
-   renders images; nothing user-identifying is persisted.
+1. **No sensitive data is stored.** The engine generates random decks and renders
+   images; nothing user-identifying is persisted. Game sessions are written only
+   when you press Save (JSON under `<script_dir>/sessions/` by default), and the
+   structured log (`--log-file`) is opt-in — both are yours to manage or delete.
 2. **The LAN is trusted.** Pairing approval protects against casual on-LAN
    use, not against a determined local-network attacker.
 3. **No TLS is expected.** If you cross a trust boundary, add TLS in front

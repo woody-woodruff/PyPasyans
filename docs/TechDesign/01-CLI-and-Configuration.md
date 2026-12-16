@@ -1,9 +1,8 @@
 # 01 — CLI & Configuration
 
 **Document ID:** PYP-TD-001  
-**Version:** 1.0  
-**Status:** Current  
-**Modules:** `pasyans/cli.py`, `pasyans/config.py`
+**Modules:** `pasyans/cli.py` (argument parser), `pasyans/config.py` (config-file loading + merge)
+**Status:** implemented · **Last updated:** 2026-12-15
 
 ---
 
@@ -22,28 +21,40 @@ application consumes as its immutable configuration.
 
 ---
 
-## 2. Public Interface
-
-### `pasyans/cli.py`
-
-| Symbol | Type | Description |
-|--------|------|-------------|
-| `build_parser()` | `() -> argparse.ArgumentParser` | Constructs the full argument parser with all flags |
-| `parse_args(argv)` | `(list[str]) -> argparse.Namespace` | Parses `argv` and returns the raw namespace |
-
-### `pasyans/config.py`
-
-| Symbol | Type | Description |
-|--------|------|-------------|
-| `discover_config()` | `() -> Path \| None` | Finds `pasyans.toml` in the current working directory |
-| `load_config(path)` | `(Path) -> dict` | Reads and parses a TOML config file |
-| `apply_config(args, config)` | `(Namespace, dict) -> Namespace` | Merges config values into the namespace (CLI wins) |
-
----
-
-## 3. Argument Schema
-
-| Flag | Dest | Type | Default | Description |
+| Flag | Type / default | Notes |
+|---|---|---|
+| `--seed` | int, optional | RNG seed for the deck shuffle; also the default back-assignment seed |
+| `--rows` | int, `5` | Grid rows; independent of deck size |
+| `--cols` | int, `8` | Grid columns |
+| `--size` | int, `96` | Card width in px; height derived from card ratio |
+| `--border` | int, `16` | Margin around the grid |
+| `--edge-range` | float, `0.07` | Fraction of a card's width treated as an edge strip for rotation matching |
+| `--match-once` | flag | Match each card at most once per move evaluation |
+| `--no-duplicates` | flag | Reject duplicate cards when building a deck from images |
+| `--split-axis` | enum (`h`,`v`,`random`), `random` | Axis along which source images are split when compositing faces |
+| `--port` | int, `8765` | Web bridge port |
+| `--config` | path, optional | JSON config file; CLI flags override it |
+| `--debug` | flag | Shortcut for `--log-level debug` |
+| `--self-test` | flag | Run geometry + deck-discipline invariant checks, print PASS/FAIL, exit before any window opens |
+| `--dry-run` | flag | Build the deck, print it, exit before opening any window |
+| `--dump-cards` | path, optional | Compose every face into this directory (plus `sheet.png`) and exit without opening the game window |
+| `--version` | flag | Print the version string and exit |
+| `--idle-safe` | flag | Re-exec this script as an independent process and return immediately (for running from IDLE) |
+| `--list-sources` | flag | Report which source files the pool loader accepted or rejected, then exit |
+| `--cards` | int, optional | Deck size override |
+| `--void` | int, optional | Number of empty cells (voids) on the board |
+| `--debug` | flag | Show the debug text panel at the bottom of the window (hidden by default); card clicks log state lines to it |
+| `--sources` | path, optional | Directory of numbered source images used to composite card faces (dest `source_images`). Falls back to procedural placeholders if omitted |
+| `--slot-img-file` | path, optional | Per-slot image assignment file |
+| `--card-backs` | enum (`pattern`,`gifs`,`sources`,`random`), `pattern` | What goes on the back of a card; `random` is a synonym for `sources` |
+| `--back-dir` | repeatable path | Extra directories of card-back images; also auto-discovers `./backs/` under web and source-image dirs |
+| `--back-seed` | int, optional | Seed for random per-slot back assignment; defaults to `--seed`, else fresh each run |
+| `--no-card-back-images` | flag | Deprecated alias for `--card-backs pattern` |
+| `--log-level` / `--log` | enum (`debug`,`info`,`warning`,`error`), `info` | Console log level; a config-file `log` key sets the default |
+| `--log-file` | path, optional | Write size-rotating diagnostics to this file in addition to the console |
+| `--log-max-bytes` | int, `1_000_000` | Rotation threshold for `--log-file` |
+| `--log-backup-count` | int, `3` | Rotated backups kept |
+| `--session-ttl` | int, `3600` | Seconds a paired web session stays valid without reconnecting |
 |------|------|------|---------|-------------|
 | `--sources` | `sources` | `str` | *(required)* | Directory of numbered source card images |
 | `--size` | `size` | `int` | `120` | Card face size in pixels |

@@ -1,7 +1,7 @@
 # 02 — Use-Case Catalog
 
 **Document ID:** PYP-FC-002  
-**Version:** 1.0  
+**Version:** 1.1  
 **Status:** Current
 
 ---
@@ -29,7 +29,8 @@
 | UC-017 | Write Structured Log | System | `[LOG]` |
 | UC-018 | Serve Card Art (PNG) | Remote Viewer | `[WEB]` `[VIEW]` |
 | UC-019 | Quit Application | Operator | `[GUI]` |
-
+| UC-019 | Manage Card Backs | Operator | `[CLI]` `[BACKS]` |
+| UC-020 | Save / Load Session | Operator | `[GUI]` `[MODEL]` |
 ---
 
 ## UC-001 — Launch Application
@@ -521,3 +522,37 @@
 3. `[WEB]` `WebServer.shutdown()` stops the HTTP server thread.
 4. `[GUI]` destroys the Tkinter root window.
 5. Process exits with code 0.
+
+---
+
+## UC-020 — Save / Load Session
+
+| Field | Value |
+|-------|-------|
+| **ID** | UC-020 |
+| **Primary Actor** | Operator |
+| **Modules** | `[GUI]` (`pasyans4.py`, `pasyans/session_store.py`) `[MODEL]` |
+| **Precondition** | A game window is open. |
+| **Postcondition** | Save: a timestamped JSON session file exists under `sessions/`. Load: board, spread, rotations and seed display are restored from the chosen file. |
+
+### Main Flow (Save)
+
+1. Operator clicks **Save** on the main window body.
+2. `[GUI]` `save_session()` builds the payload via `session_store.build_payload()` (TD-05 §9.8): `card_list`, per-cell `board` positions with raw signed `rots` (lock sign preserved), `spread`, and `seed` when present.
+3. Payload is written to `<script dir>/sessions/pasyans_<timestamp>.json`. On-the-fly decks (`--sources`) round-trip because the in-memory edge matrix is saved verbatim even though no CSV was ever written.
+
+### Main Flow (Load)
+
+1. Operator clicks **Open** on the main window body.
+2. `[GUI]` `load_session()` shows a file dialog over `sessions/`; operator picks a session file.
+3. `session_store.parse_session()` validates grid/deck size against this build, then restores `card_list`, `spread`, `rots`, `org_rots` (and the seed display when the file carries one); locked negative rotations are re-displayed with `abs()` semantics.
+4. Board model version bumps, so connected web viewers receive the restored state via SSE.
+
+### Alternate Flows
+
+- **A1** — Dialog cancelled: status message shown ("Open cancelled"), game state unchanged.
+- **A2** — File unreadable, invalid, or wrong grid/deck size: error surfaced in the status line ("Open failed: ..."); current game continues untouched.
+
+---
+
+*See also: [03-Process-Flows.md](./03-Process-Flows.md) for cross-module sequences.*

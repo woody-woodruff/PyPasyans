@@ -1,7 +1,7 @@
 # AGENTS.md — Working Guide for PyPasyans
 
-**Version:** 0.10.0
-**Last updated:** 2026-12-11
+**Version:** 0.11.0
+**Last updated:** 2026-12-15
 **Status:** Living document — update whenever architecture, conventions, or the gate change.
 
 > This file encapsulates everything an AI agent (or new contributor) needs to work on
@@ -30,18 +30,18 @@ python3 pasyans4.py --self-test   # extra local confidence (quick smoke)
 
 `make check` = `bash lint.sh && python3 -m pytest -q`. `lint.sh` runs **pyflakes**,
 **ruff check**, **ruff format --check**, **mypy**, and a Node JS syntax check on
-`web/board.html`. Baseline at v0.9.0: lint clean · mypy Success/47 · pytest 240 passed ·
-self‑test 7/7. **Current (2026-12-05, post-typing-epic):** mypy Success/54 files · pytest 347 passed +1 skipped · `pasyans/*` coverage **86%** (gate ≥84%) · entry‑point scripts **22%** (gate ≥20%). Other targets: `make lint`, `make format` (auto‑fix), `make test`, `make run`.
-
+`web/board.html`. Current (v0.11.0): `make lint` clean · mypy Success on 69 files · pytest 614
+passed +1 skipped. Coverage gates are enforced by `make test`: package ≥84 % (now 88), entry‑point
+scripts ≥20 % each (now 86 / 83). Other targets: `make lint`, `make format` (auto‑fix), `make test`, `make run`.
 Scope caveats to know:
 - **mypy** covers the `pasyans/` package, both entry‑point scripts (`pasyans4.py`,
 	`pasyans-wizard.py`) and `web/*.js` syntax. Every def in all three Python entry surfaces is
 	annotated; `pasyans4.py` keeps one suppression (`name-defined`, for its module‑level globals
 	that tests inject at import time). `utils/` gets pyflakes/ruff only — its defs are still
-	unannotated (deferred; see `docs/PLAN-mypy-full-typing.md`).
+	unannotated (plan complete; archived at `docs/archive/PLAN-mypy-full-typing.md`).
 - **Coverage** measures the `pasyans/` package **and** the two entry‑point scripts
-	(`[tool.coverage.run] include` in `pyproject.toml`). `make test` enforces two gates: package
-	≥84%, entry points ≥20% (they hold GUI/wiring code that headless tests cannot reach).
+	(`[tool.coverage.run] include` in `pyproject.toml`). One gate: the reported TOTAL must be
+	≥ `fail_under` (60) in `[tool.coverage.report]`; the package alone currently sits near 88%.
 	⚠ Do **not** put top‑level scripts in `[tool.coverage.run] source` — it double‑loads numpy's
 	C extension under pytest‑cov and every test collection dies with `ImportError: duplicate
 	'TYPE' in 'numpy._core.multiarray'`. Use `include`.
@@ -50,8 +50,8 @@ Scope caveats to know:
 
 - **Indentation: TABS.** `ruff` is set to `indent-style = "tab"` (tab‑size 8). Never convert
 	to spaces. Run `make format` rather than hand‑formatting.
-- **Line length 176.** Type hints encouraged; full strict typing is an open epic
-	(`docs/PLAN-mypy-full-typing.md`).
+- **Line length 176.** Package fully typed: every def in `pasyans/`, both entry-point scripts,
+	and `web/*.js` syntax-checked; plan complete, archived at `docs/archive/PLAN-mypy-full-typing.md`.
 - **Commits:** Conventional Commits (`feat:`/`fix:`/`refactor:`/`chore(release):`/`docs:`),
 	imperative subject, body explains *why*. Releases bump `pasyans/_version.py` (single source
 	via `dynamic`/`attr`) + a dated `CHANGELOG.md` section, then an annotated git tag.
@@ -126,7 +126,7 @@ Tests live in **`utils/tests/`** (`conftest.py` present). Run with `make test` /
 
 - `docs/TechDesign/*` — canonical technical design (architecture, flows, API).
 - `docs/FlowUseCase/*` — process/use‑case specs. `docs/PLAN-*.md` — active plans (modular
-	refactor, mypy epic). Completed/superseded plans moved to `docs/archive/`.
+	refactor). Completed/superseded plans moved to `docs/archive/`. `docs/RELEASING.md` — cutting a release.
 - **`docs/OUTSTANDING.md` — consolidated “what’s left”; start here.** `docs/TODO-Backlog.md` —
 	open backlog ideas. `docs/archive/` — completed/historical (don’t edit).
 
@@ -139,14 +139,18 @@ Tests live in **`utils/tests/`** (`conftest.py` present). Run with `make test` /
 - [ ] Update `AGENTS.md`, `CHANGELOG.md`, and relevant `docs/` in the same change.
 - [ ] Bump version + tag only at a release cut.
 
-## 9. Current state (2026-12-11)
+## 9. Current state (2026-12-15)
 
-Version **0.10.0** per `pasyans/_version.py` (released 2026-12-09; history in `CHANGELOG.md`).
-Tags are local‑only by choice (pushes deferred). Gate baseline green: `make lint` clean, mypy
-Success on 64 files, 518 passed + 1 skipped, total coverage 76.48 %.
+Version **0.11.0** per `pasyans/_version.py` (released 2026-12-15; first release cut through the
+tag‑triggered `release-artifacts.yml` workflow — GitHub Release with wheel/sdist/SBOM; history in
+`CHANGELOG.md`). Tags are now pushed and SSH‑signed per ADR‑0002 (`gpg.format ssh`; see
+`docs/RELEASING.md`). Gate baseline green: `make lint` clean (pyflakes, ruff check + format,
+mypy Success on 69 files, inline‑JS check), 614 passed + 1 skipped, package coverage 88 %
+(gate ≥ 84), entry‑point scripts 86 / 83 % (gate ≥ 20 each).
 **Modular refactor:** Bucket A done — the command mutation/dispatch seam lives in `pasyans/pump.py`
 (`apply_command` / `dispatch` / `drain_pairing_clicks`, unit-tested); never reintroduce a second
 event loop. Bucket B mostly landed: `AppController` extracted into `pasyans/app.py`, entry point is
-`run(args)` with `main()` an argv shim, CLI print-and-exit modes hoisted to `run_cli_mode`.
-Remaining work is the Tk tail, sequenced in `docs/PLAN-modular-event-loop-refactor.md` §14 step 5.
+`run(args)` with `main()` an argv shim, CLI print-and-exit modes hoisted to `run_cli_mode`, and the
+Tk tails of both entry points are now test-driven headlessly. Remaining extraction work is sequenced
+in `docs/PLAN-modular-event-loop-refactor.md` §14 step 5.
 Live status always in `docs/OUTSTANDING.md`.

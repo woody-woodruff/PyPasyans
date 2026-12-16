@@ -1,27 +1,32 @@
 # 06 — GUI Controller
 
 **Document ID:** PYP-TD-006  
-**Version:** 1.0  
+**Version:** 1.1  
 **Status:** Current  
-**Module:** `pasyans4.py`
+**Last updated:** 2026-12-15  
+**Module:** `pasyans4.py` (+ `pasyans/app.py`, `pasyans/pump.py`)
 
 ---
 
 ## 1. Purpose
 
-`pasyans4.py` is the **composition root** and Tkinter view controller. It is
-the only module that imports `tkinter` and `PIL` at the top level. It owns:
+`pasyans4.py` is the **composition root** and Tkinter view controller (with
+`pasyans/app.py` and `pasyans/gui_dialogs.py` the only other Tk-aware modules). It owns:
 
-- The Tk pump loop and root window
-- All canvas rendering (card faces, status bar, toolbar)
+- The root window, toolbar and status bar
+- All canvas rendering (card faces, overlays)
 - Event routing (clicks → `BoardModel`, dialogs → `gui_dialogs`)
+- Session Save/Open file dialogs (`session_store` JSON files)
 - Web bridge lifecycle (start/stop)
 - Diagnostic modes (`--self-test`, `--dump-cards`, `--dry-run`)
 
-It is intentionally a **single-file script** rather than a class hierarchy.
-This is a deliberate choice: the GUI is a thin view layer with no business
-logic, and keeping it in one file makes the wiring explicit and easy to
-follow.
+The per-tick event loop itself lives in `pasyans/app.py`: `AppController.step()`
+runs one ordered pass over the input sources (pairing clicks → web commands →
+local queue) through the shared dispatch seam in `pasyans/pump.py`, then calls
+back into this module to repaint. The script keeps a thin `after()` pump that
+delegates each tick to `step()`. This split is deliberate: the GUI stays a thin
+view layer with no business logic, while the loop order — the part worth
+testing — lives in an importable, unit-tested class.
 
 ---
 
@@ -176,16 +181,21 @@ requests to `localhost` (see GUI Dialogs document).
 
 | Module | Imports | Reason |
 |--------|---------|--------|
-| `pasyans4.py` | `tkinter`, `PIL.ImageTk` | GUI rendering |
-| `pasyans4.py` | `pasyans.cli`, `pasyans.config` | Argument parsing, config |
-| `pasyans4.py` | `pasyans.deck` | Card generation, compositor |
+| `pasyans4.py` | `tkinter`, `PIL.ImageTk`, `PIL.ImageGrab` | GUI rendering, clipboard export |
+| `pasyans4.py` | `numpy` | board geometry helpers |
+| `pasyans4.py` | `pasyans.app` | AppController — ordered per-tick event loop |
+| `pasyans4.py` | `pasyans.cli`, `pasyans.config` | Argument parsing, config overlay, print-and-exit modes |
+| `pasyans4.py` | `pasyans.deck` | Card data, deal logic, WedgeCompositor |
 | `pasyans4.py` | `pasyans.model` | Board state |
 | `pasyans4.py` | `pasyans.webserver`, `pasyans.webview` | Web bridge |
 | `pasyans4.py` | `pasyans.gui_dialogs` | Pairing/web control dialogs |
 | `pasyans4.py` | `pasyans.gui_data` | Data-loading helpers |
 | `pasyans4.py` | `pasyans.log` | Structured logging |
+| `pasyans4.py` | `pasyans.session_store` | Session JSON codec for Save/Open |
 
-This is the only module with a fan-out to all other modules.
+This is the only module with a fan-out to all other modules; `pasyans/app.py`
+and `pasyans/pump.py` sit one level down and import only Tk-free logic plus a
+narrow `tkinter` typing surface (`app.py`).
 
 ---
 

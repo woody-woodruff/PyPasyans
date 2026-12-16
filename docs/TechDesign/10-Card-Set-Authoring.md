@@ -1,9 +1,10 @@
 # 10 — Card-Set Authoring Toolchain
 
 **Document ID:** PYP-TD-010  
-**Version:** 1.0  
+**Version:** 1.1  
+**Last updated:** 2026-12-15
 **Status:** Current  
-**Modules:** `utils/make_set.py`, `utils/compose_set.py`, `pasyans-wizard.py`
+**Modules:** `utils/make_set.py`, `pasyans/compose.py` (shared library), `pasyans-wizard.py`  
 
 ---
 
@@ -15,7 +16,7 @@ the deck engine. It consists of three components:
 
 | Component | Role |
 |-----------|------|
-| `utils/compose_set.py` | Shared library: wedge geometry, compositor, ID↔stem mapping |
+| `utils/compose_set.py` | Backward-compatibility shim (re-exports `pasyans.compose`) | Keeps `python utils/compose_set.py …` working for older scripts |
 | `utils/make_set.py` | CLI tool: batch-processes raw images into numbered output files |
 | `pasyans-wizard.py` | Guided Tkinter wizard for authors who prefer a GUI |
 
@@ -26,24 +27,27 @@ of numbered PNG files that `CardDataGenerator` consumes at runtime.
 
 ## 2. Public Interface
 
-### `utils/compose_set.py`
+### pasyans/compose.py
 
-| Symbol | Type | Description |
-|--------|------|-------------|
-| `card_id_to_stem(c)` | `(int) -> str` | Integer card ID → filename stem |
-| `stem_to_card_id(s)` | `(str) -> int` | Filename stem → integer card ID |
-| `WedgeGeometry` | `dataclass` | All pixel coordinates for wedge layout |
-| `compute_geometry(card_size)` | `(int) -> WedgeGeometry` | Derive geometry from card size |
-| `composite_wedge(images, geometry, rot)` | `(...) -> PIL.Image` | Render one face from four edge images |
+The canonical shared library (`pasyans.compose`). The compositing logic lives in
+the package so the GUI can composite on demand; authoring tools import it as
+well. Public API:
 
-### `utils/make_set.py`
+- `Source`, `load_pool`, `discover_sources`, `resolve_source_dir` — source-image discovery
+- `solve_rotation`, `place_mask`, `wedge_masks`, `render_wedges` — geometry + wedge rendering
+- `card_edges`, `write_edges_csv`, `make_card_defs_json` — edge extraction + metadata
+- `compose_faces`, `export_faces`, `write_manifest` — face export + manifest
+- `build_deck`, `main` — CLI entry (`python3 -m pasyans.compose …`)
 
-| Symbol | Type | Description |
-|--------|------|-------------|
-| `main()` | `() -> None` | CLI entry point |
-| `ingest_sources(input_dir)` | `(Path) -> list[PIL.Image]` | Load and validate raw images |
-| `write_output(images, output_dir)` | `(list, Path) -> None` | Write numbered PNG files |
-| `validate_output(output_dir)` | `(Path) -> bool` | Verify naming, count, dimensions |
+`utils/compose_set.py` remains as a thin shim that re-exports this module for
+older scripts and tests; new code imports `pasyans.compose` directly.
+
+### utils/make_set.py
+
+One-shot batch exporter. Builds all 52 faces from a source directory of
+numbered images plus an explicit card→image mapping, writes PNGs, edges CSV
+and `cards.json`. Its own `compose_face()` wraps the same wedge math for the
+batch path.
 
 ### `pasyans-wizard.py`
 
@@ -226,7 +230,7 @@ no logic of its own beyond file dialogs and progress display.
 
 | ID | Decision | Rationale |
 |----|----------|-----------|
-| D1 | `compose_set.py` as shared library | Geometry and ID mapping used by both runtime (deck.py) and authoring (make_set.py); single source of truth |
+| D1 | `pasyans/compose.py` as shared library | Geometry and ID mapping used by both runtime (`deck.py`) and authoring tools; single source of truth. `utils/compose_set.py` kept as a re-export shim for older scripts |
 | D2 | `sys.path` hack for imports | `utils/` is not a package; historical decision, flagged for future cleanup |
 | D3 | Wizard wraps make_set, no logic | Avoids duplicating pipeline logic; wizard is pure UI |
 | D4 | Deterministic ID assignment | Sorted filename order ensures reproducible output for a given input set |

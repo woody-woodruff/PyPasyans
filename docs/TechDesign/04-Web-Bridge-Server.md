@@ -90,37 +90,32 @@ the rate limiter, so a remote Prometheus needs an explicit tunnel — a
 decision, not a default.
 
 ## 5. Board payload
-
-`GET /board` and the SSE default frame share one shape, built by
-`_board_payload(model, card_defs, can_edit, can_play)`:
+`GET /board` and the SSE default frame share one shape built by
+`_board_payload(model, …)` on top of `model.board_dict()`:
 
 ```json
 {
-  "version": 12,
+  "version": 7,
   "can_edit": true,
-  "can_play": true,
-  "board": [{"x": 0, "y": 0, "card": 7, "rot": 1, "img": true}, ...],
-  "cells": [[...]],
-  "card_defs": {...}
+  "can_play": false,
+  "grid_rows": 6,
+  "grid_cols": 6,
+  "deck_size": 36,
+  "card_list": [3, 17, 51],
+  "board": [
+    { "x": 0, "y": 0, "card": 12, "rot": 90, "natural": 0, "void": false },
+    { "x": 1, "y": 0, "card": null, "rot": null, "natural": 0, "void": false }
+  ],
+  "card_size": { "w": 180, "h": 288 },
+  "card_defs": [ { "id": 0, "name": "The Fool", "edges": ["…", "…", "…", "…"] } ]
 }
 ```
 
-`img: true` promises `/card/<id>.png` is already available — the flag is
-```json
-{
-  "version": 12,
-  "can_edit": true,
-  "can_play": true,
-  "board": [{"x": 0, "y": 0, "card": 7, "rot": 1, "natural": 0, "img": true}, ...],
-  "cells": [[...]],
-  "card_defs": {...}
-}
-```
-
-Cells come from ``model.board_dict()`` (``x, y, card, rot, natural``;
-``card`` is ``-1`` when empty). ``_board_payload`` then adds ``img: true``
-per cell — see below.
-```
+Cells carry ``card``/``rot`` as ``null`` for empty slots and a per-cell ``void``
+flag; ``card_size`` appears only once the face size is known and ``card_defs``
+only when the client asked for definitions. When slot images are enabled each
+cell also gets ``img: true``, promising `/slot/<x>-<y>.png` is available —
+otherwise faces come from `/card/<id>.png?r=<rot>` (see below).
 
 The watcher pushes the **whole payload** per change — the browser never
 needs a follow-up `GET /board` after a push. It sleeps on

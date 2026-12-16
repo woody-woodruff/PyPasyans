@@ -33,7 +33,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
 
-      - name: Lint (pyflakes + ruff check + ruff format)
+      - name: Lint (pyflakes + ruff check + format + mypy + inline-JS)
         run: bash lint.sh
 
       # A virtual X display so the Tk GUI tests actually execute instead of

@@ -6,6 +6,26 @@
 
 ---
 
+## Now — Documentation audit & release hygiene (v0.11.0) · started 2026-12-16
+
+Top-priority follow-ups from the v0.11.0 doc audit. Work through, tick off, then
+this section moves to the changelog.
+
+- [x] N1 — Repair `TechDesign/11-Card-Backs-and-Void.md` (clobbered sections; phantom `--source-images`; no `void_layout.py` module exists — void lives in `cli.py`/`model.py`/`app.py`)
+- [x] N2 — Fix TechDesign README index row 11 modules + `RUNBOOK.md` link path (`../RUNBOOK.md`, not root)
+- [x] N3 — `FlowUseCase/README.md`: bump version/date
+- [x] N4 — `FlowUseCase/01-System-Overview.md`: session save/load In-Scope fix; `compose_set` → `pasyans/compose.py` refs; module tree
+- [x] N5 — `FlowUseCase/02-Use-Cases.md`: add Save/Load Session use case; fix `compose_set` ref
+- [x] N6 — Archive completed backlog items (E1–E6, E8, B1; dedupe P1–P5 which exist twice); note E9 partially done (ADR-0001/0002 exist)
+- [x] N7 — Move `PLAN-mypy-full-typing.md` to `docs/archive/` (complete)
+- [x] N8 — Rewrite `OUTSTANDING.md` against v0.11.0 reality
+- [x] N9 — Create `docs/RELEASING.md` (tag signing, workflow, gotchas)
+- [x] N10 — `RUNBOOK.md`: metrics wording + signed-tag releasing section
+- [ ] N11 — Verify (lint + tests), commit, push
+- [ ] N12 — Sign `v0.11.0` tag over SSH key, re-push to trigger release (ADR-0002 alignment)
+
+---
+
 ## How to Use This Document
 
 Each item includes:
@@ -79,6 +99,8 @@ for back-compat. Then update `test_compose_set.py` (uses `cs.DeckError`) and the
 
 ### E1 — SBOM Generation
 
+**Status:** ✅ Resolved (Dec 2026 CI work) — CycloneDX SBOM generated and attached by `.github/workflows/release.yml`.
+
 **What:** Add a CI step that generates a Software Bill of Materials using
 `pip-licenses` or `cyclonedx-bom`.
 
@@ -98,6 +120,8 @@ auto-generated per release signals supply-chain awareness.
 ---
 
 ### E2 — Release Automation
+
+**Status:** ✅ Resolved — tag-triggered release workflow publishes artifacts; PyPI publish gated on signed tags (see `RELEASING.md`).
 
 **What:** A GitHub Actions workflow triggered on tag push (`v*`) that:
 1. Runs the full check suite
@@ -122,6 +146,8 @@ enterprise standard.
 
 ### E3 — Log Rotation
 
+**Status:** ✅ Resolved — `pasyans/log.py` uses `RotatingFileHandler` (`--log-file`, size-rotated).
+
 **What:** Use `logging.handlers.RotatingFileHandler` for the JSONL output,
 or implement size-based rotation manually.
 
@@ -144,6 +170,8 @@ teams will flag this immediately.
 
 ### E4 — Session Expiry
 
+**Status:** ✅ Resolved — `--session-ttl` enforced in `pasyans/webserver.py`.
+
 **What:** Approved pairing tokens expire after a configurable duration
 (default: 4 hours). Expired sessions receive a `session_expired` SSE event
 and must re-pair.
@@ -165,6 +193,8 @@ security policies require session lifetimes.
 
 ### E5 — Rate Limiting on Pairing Endpoint
 
+**Status:** ✅ Resolved — pairing requests are rate-limited (documented in `SECURITY.md`).
+
 **What:** Simple token-bucket rate limiter on `POST /pair`: max 5 attempts
 per IP per minute.
 
@@ -184,6 +214,8 @@ this is defence-in-depth.
 ---
 
 ### E6 — Operations Runbook
+
+**Status:** ✅ Resolved — `docs/RUNBOOK.md` covers start/stop, pairing, troubleshooting, metrics.
 
 **What:** A `docs/RUNBOOK.md` covering:
 - How to start/stop the application
@@ -209,6 +241,8 @@ a desktop app, it signals operational maturity.
 
 ### E7 — Dockerfile (Dev/Reproducibility)
 
+**Status:** 🚫 Deferred by decision — see `adr/0003-docker-image-deferred.md`.
+
 **What:** A `Dockerfile` that builds a container with the app and its deps.
 Primarily for reproducible CI and for contributors who don't want to manage
 Python versions locally.
@@ -230,6 +264,8 @@ desktop-only, a Dockerfile shows the build is reproducible.
 ---
 
 ### E8 — Metrics Endpoint (Prometheus-style)
+
+**Status:** ✅ Resolved — `/metrics` served localhost-only (see `SECURITY.md`).
 
 **What:** `GET /metrics` returning Prometheus text format:
 ```
@@ -256,6 +292,8 @@ endpoint. Even a minimal one shows observability awareness.
 ---
 
 ### E9 — Architecture Decision Records (ADR)
+
+**Status:** ✅ Resolved — three accepted ADRs in `docs/adr/` (stdlib web server, signed-tag releases, Docker deferral) + template.
 
 **What:** Move the "Design Decisions" tables from TechDesign docs into
 individual ADR files under `docs/adr/`. Each ADR gets a number, status,

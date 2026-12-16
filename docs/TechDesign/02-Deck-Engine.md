@@ -1,9 +1,9 @@
 # 02 — Deck Engine
 
 **Document ID:** PYP-TD-002  
-**Version:** 1.0  
+**Version:** 1.1 · **Last updated:** 2026-12-15  
 **Status:** Current  
-**Modules:** `pasyans/deck.py`, `utils/compose_set.py`
+**Modules:** `pasyans/deck.py` (`CardDataGenerator`, `WedgeCompositor`), `pasyans/compose.py` (shared card-set composition library; formerly `utils/compose_set.py`)
 
 ---
 
@@ -45,19 +45,15 @@ web server.
 | `compute_geometry(card_size)` | `(int) -> WedgeGeometry` | Derives all wedge dimensions from card size |
 
 ---
+#### `utils/compose_set.py` → `pasyans/compose.py` (shared card-set library)
 
-## 3. Card ID System
-
-Card IDs are signed integers. The sign encodes the card's "family":
-
-| Range | Family | Example |
-|-------|--------|---------|
-| `0 … N` | Positive cards | `RGCard-p01.png` … `RGCard-p12.png` |
-| `-1 … -N` | Negative cards | `RGCard-m01.png` … `RGCard-m12.png` |
-
-The mapping between integer IDs and filename stems is handled by
-`card_id_to_stem()` / `stem_to_card_id()` in `compose_set.py`. This is the
-single source of truth for the naming convention.
+The composition library now lives in the package as `pasyans/compose.py`;
+`utils/compose_set.py` remains only as a thin backward-compat shim re-exporting
+it (see [TechDesign/10 §2](./10-Card-Set-Authoring.md)). Canonical symbols:
+`Source`, `load_pool`, `source_img`, `stamp_source_number`, `half_triangle`,
+`solve_rotation`, `place_mask`, plus the stem-mapping helpers used by
+`card_id_to_stem()` / `stem_to_card_id()` — the single source of truth for the
+naming convention.
 
 ---
 

@@ -7,7 +7,7 @@ PY ?= python3
 
 help:
 	@echo "make install   - pip install -e '.[dev]' (editable + dev tools)"
-	@echo "make lint      - pyflakes + ruff check + ruff format --check"
+	@echo "make lint      - pyflakes + ruff check + ruff format --check + mypy + inline-JS check"
 	@echo "make format    - apply ruff format"
 	@echo "make test      - run the suite, then gate coverage per scope (package floor from [tool.coverage.report])"
 	@echo "make check     - the full gate: lint + test (what 'committed code must pass')"

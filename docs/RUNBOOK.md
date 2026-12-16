@@ -59,8 +59,11 @@ Endpoint reference: `docs/TechDesign/04-Web-Bridge-Server.md` §4.
 
 1. Bump `pasyans/_version.py`, update `CHANGELOG.md`, land the PR.
 2. `git tag -s vX.Y.Z -m "release X.Y.Z" && git push --follow-tags`
+   (tags are signed with SSH: `gpg.format=ssh`,
+   `user.signingkey=~/.ssh/id_ed25519.pub` — full setup and gotchas in
+   [`RELEASING.md`](./RELEASING.md)).
 3. `.github/workflows/release-artifacts.yml` verifies the tag matches the
    source version, builds sdist+wheel, generates a CycloneDX SBOM, attests
    build provenance, and opens the GitHub Release with release notes.
 4. PyPI publishing runs only when `PUBLISH_PYPI=true`, `PYPI_API_TOKEN`
-   exists, and the `pypi` environment approval is granted — see ADR-0002.
+   exist, and the `pypi` environment approval is granted; until then it skips cleanly.

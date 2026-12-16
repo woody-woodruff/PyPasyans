@@ -51,7 +51,7 @@ source of truth for board state.
 │   ┌──────────────┐  ┌──────────────┐  ┌──────────────────────────┐  │
 │   │  CLI / CFG   │  │  Structured  │  │  Card-Set Authoring      │  │
 │   │  cli.py      │  │  Logging     │  │  utils/make_set.py       │  │
-│   │  config.py   │  │  log.py      │  │  utils/compose_set.py    │  │
+│   │  config.py   │  │  log.py      │  │  pasyans/compose.py      │  │
 │   └──────────────┘  └──────────────┘  │  pasyans-wizard.py       │  │
 │                                       └──────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────┘
@@ -95,13 +95,12 @@ pasyans4.py  (Tk view controller — the composition root)
     ├── pasyans/gui_data.py     [DATA]      data-loading helpers
     └── pasyans/log.py          [LOG]       structured JSONL logging
 
-utils/compose_set.py            [SET]       wedge geometry + compositor
 utils/make_set.py               [SET]       offline set builder CLI
-pasyans-wizard.py               [WIZ]       guided authoring wizard
 ```
 
 Dependency direction is strictly downward. `pasyans4.py` is the composition
-root — it wires all modules together and owns the Tk pump loop (`run_gui_loop`).
+root; the pump cadence lives in `pasyans/pump.py` and per-tick behaviour in
+`pasyans/app.py::AppController.step()`, which `pasyans4.run_gui_loop()` schedules.
 
 ---
 

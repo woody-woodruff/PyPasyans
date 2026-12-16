@@ -39,10 +39,12 @@ the model, compositor, toolchain, and web bridge without needing a display.
   (e.g. 6×6 = 36 cards / 72 images); a card-list maps images onto cards.
 - **Event-driven core** (`pasyans/events.py`) — every input funnels through one
   thread-safe bus drained by a single Tk-thread pump.
-- **Tested** — `pytest` suite covering deck logic, the `compose_set` toolchain,
-  model state, the data loaders, the web-view provider, the web bridge, plus
+- **Tested** — `pytest` suite covering deck logic, the in-package compositor,
+  model state, session save/load, the data loaders, the web-view provider, the
+  web bridge (auth, transport, rate limiting), the card wizard, and both
+  entry-point scripts with their Tk tails driven headlessly — plus
   property-based invariants (Hypothesis) and end-to-end integration flows over
-   the HTTP/SSE bridge — 518 passing, 1 skipped on Python 3.12.
+   the HTTP/SSE bridge — 614 passing, 1 skipped on Python 3.12.
 
 ## Runtime flags
 
@@ -103,13 +105,13 @@ is a card rotation. That least-privilege model is documented in
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"   # numpy, Pillow (+ pyflakes, pytest, ruff)
+pip install -e ".[dev]"   # numpy, Pillow (+ pytest, hypothesis, ruff, mypy, pyflakes)
 
 # Run the GUI from a directory of numbered source images:
-PYTHONPATH=utils python3 pasyans4.py --sources LoremIpsoCards --seed 7
+python3 -m pasyans --sources LoremIpsoCards --seed 7
 
 # Run the GUI with the web bridge on (LAN friends can pair + watch/play):
-PYTHONPATH=utils python3 pasyans4.py --sources LoremIpsoCards --seed 7 --port 8000
+python3 -m pasyans --sources LoremIpsoCards --seed 7 --port 8000
 #   Opens a pairing page at http://<host>:8000/. The interactive user is the
 #   operator: approve / deny / block friends from the in-app "Friends" dialog, then
 #   open the session. Trusted-LAN only — bearer tokens travel in cleartext (no TLS).
@@ -121,16 +123,18 @@ python3 -m pytest utils/tests -q
 ## Project layout
 
 ```
-pasyans/            core package: deck engine, BoardModel, CLI, web bridge + view helpers
-pasyans4.py        main GUI engine
-pasyans-wizard.py   Tkinter launcher
-utils/              card-set generation / composition / export tools
-utils/tests/        pytest suite (image fixtures in LoremIpsoCards/)
-lint.sh             pyflakes + ruff check + ruff format --check
-docs/               design docs, spec, and archived early versions
-LoremIpsoCards/     sample card set (placeholder art, CC BY-NC — see below)
-```
+## Project layout
 
+- `pasyans/` — the package: engine (`model.py`, `deck.py`, `compose.py`,
+  `events.py`, `session_store.py`), GUI support (`app.py`, `pump.py`,
+  `gui_data.py`, `gui_dialogs.py`), web bridge (`webserver.py`, `webview.py`),
+  shared CLI/config (`cli.py`, `config.py`) and asset plumbing (`faces.py`,
+  `backs.py`, `imageio.py`, `resources.py`, `log.py`, `errors.py`).
+- `pasyans4.py` / `pasyans-wizard.py` — entry-point scripts at the repo root;
+  `python -m pasyans` runs the former.
+- `utils/` — build-time tools only (asset exporters); tests live in `utils/tests/`.
+- `lint.sh` — pyflakes + ruff check + ruff format --check + mypy + inline-JS syntax check.
+- `docs/` — architecture & design docs (`TechDesign/`, `FlowUseCase/`, `adr/`), runbook, changelog.
 ## Requirements
 
 Python ≥ 3.12 · numpy ≥ 2.0 · Pillow ≥ 10.0 · Tkinter (stdlib).

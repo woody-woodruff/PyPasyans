@@ -27,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
 	    argparse.ArgumentParser: Configured parser.
 	"""
 	p = argparse.ArgumentParser(
+		prog="pypasyans",
 		description="PyPasyans — Pasyans divination deck GUI.",
 		formatter_class=argparse.ArgumentDefaultsHelpFormatter,
 	)
